@@ -48,3 +48,16 @@ python3 Scripts/release-asset.py --require-notarization --update-cask "$asset"
 ```
 
 上述流程用于 GitHub 和自有 Homebrew tap 的桌面版。提交 Mac App Store 使用商店专用构建、沙盒、App Store 分发证书和 App Store Connect 审核。[Apple Developer ID](https://developer.apple.com/developer-id/) · [Mac App Store](https://developer.apple.com/macos/distribution/)
+
+## 用 Homebrew 从源码安装
+
+Apple Silicon Mac 可通过同一个 tap 在本机编译。先安装完整 Xcode、打开一次完成组件设置，并在 Xcode 的 Locations 中选择命令行工具。Formula 要求 macOS 14 或更新和 Xcode 16 或更新；所选 Xcode 的系统要求也必须满足。
+
+```sh
+brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
+brew install --build-from-source feichai0017/luma-mac/luma-mac-source
+brew test feichai0017/luma-mac/luma-mac-source
+luma-mac
+```
+
+Formula 按 Git 标签和完整提交号获取源码，在本机编译宿主及内置工具箱，生成临时签名。应用保存在 `$(brew --prefix luma-mac-source)/libexec/Luma.app`，由 Homebrew 管理。这个路径可与个人「应用程序」文件夹中的栖光并存；`luma-mac` 命令打开 Homebrew 版本。升级使用 `brew upgrade --build-from-source feichai0017/luma-mac/luma-mac-source`。此流程无需更改 Gatekeeper 设置。
