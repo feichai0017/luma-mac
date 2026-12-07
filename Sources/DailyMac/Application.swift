@@ -6,6 +6,29 @@ struct LumaEntry {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments.count >= 2, arguments[1] == "quota" {
+            guard arguments.count == 4, arguments[2] == "claude-status", let id = UUID(uuidString:arguments[3]),
+                  AccountBook.shared.state.profiles.contains(where: { $0.id == id && $0.source == .claudeStatus }) else { exit(2) }
+            do {
+                var input = Data()
+                while let chunk = try FileHandle.standardInput.read(upToCount:8192), !chunk.isEmpty {
+                    guard input.count + chunk.count <= 128*1024 else { exit(2) }
+                    input.append(chunk)
+                }
+                let snapshot = try QuotaProfile.captureClaude(input,at:Date(),folder:QuotaProfile.directory(id))
+                DistributedNotificationCenter.default().post(name:Notification.Name("org.lumaworkbench.quotaEvent"),object:id.uuidString)
+                print(snapshot.metrics.map { $0.title+" "+$0.display }.joined(separator:" · "))
+            } catch ProfileQuotaError.empty { print("栖光 · 等待服务端配额") }
+            catch { exit(1) }
+            return
+        }
+        if arguments.dropFirst().elementsEqual(["agent","quota","--json"]) {
+            do { print(String(decoding:try AgentQuotaReport.read(),as:UTF8.self)) }
+            catch { exit(1) }
+            return
+        }
+        if let code = CPAClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
+        if let code = GatewayClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = AgentArtifactsCLI.run(Array(arguments.dropFirst())) { exit(code) }
         if arguments.dropFirst().elementsEqual(["mcp"]) {
             Task.detached { exit(await AgentBridge.run()) }

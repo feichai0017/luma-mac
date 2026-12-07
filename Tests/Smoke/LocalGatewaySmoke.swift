@@ -149,7 +149,9 @@ private final class FixtureUpstreamProtocol: URLProtocol, @unchecked Sendable {
         let recorder = GatewayRecorder()
         let first = Data("data: fixture-one\n\n".utf8)
         let second = Data("data: fixture-two\n\n".utf8)
-        let gateway = try LocalGatewayServer(provider: .openAI, upstreamKey: "upstream-fixture", localKey: "local-fixture",
+        let identity = UUID()
+        let routes = GatewayRoutes([.responses:.init(identity:identity,provider:.openAI,key:"upstream-fixture",model:nil)])
+        let gateway = try LocalGatewayServer(routes:routes, localKey: "local-fixture", port:0,
                                              forwarder: .init(perform: { request, begin, write in
             await recorder.called()
             precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer upstream-fixture")
@@ -174,14 +176,14 @@ private final class FixtureUpstreamProtocol: URLProtocol, @unchecked Sendable {
         defer { client.invalidateAndCancel() }
         let (_, rejected) = try await client.data(for: request)
         precondition((rejected as? HTTPURLResponse)?.statusCode == 401)
-        guard case .finished(status: 401, bytes: 0, model: nil) = await events.next() else { throw LocalGatewayError(502) }
+        guard case .finished(status: 401, bytes: 0, model: nil, identity:nil) = await events.next() else { throw LocalGatewayError(502) }
         request.setValue("Bearer local-fixture", forHTTPHeaderField: "Authorization")
         let (payload, response) = try await client.data(for: request)
         precondition((response as? HTTPURLResponse)?.statusCode == 200 && response.mimeType == "text/event-stream")
         precondition(payload == first + second)
         let calls = await recorder.calls
         precondition(calls == 1)
-        guard case .finished(let status, let bytes, let model) = await events.next() else { throw LocalGatewayError(502) }
-        precondition(status == 200 && bytes == first.count + second.count && model == "其他模型")
+        guard case .finished(let status, let bytes, let model, let actual) = await events.next() else { throw LocalGatewayError(502) }
+        precondition(status == 200 && bytes == first.count + second.count && model == "其他模型" && actual == identity)
     }
 }

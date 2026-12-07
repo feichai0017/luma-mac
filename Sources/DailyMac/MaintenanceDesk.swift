@@ -106,3 +106,29 @@ final class MaintenanceDesk: ObservableObject {
 
     func cancel() { if status == .running { runner.cancel() } }
 }
+
+enum AppleMaintenance: String, CaseIterable, Identifiable {
+    case dns, spotlight, snapshots
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .dns: return "清空 DNS 缓存"
+        case .spotlight: return "重建启动盘 Spotlight 索引"
+        case .snapshots: return "精简本地备份快照"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .dns: return "刷新系统名称解析缓存并通知 mDNSResponder。后续查询将重新解析。"
+        case .spotlight: return "系统会重新索引启动卷，索引重建期间搜索结果可能不完整。"
+        case .snapshots: return "向 Time Machine 请求从启动卷本地快照回收约 1 GB。系统决定实际回收量，被回收的本地还原点将无法再用。"
+        }
+    }
+    var command: String {
+        switch self {
+        case .dns: return "/usr/bin/sudo /usr/bin/dscacheutil -flushcache && /usr/bin/sudo /usr/bin/killall -HUP mDNSResponder"
+        case .spotlight: return "/usr/bin/sudo /usr/bin/mdutil -E /"
+        case .snapshots: return "/usr/bin/sudo /usr/bin/tmutil thinlocalsnapshots / 1000000000 1"
+        }
+    }
+}

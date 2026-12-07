@@ -14,6 +14,7 @@ struct RemoteDuplicateGroup: Identifiable {
 
 struct RemoteDuplicateReport {
     let groups: [RemoteDuplicateGroup]
+    let fingerprints: [RemoteDuplicateGroup]
     let inspected: Int
     let comparable: Int
     let partial: Bool
@@ -53,8 +54,7 @@ struct RemoteDuplicateReport {
             comparable += 1
             grouped[key, default: []].append(.init(id: id, path: row.path))
         }
-        let groups = grouped.compactMap { key, members -> RemoteDuplicateGroup? in
-            guard members.count > 1 else { return nil }
+        let fingerprints = grouped.map { key, members -> RemoteDuplicateGroup in
             return .init(algorithm: key.algorithm, digest: key.digest, size: key.size, members: members.sorted {
                 if $0.path != $1.path { return $0.path < $1.path }
                 return $0.id < $1.id
@@ -63,7 +63,7 @@ struct RemoteDuplicateReport {
             if $0.size != $1.size { return $0.size > $1.size }
             return $0.id < $1.id
         }
-        return Self(groups: groups, inspected: records.count, comparable: comparable, partial: truncated || data.count > records.count)
+        return Self(groups: fingerprints.filter { $0.members.count > 1 }, fingerprints: fingerprints, inspected: records.count, comparable: comparable, partial: truncated || data.count > records.count)
     }
 
     static func validPath(_ path: String) -> Bool {
@@ -92,5 +92,31 @@ struct RemoteDuplicateReport {
         var link = URLComponents(string: "https://drive.google.com/open")
         link?.queryItems = [.init(name: "id", value: member.id)]
         return link?.url
+    }
+}
+
+struct RemoteComparisonFolder {
+    let account: RemoteAccount
+    let components: [String]
+    let report: RemoteDuplicateReport
+    var location: String { account.name + ":" + components.joined(separator: "/") }
+
+    func compare(with other: Self) -> [RemoteDuplicateGroup] {
+        guard account.name != other.account.name else { return [] }
+        let index = Dictionary(uniqueKeysWithValues: other.report.fingerprints.map { ($0.id, $0) })
+        return report.fingerprints.compactMap { reference in
+            guard let match = index[reference.id] else { return nil }
+            // Two authorizations may expose the same shared Drive object.
+            let shared = account.type == other.account.type ? Set(reference.members.map(\.id)).intersection(match.members.map(\.id)) : []
+            func qualified(_ group: RemoteDuplicateGroup, in folder: Self) -> [RemoteDuplicateGroup.Member] {
+                group.members.filter { !shared.contains($0.id) }.map {
+                    .init(id: folder.account.name + ":" + $0.id,
+                          path: folder.account.name + ":" + (folder.components + [$0.path]).joined(separator: "/"))
+                }
+            }
+            let a = qualified(reference, in: self), b = qualified(match, in: other)
+            guard !a.isEmpty, !b.isEmpty else { return nil }
+            return .init(algorithm: reference.algorithm, digest: reference.digest, size: reference.size, members: a+b)
+        }
     }
 }

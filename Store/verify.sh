@@ -21,6 +21,7 @@ with plist.open("rb") as f:
     grants = plistlib.load(f)
 assert grants == {
     "com.apple.security.app-sandbox": True,
+    "com.apple.security.network.client": True,
     "com.apple.security.files.user-selected.read-only": True,
 }, grants
 with (app/"Contents/Info.plist").open("rb") as f:
@@ -30,5 +31,9 @@ assert (app/"Contents/Resources/PrivacyInfo.xcprivacy").is_file()
 assert not (app/"Contents/Helpers").exists()
 PY
 xcodebuild -quiet "${project[@]}" -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
-    -derivedDataPath "$work/check" SWIFT_ACTIVE_COMPILATION_CONDITIONS=STORE_SMOKE build
+    -derivedDataPath "$work/check" "SWIFT_ACTIVE_COMPILATION_CONDITIONS=LUMA_STORE STORE_SMOKE" build
 "$work/check/Build/Products/Debug/Luma.app/Contents/MacOS/Luma" --sandbox-smoke "$sentinel"
+if [[ -n "${LUMA_STORE_ARCHIVE_PATH:-}" ]]; then
+    [[ ! -e "$LUMA_STORE_ARCHIVE_PATH" ]] || { echo "Archive destination already exists" >&2; exit 1; }
+    ditto "$archive" "$LUMA_STORE_ARCHIVE_PATH"
+fi

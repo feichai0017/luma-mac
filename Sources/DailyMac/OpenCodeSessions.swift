@@ -94,6 +94,43 @@ enum OpenCodeSessions {
         }
     }
 
+    struct TextPage {
+        var messages: [String] = []
+        var more = false
+    }
+
+    static func page(id:String, number:Int, home:URL = FileManager.default.homeDirectoryForCurrentUser,
+                     environment:[String:String] = ProcessInfo.processInfo.environment) throws -> TextPage {
+        guard validID(id), (0...1_000_000).contains(number) else { throw OpenCodeDatabase.ReadError.incompatible }
+        let db = try OpenCodeDatabase(OpenCodeDatabase.url(home:home,environment:environment))
+        let query = """
+            SELECT json_extract(m.data,'$.role'), json_extract(p.data,'$.text')
+            FROM part p JOIN message m ON p.message_id=m.id AND m.session_id=p.session_id
+            WHERE p.session_id=?1 AND
+                CASE WHEN length(CAST(m.data AS BLOB))<=1048576 AND json_valid(m.data)
+                    THEN json_extract(m.data,'$.role') IN ('user','assistant') ELSE 0 END AND
+                CASE WHEN length(CAST(p.data AS BLOB))<=1048576 AND json_valid(p.data)
+                    THEN json_extract(p.data,'$.type')='text' AND json_type(p.data,'$.text')='text'
+                        AND COALESCE(json_extract(p.data,'$.synthetic'),0)=0
+                        AND COALESCE(json_extract(p.data,'$.ignored'),0)=0 ELSE 0 END
+            ORDER BY p.time_created,p.id LIMIT 17 OFFSET ?2
+            """
+        return try db.statement(query) { cursor in
+            guard sqlite3_bind_text(cursor,1,id,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK,
+                  sqlite3_bind_int64(cursor,2,Int64(number*16)) == SQLITE_OK else { throw OpenCodeDatabase.ReadError.unavailable }
+            var page = TextPage()
+            while true {
+                try Task.checkCancellation()
+                let code = sqlite3_step(cursor)
+                if code == SQLITE_DONE { return page }
+                guard code == SQLITE_ROW else { throw OpenCodeDatabase.ReadError.unavailable }
+                if page.messages.count == 16 { page.more = true; return page }
+                guard let role = text(cursor,0), let part = text(cursor,1) else { throw OpenCodeDatabase.ReadError.incompatible }
+                page.messages.append((role == "user" ? "你　" : "OpenCode　")+part)
+            }
+        }
+    }
+
     private static func text(_ cursor: OpaquePointer, _ field: Int32) -> String? {
         guard sqlite3_column_type(cursor, field) == SQLITE_TEXT, let pointer = sqlite3_column_text(cursor, field) else { return nil }
         return String(bytes: UnsafeBufferPointer(start: pointer, count: Int(sqlite3_column_bytes(cursor, field))), encoding: .utf8)

@@ -11,10 +11,10 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 | 页面 | 可以做什么 |
 | --- | --- |
 | 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计近 7 天的 MCP、Skill 和工具频次。 |
-| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。Codex 和 Claude Code 还可按需搜索近期正文。 |
+| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读、按需搜索已索引会话正文。 |
 | 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
-| 账户与配额 | 管理多个账户，查看本机 Codex 窗口快照，按需查询 DeepSeek、OpenRouter、OpenAI 官方计费接口。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
-| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。原生网关可向本人的模型服务转发请求，支持流式响应。已安装 LiteLLM Proxy 时可使用跨协议连接。 |
+| 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
+| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。账号池可为三种协议分别选账号和模型。在菜单栏切换方案，已接入网关的客户端在下一次请求使用新方案，正在生成的回复继续使用原方案。已安装 LiteLLM Proxy 时可使用跨协议连接。CPA 用户可以查询本机订阅池的模型并启动客户端。 |
 
 ## 安装
 
@@ -22,7 +22,7 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 | --- | --- |
 | GitHub Releases | 在 [正式发布页](https://github.com/feichai0017/luma-mac/releases) 下载 Apple Silicon 压缩包，解压后将 `Luma.app` 移入「应用程序」。运行环境为 macOS 14 或更新版本。 |
 | Homebrew | 通过项目 tap 安装。源码 Formula 用本机 Xcode 编译，预编译 Cask 下载 GitHub Release 并校验 SHA-256。 |
-| Mac App Store | 仓库中的 [Store 版](Store/) 使用独立的沙盒工程，可分析用户选定的目录。商店版仍待开发者签名、提交与 Apple 审核。 |
+| Mac App Store | 仓库中的 [Store 版](Store/) 使用独立的沙盒工程，支持所选目录分析、账户用量、独立网页登录和云端回收。商店版仍待开发者签名、提交与 Apple 审核。 |
 
 在 Apple Silicon Mac 上安装完整 Xcode 16 或更新版本后，可用 Homebrew 从已发布的源码构建并打开栖光。
 
@@ -32,14 +32,14 @@ brew install --build-from-source feichai0017/luma-mac/luma-mac-source
 luma-mac
 ```
 
-要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.3.0 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
+要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.0 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
 
 ## 日常使用
 
 - 「空间清理」显示应用和开发工具的缓存、Agent 临时产物及其路径。默认空选。预览时，标为可移动的下载缓存可在确认后送入废纸篓，操作前会复核目录身份。进入废纸篓后仍占用磁盘，可从 Finder 放回。
 - 「文件与应用」可检查应用包和关联文件，在选定目录查看大文件、旧文件、内容相同的副本，再选择要移动的项目。重复文件操作会重新比对选定副本和保留副本。
 - 「工具箱」提供搜索和收藏。系统清理、残留、空间浏览、相似照片、备份和定期清理等入口会进入随包编译的 PureMac 原生窗口。工具箱有自己的偏好、操作确认及结果收据，定期扫描和自动清理分别启用，计划任务需要工具箱运行。
-- 邮件审阅使用 Apple 邮件，需由用户连接并批准 macOS 自动化权限。云盘本地副本通过 File Provider 或 iCloud 元数据展示，iCloud 操作会核对上传及冲突状态。远端浏览使用用户已配置的 rclone。浏览器扩展从应用中导出并由用户加载。ClamAV 文件检查与可选下载保护需要本机的程序和病毒库。下载保护默认关闭，启用后检查下载目录顶层新完成的普通文件。
+- 邮件审阅使用 Apple 邮件，需由用户连接并批准 macOS 自动化权限。云盘本地副本通过 File Provider 或 iCloud 元数据展示，iCloud 操作会核对上传及冲突状态。Google Drive、OneDrive 和 Dropbox 的云端回收操作会保存恢复收据。支持的账户可在应用内还原，工作或学校 OneDrive 可打开租户回收站。跨账号目录查重使用已配置的 rclone。浏览器扩展从应用中导出并由用户加载。ClamAV 文件检查与可选下载保护需要本机的程序和病毒库。下载保护默认关闭，启用后检查下载目录顶层新完成的普通文件。系统级执行防护使用 Apple Endpoint Security 扩展，须在获批并签名的构建中启用。[系统防护](docs/system-protection.md)
 
 用 ⌘K 搜索功能，⌘1 至 ⌘9 可直接打开对应页面。打开「减少动态效果」后，侧栏与扫描效果会简化。各模块范围和已知差异见 [功能对照](FEATURES.md)。
 
@@ -50,10 +50,11 @@ luma-mac
 ```sh
 luma-mac-cli agent inventory --json
 luma-mac-cli agent artifacts --json --product codex
+luma-mac-cli agent quota --json
 luma-mac-cli mcp
 ```
 
-可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage` 和 `luma_calls`。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
+可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls` 和 `luma_quota`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
 
 ## 构建
 

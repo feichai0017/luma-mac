@@ -64,13 +64,14 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
         "CFBundleDevelopmentRegion": "zh_CN", "CFBundleDisplayName": "栖光",
         "CFBundleName": "Luma", "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Luma",
         "CFBundleIconFile": "Luma", "CFBundlePackageType": "APPL",
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "3",
-        "CFBundleShortVersionString": "0.3.0", "LSMinimumSystemVersion": "14.0",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "4",
+        "CFBundleShortVersionString": "0.4.0", "LSMinimumSystemVersion": "14.0",
         "NSAppleEventsUsageDescription": "栖光可按你的请求在终端恢复选定的 Agent 会话，或通过邮件 App 审阅和整理你选定的邮箱。",
         "NSHighResolutionCapable": True, "LSApplicationCategoryType": "public.app-category.utilities",
     }
     with (contents / "Info.plist").open("wb") as handle:
         plistlib.dump(info, handle)
+    run("/usr/bin/python3", project / "SystemProtection/package.py", app, entitlements)
     sign(app, entitlements)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     if identity:

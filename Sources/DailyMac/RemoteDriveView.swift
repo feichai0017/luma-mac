@@ -3,6 +3,7 @@ import SwiftUI
 struct RemoteDriveView: View {
     @StateObject private var drive = RemoteDrive()
     @State private var page = 0
+    @State private var mode = 0
     @State private var shownGroups = 20
     private let pageSize = 40
     private var pageEntries: [RemoteEntry] {
@@ -10,6 +11,11 @@ struct RemoteDriveView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Picker("云盘操作",selection:$mode) {
+                Text("云端回收与恢复").tag(0); Text("rclone 浏览与查重").tag(1)
+            }.pickerStyle(.segmented).labelsHidden()
+            if mode == 0 { CloudTrashView() }
+            else {
             Label("远端云盘", systemImage: "cloud").font(.title3.weight(.semibold))
             Text("通过本机 rclone 浏览已配置的 Google Drive、OneDrive 和 Dropbox。目录和大小按需读取。")
                 .font(.subheadline).foregroundStyle(LumaTheme.secondary)
@@ -55,10 +61,16 @@ struct RemoteDriveView: View {
                     Button { shownGroups = 20; drive.scanDuplicates() } label: {
                         Label("查找此目录中的重复文件", systemImage: "square.on.square")
                     }.buttonStyle(LumaButton()).disabled(drive.busy)
+                    if drive.duplicateReport != nil {
+                        Button("设为跨账号对照目录") { drive.comparisonFolder = drive.currentComparison }
+                    }
                     if let site = ["drive": "https://drive.google.com/drive/my-drive", "dropbox": "https://www.dropbox.com/home",
                                    "onedrive": "https://www.microsoft365.com/launch/onedrive"][account.type], let url = URL(string: site) {
                         Link("打开云盘网页版", destination: url)
                     }
+                }
+                if let baseline = drive.comparisonFolder {
+                    CrossAccountMatches(reference:baseline, current:drive.currentComparison) { drive.comparisonFolder = nil }
                 }
                 if let report = drive.duplicateReport {
                     VStack(alignment: .leading, spacing: 8) {
@@ -126,8 +138,38 @@ struct RemoteDriveView: View {
                 }
             }
             if let message = drive.message { Text(message).font(.callout).foregroundStyle(LumaTheme.secondary) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onDisappear { drive.cancel() }
+    }
+}
+
+private struct CrossAccountMatches: View {
+    let reference: RemoteComparisonFolder
+    let current: RemoteComparisonFolder?
+    let clear: () -> Void
+    @State private var limit = 20
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Label("跨账号对照", systemImage:"person.2")
+                Spacer()
+                Button("清除对照", action:clear)
+            }
+            Text("对照目录  " + reference.location).font(.caption).textSelection(.enabled)
+            if let current, current.account.name != reference.account.name {
+                let matches = reference.compare(with:current)
+                Text("当前两个目录的样本中有 \(matches.count) 组跨账号匹配。比对依据是相同算法的强哈希和大小。")
+                if reference.report.partial || current.report.partial { Text("至少一个目录仅完成部分读取。").foregroundStyle(.orange) }
+                ForEach(matches.prefix(limit)) { group in
+                    DisclosureGroup("\(group.members.count) 份 · " + lumaBytes(group.size) + " · " + group.algorithm) {
+                        ForEach(group.members) { member in Text(member.path).font(.caption.monospaced()).textSelection(.enabled) }
+                    }
+                }
+                if matches.count > limit { Button("显示更多匹配") { limit += 20 } }
+            } else { Text("选择另一个云盘账号，打开目标目录，再点「查找此目录中的重复文件」。") }
+        }.font(.callout).padding(12).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:12))
     }
 }

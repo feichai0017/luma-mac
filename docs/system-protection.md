@@ -1,0 +1,22 @@
+# 系统执行防护
+
+在「工具箱 → 恶意软件检查」查看系统执行防护。所有桌面包都有 Gatekeeper 单应用评估、ClamAV 扫描和可选的下载目录检查。含获批系统扩展的 Developer ID 版本还提供执行授权拦截。
+
+## 获授权版本如何工作
+
+1. 从系统的 `/Applications` 打开栖光，请求启用扩展，按 macOS 提示批准并为扩展授予完全磁盘访问权限。页面分别显示 macOS 登记状态、与扩展的实时连接、已应答和已阻止的执行授权次数。只有扩展已成功订阅 Endpoint Security 事件且返回了心跳，页面才显示监听已连接。[Apple 的安装示例](https://developer.apple.com/documentation/endpointsecurity/monitoring-system-events-with-endpoint-security)
+2. 要持续检查，在页面开启「持续检查我启动的未签名和临时签名程序」。扩展订阅系统 `NOTIFY_EXEC`，将当前用户自己拥有、符合条件的程序交给非特权栖光进程调用本机 ClamAV。首次执行后完成扫描，确认命中时阻止后续同一文件的执行。也可以手动选择单个 Mach-O 程序做同样的检查。
+3. 栖光和扩展通过相互验证代码签名的 XPC 传递只读文件描述符与 SHA-256。两端检查属主、文件身份、修改时间与格式。只有本机 ClamAV 单文件扫描明确报告一个命中，扩展独立重算摘要一致，才纳入内存规则表。没有规则的程序继续使用 macOS 原有的执行策略。
+4. `AUTH_EXEC` 回调只在内存中匹配已证实的文件身份，使用不阻塞的锁、时限检查和无缓存应答。回调不启动 ClamAV，也不读文件、写磁盘或访问网络。Apple 平台程序、其他用户的程序、特权文件、符号链接、共享硬链接与超出 128 MiB 的文件不会加入规则。本版拦截目标是原生 Mach-O 文件，不覆盖脚本解释器、动态加载库或所有首次执行的程序。
+5. 持续检查默认关闭，用户可随时关停。受保护的扩展按用户隔离短时事件队列，每个用户最多 8 个候查文件。客户端每 8 秒主动领取，65 秒没有续期后队列过期。只记录文件路径与身份，不采集命令参数、环境变量、会话或文件正文。重复事件去重，队列溢出明示。没有运行且启用了持续检查的栖光客户端时，扩展仍可按已有规则应答执行请求。
+6. 「清除我的规则」清除当前用户的阻止规则。「停用扩展」向 macOS 请求停用。规则及系统级计数在扩展进程退出时消失；若再次启动，应重新扫描需阻止的文件。本地下载监控与系统扩展分开启停。
+
+## 构建与签名
+
+扩展源码在 `SystemProtection/`。常规的本地签名包保留系统策略评估，页面会说明该包缺少获授权扩展。Apple 颁发的 Endpoint Security entitlement、明确绑定 App ID 的发行描述文件和匹配的 Developer ID Application 身份均由发行团队提供。[Endpoint Security entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.endpoint-security.client) · [System Extension entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.system-extension.install)
+
+在已有 Developer ID 和公证环境中，将 `LUMA_ES_HOST_PROFILE` 与 `LUMA_ES_EXTENSION_PROFILE` 分别设为本机描述文件的绝对路径，再运行 `bash Scripts/build-public.sh`。宿主 ID 是 `org.lumaworkbench.DailyMac`，需要 `com.apple.developer.system-extension.install`。扩展 ID 是 `org.lumaworkbench.DailyMac.Endpoint`，需要 Apple 发放的 `com.apple.developer.endpoint-security.client`。两个目标使用同一团队。打包脚本校验 App ID、证书指纹、有效期、发行类型和权限，按宿主架构编译扩展，先签扩展再签宿主，公证流程随后执行。
+
+## 验证
+
+`bash Scripts/test-system-protection.sh` 用实际 SDK 构建扩展，并通过匿名 XPC 在临时目录验证宿主 Swift 协议与 Objective-C 实现、文件描述符传送、SHA-256、身份匹配、队列与清除规则。测试还验证不完整或不匹配的签名配置会被拒绝。此测试使用模拟授权事件。发行验收还需要在有获批身份和描述文件的 Mac 上激活、公证并通过一次真实内核授权事件验证。直接下载的临时签名版不具备该授权。

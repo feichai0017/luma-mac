@@ -11,17 +11,19 @@ lines = [
     request(1, "initialize", {"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
     json.dumps({"jsonrpc":"2.0","method":"notifications/initialized"}), request(2, "tools/list"),
     request(3, "tools/call", {"name":"luma_storage"}), request(4, "tools/call", {"name":"luma_usage","arguments":{"days":8}}),
-    request(5, "tools/call", {"name":"arbitrary"}), request("ping", "ping"),
+    request(5, "tools/call", {"name":"arbitrary"}), request("ping", "ping"), request(9, "tools/call", {"name":"luma_quota"}),
 ]
 result = subprocess.run([sys.argv[1],"mcp"], input="\n".join(lines)+"\n",text=True,capture_output=True,timeout=20,check=True)
 rows = [json.loads(line) for line in result.stdout.splitlines()]
 assert len(rows) == len(lines) - 1
 assert [r["error"]["code"] for r in rows[:3]] == [-32700, -32700, -32002]
 assert rows[3]["result"]["protocolVersion"] == "2025-06-18"
-assert {r["name"] for r in rows[4]["result"]["tools"]} == {"luma_inventory","luma_storage","luma_usage","luma_artifacts","luma_calls"}
+assert {r["name"] for r in rows[4]["result"]["tools"]} == {"luma_inventory","luma_storage","luma_usage","luma_artifacts","luma_calls","luma_quota"}
 assert all(r["annotations"]["readOnlyHint"] for r in rows[4]["result"]["tools"])
 storage = json.loads(rows[5]["result"]["content"][0]["text"])
 assert storage["totalBytes"] >= storage["availableBytes"] >= 0
 assert all(r["error"]["code"] == -32602 for r in rows[6:8])
 assert rows[8]["id"] == "ping" and rows[8]["result"] == {}
-print("PASS stdio handshake, 5 read-only tools, local storage, invalid inputs, oversize recovery, notification silence")
+quota = json.loads(rows[9]["result"]["content"][0]["text"])
+assert isinstance(quota["sharing"],bool) and isinstance(quota["accounts"],list)
+print("PASS stdio handshake, 6 read-only tools, local storage, invalid inputs, oversize recovery, notification silence")

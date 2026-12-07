@@ -10,9 +10,10 @@ protocol AccountCredentialStore {
 }
 
 struct AccountKeychain: AccountCredentialStore {
+    var service = "org.luma-mac.accounts.v1"
     private func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "org.luma-mac.accounts.v1",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: id.uuidString,
          kSecAttrSynchronizable as String: false]
     }
@@ -68,7 +69,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     var nextRefresh: Date?
     var failedAttempts: Int?
     var lastWarning: Bool?
-    static let intervals = [15, 30, 60, 180]
+    static let intervals = [1, 5, 15, 30, 60, 180]
 
     var metricList: [AccountMetric] {
         if source == .manual, let manualPercent {
@@ -82,7 +83,9 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         switch source {
         case .manual:
             if let manualPercent, manualPercent >= threshold { return "记录的使用率已达提醒值。" }
-        case .openAICost:
+        case .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan:
+            if metricList.contains(where:{ $0.kind == .percentage && $0.value >= threshold }) { return "最近记录的窗口使用率已达到提醒值。" }
+        case .openAICost, .githubCredits:
             if metricList.contains(where: { $0.kind == .spent && $0.unit == thresholdUnit && $0.value >= threshold }) {
                 return "最近一次刷新的本月费用已达预算提醒值。"
             }
@@ -105,7 +108,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         }
         if let threshold {
             guard !threshold.isNaN, threshold >= 0,
-                  source != .manual || threshold <= 100,
+                  !source.reportsPercentage || threshold <= 100,
                   ["USD","CNY"].contains(thresholdUnit) else { throw AccountFailure.input }
         }
         if let refreshMinutes {
@@ -177,7 +180,7 @@ struct AccountBookState: Codable {
             profile.snapshot = previous.snapshot
         } else { profile.snapshot = nil }
         let key = credential.trimmingCharacters(in: .whitespacesAndNewlines)
-        if profile.source != .manual {
+        if profile.source != .manual && !profile.source.usesLocalProfile {
             if key.isEmpty {
                 guard previous != nil else { throw AccountFailure.missingKey }
             } else {
@@ -202,7 +205,7 @@ struct AccountBookState: Codable {
 
     func delete(_ id: UUID) throws {
         guard let profile = state.profiles.first(where: { $0.id == id }) else { return }
-        if profile.source != .manual { try vault.remove(id) }
+        if profile.source != .manual && !profile.source.usesLocalProfile { try vault.remove(id) }
         var new = state
         new.profiles.removeAll { $0.id == id }
         if new.activeID == id { new.activeID = new.profiles.first?.id }
@@ -216,6 +219,17 @@ struct AccountBookState: Codable {
         errors[id] = nil
     }
 
+    func refreshAll() async {
+        let ids = state.profiles.filter { $0.source != .manual }.map(\.id)
+        await withTaskGroup(of:Void.self) { group in
+            for (index,id) in ids.enumerated() {
+                if index >= 3 { await group.next() }
+                if Task.isCancelled { break }
+                group.addTask { await self.refresh(id) }
+            }
+        }
+    }
+
     func refresh(_ id: UUID, background: Bool = false) async {
         guard let profile = state.profiles.first(where: { $0.id == id }), profile.source != .manual,
               pending[id] == nil else { return }
@@ -227,8 +241,17 @@ struct AccountBookState: Codable {
             if pending[id] == generation { pending[id] = nil; refreshing.remove(id) }
         }
         do {
-            let key = try vault.read(id, interactive: !background)
-            let snapshot = try await api.snapshot(profile.source, key: key, now: now())
+            let snapshot: AccountSnapshot
+            if profile.source.usesLocalProfile {
+                #if LUMA_STORE
+                throw AccountFailure.input
+                #else
+                snapshot = try await QuotaProfile.snapshot(profile)
+                #endif
+            } else {
+                let key = try vault.read(id, interactive: !background)
+                snapshot = try await api.snapshot(profile.source, key: key, now: now())
+            }
             guard pending[id] == generation, let index = state.profiles.firstIndex(where: { $0.id == id }) else { return }
             var new = state
             let hadWarning = new.profiles[index].lastWarning == true
@@ -248,7 +271,7 @@ struct AccountBookState: Codable {
                 new.profiles[index].nextRefresh = now().addingTimeInterval(Double(min(86400, minutes * 60 * (1 << attempts))))
                 try? persist(new)
             }
-            errors[id] = (error as? AccountFailure)?.localizedDescription ?? AccountFailure.connection.localizedDescription
+            errors[id] = (error as? LocalizedError)?.errorDescription ?? AccountFailure.connection.localizedDescription
         }
     }
 }

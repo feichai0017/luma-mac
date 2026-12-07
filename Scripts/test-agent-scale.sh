@@ -20,5 +20,5 @@ import Foundation
     }
 }
 SWIFT
-swiftc -O -parse-as-library -module-cache-path "$scratch/modules" Sources/DailyMac/{AgentBridge,AgentArtifacts,AgentArtifactsFiles,AgentArtifactsCatalog,CallActivity,SessionLibrary,UsageAnalytics,UsageLogReader,UsageOpenCode,UsageSQLite}.swift "$scratch/main.swift" -o "$scratch/check"
+swiftc -O -parse-as-library -module-cache-path "$scratch/modules" Sources/DailyMac/{AgentBridge,AgentQuotaReport,AgentArtifacts,AgentArtifactsFiles,AgentArtifactsCatalog,CallActivity,SessionLibrary,UsageAnalytics,UsageLogReader,UsageOpenCode,UsageSQLite}.swift "$scratch/main.swift" -o "$scratch/check"
 python3 Tests/Smoke/AgentScaleSmoke.py "$scratch/check" "$scratch/home"

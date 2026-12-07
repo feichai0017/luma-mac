@@ -81,6 +81,8 @@ import SQLite3
         let sessions = try OpenCodeSessions.scan(home: root, environment: [:])
         precondition(sessions.rows.map(\.id) == ["ses_A1", "ses_B2"] && sessions.rows[1].archived)
         precondition(sessions.rows[0].command == #"cd -- '/work/O'\''Brien' && opencode --session ses_A1"#)
+        let page = try OpenCodeSessions.page(id:"ses_A1",number:0,home:root,environment:[:])
+        precondition(!page.more && !page.messages.isEmpty)
         let preview = try OpenCodeSessions.preview(id: "ses_A1", home: root, environment: [:])
         precondition(preview == ["OpenCode　expected"])
         do {

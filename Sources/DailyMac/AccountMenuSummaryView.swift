@@ -6,6 +6,8 @@ struct AccountMenuSummaryView: View {
     @AppStorage(AccountLocalQuota.cacheKey) private var quotaData: Data?
     @ObservedObject private var gateway = LocalGatewayModel.shared
 
+    @State private var routeIssue: String?
+
     private var active: AccountProfile? {
         guard let bookData, let state = try? JSONDecoder().decode(AccountBookState.self, from: bookData) else { return nil }
         return state.profiles.first(where: { $0.id == state.activeID }) ?? state.profiles.first
@@ -48,10 +50,24 @@ struct AccountMenuSummaryView: View {
                     }
                 }
             }
+            if !gateway.state.plans.isEmpty {
+                Menu("切换账号池方案") {
+                    ForEach(gateway.state.plans) { plan in
+                        Button {
+                            do { try gateway.select(plan); routeIssue = nil }
+                            catch { routeIssue = error.localizedDescription }
+                        } label: {
+                            if gateway.state.active == plan.id { Label(plan.name, systemImage:"checkmark") }
+                            else { Text(plan.name) }
+                        }
+                    }
+                }.disabled(gateway.starting)
+                if let routeIssue { Text(routeIssue).foregroundStyle(LumaTheme.warm) }
+            }
             HStack {
                 Label("模型网关", systemImage: "network")
                 Spacer()
-                Text(gateway.port != nil ? gateway.provider.rawValue + " · 本机运行中" : (gateway.starting ? "正在启动" : "已停止"))
+                Text(gateway.port != nil ? (gateway.activePlanName ?? "本机") + " · 本机运行中" : (gateway.starting ? "正在启动" : "已停止"))
                     .foregroundStyle(gateway.port == nil ? LumaTheme.secondary : LumaTheme.mint)
             }
         }.font(.caption)

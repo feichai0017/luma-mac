@@ -1,18 +1,19 @@
 import Foundation
 import Security
 
-enum LocalGatewayProvider: String, CaseIterable, Identifiable {
+enum LocalGatewayProvider: String, CaseIterable, Identifiable, Codable {
     case openAI = "OpenAI"
     case anthropic = "Anthropic"
     case deepseek = "DeepSeek"
     case ollama = "Ollama"
+    case openRouter = "OpenRouter"
     var id: Self { self }
 
     var paths: [String] {
         switch self {
         case .openAI: return ["/v1/responses", "/v1/chat/completions"]
-        case .anthropic: return ["/v1/messages"]
-        case .deepseek, .ollama: return ["/v1/chat/completions"]
+        case .anthropic: return ["/v1/messages", "/v1/messages/count_tokens"]
+        case .deepseek, .ollama, .openRouter: return ["/v1/chat/completions"]
         }
     }
 
@@ -22,6 +23,7 @@ enum LocalGatewayProvider: String, CaseIterable, Identifiable {
         case .anthropic: return "api.anthropic.com"
         case .deepseek: return "api.deepseek.com"
         case .ollama: return "127.0.0.1:11434"
+        case .openRouter: return "openrouter.ai"
         }
     }
 }
@@ -43,6 +45,7 @@ struct LocalGatewayError: Error {
         case 429: return "Too many local requests"
         case 431: return "Headers are too large"
         case 499: return "Request cancelled"
+        case 503: return "No account assigned to this protocol"
         case 504: return "Upstream timed out"
         default: return "Upstream unavailable"
         }
@@ -52,11 +55,13 @@ struct LocalGatewayError: Error {
 struct LocalGatewayHeader {
     let length: Int
     let path: String
+    let beta: String?
+    let betaQuery: Bool
     static let headerCap = 16 * 1024
     static let bodyCap = 4 * 1024 * 1024
     static let separator = Data("\r\n\r\n".utf8)
 
-    static func parse(_ header: Data, provider: LocalGatewayProvider, port: UInt16, localKey: String) throws -> Self {
+    static func parse(_ header: Data, provider: LocalGatewayProvider? = nil, port: UInt16, localKey: String) throws -> Self {
         guard header.count <= headerCap else { throw LocalGatewayError(431) }
         guard let wire = String(data: header, encoding: .ascii) else { throw LocalGatewayError(400) }
         let lines = wire.components(separatedBy: "\r\n")
@@ -76,14 +81,26 @@ struct LocalGatewayHeader {
         }
         guard headers["host"] == "127.0.0.1:\(port)", headers["origin"] == nil,
               headers["sec-fetch-site"] == nil else { throw LocalGatewayError(403) }
-        guard constantMatch(headers["authorization"] ?? "", "Bearer " + localKey) else { throw LocalGatewayError(401) }
-        guard provider.paths.contains(request[1]) else { throw LocalGatewayError(404) }
+        let target = request[1]
+        let path = target.hasSuffix("?beta=true") ? String(target.dropLast("?beta=true".count)) : target
+        let messages = path == "/v1/messages" || path == "/v1/messages/count_tokens"
+        let bearer = headers["authorization"]
+        let apiKey = headers["x-api-key"]
+        let allowed = (apiKey == nil && constantMatch(bearer ?? "", "Bearer " + localKey))
+            || (messages && bearer == nil && constantMatch(apiKey ?? "", localKey))
+        guard allowed else { throw LocalGatewayError(401) }
+        guard path == target || messages,
+              (provider.map { $0.paths.contains(path) } ?? LocalGatewayProvider.allCases.contains { $0.paths.contains(path) }) else { throw LocalGatewayError(404) }
+        let beta = messages ? headers["anthropic-beta"] : nil
+        if let beta, beta.utf8.count > 1024 || !beta.utf8.allSatisfy({ byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || [32, 44, 45, 95].contains(byte)
+        }) { throw LocalGatewayError(400) }
         guard headers["transfer-encoding"] == nil, headers["expect"] == nil, headers["content-encoding"] == nil else { throw LocalGatewayError(400) }
         guard let field = headers["content-length"], !field.isEmpty, field.utf8.allSatisfy({ (48...57).contains($0) }) else { throw LocalGatewayError(411) }
         guard let length = Int(field), length <= bodyCap else { throw LocalGatewayError(413) }
         guard length > 0 else { throw LocalGatewayError(400) }
         guard headers["content-type"]?.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() == "application/json" else { throw LocalGatewayError(415) }
-        return .init(length: length, path: request[1])
+        return .init(length: length, path: path, beta: beta, betaQuery:path != target)
     }
 
     private static func constantMatch(_ lhs: String, _ rhs: String) -> Bool {
@@ -94,18 +111,28 @@ struct LocalGatewayHeader {
         return difference == 0
     }
 
-    func upstream(provider: LocalGatewayProvider, key: String, body: Data) throws -> URLRequest {
+    func upstream(provider: LocalGatewayProvider, key: String, body: Data, modelOverride: String? = nil) throws -> URLRequest {
         guard provider.paths.contains(path), body.count == length else { throw LocalGatewayError(400) }
-        let remotePath = provider == .deepseek ? "/chat/completions" : path
-        let url = URL(string: (provider == .ollama ? "http://" : "https://") + provider.host + remotePath)!
+        let remotePath: String
+        switch provider {
+        case .deepseek: remotePath = "/chat/completions"
+        case .openRouter: remotePath = "/api" + path
+        default: remotePath = path
+        }
+        let url = URL(string: (provider == .ollama ? "http://" : "https://") + provider.host + remotePath + (betaQuery ? "?beta=true" : ""))!
         var request = URLRequest(url: url, timeoutInterval: 180)
         request.httpMethod = "POST"
-        request.httpBody = body
+        if let modelOverride {
+            guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String:Any], object["model"] is String else { throw LocalGatewayError(400) }
+            object["model"] = modelOverride
+            request.httpBody = try JSONSerialization.data(withJSONObject:object, options:.withoutEscapingSlashes)
+        } else { request.httpBody = body }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         switch provider {
-        case .openAI, .deepseek: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        case .openAI, .deepseek, .openRouter: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         case .anthropic:
             request.setValue(key, forHTTPHeaderField: "x-api-key")
+            if let beta { request.setValue(beta, forHTTPHeaderField: "anthropic-beta") }
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         case .ollama: break
         }

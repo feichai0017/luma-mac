@@ -18,7 +18,12 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeMainMenu()
-        if !checkLifecycle { DownloadProtection.shared.restore(); AccountMonitor.shared.start() }
+        if !checkLifecycle {
+            DownloadProtection.shared.restore()
+            AccountMonitor.shared.start()
+            LocalGatewayModel.shared.restoreIfEnabled()
+            SystemProtection.shared.restoreMonitoring()
+        }
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item = statusItem
         if let button = statusItem.button {

@@ -59,6 +59,11 @@ final class RemoteDrive: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var message: String?
     @Published private(set) var duplicateReport: RemoteDuplicateReport?
+    @Published var comparisonFolder: RemoteComparisonFolder?
+    var currentComparison: RemoteComparisonFolder? {
+        guard let account, let report = duplicateReport else { return nil }
+        return RemoteComparisonFolder(account:account,components:components,report:report)
+    }
     private let runner = ToolProcess()
     private var timeout: Task<Void, Never>?
     private var timedOut = false
@@ -70,6 +75,7 @@ final class RemoteDrive: ObservableObject {
     func connect() {
         guard !busy else { return }
         duplicateReport = nil
+        comparisonFolder = nil
         accounts = []; account = nil; components = []; entries = []; partial = false; largeOnly = false
         execute(["listremotes", "--json"]) { [weak self] result in
             guard let self else { return }

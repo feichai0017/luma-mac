@@ -61,16 +61,31 @@ enum AccountProvider: String, CaseIterable, Codable, Identifiable {
         case .deepseek, .harness: return [.manual, .deepseek]
         case .openrouter: return [.manual, .routerKey, .routerCredits]
         case .openai: return [.manual, .openAICost]
+        #if LUMA_STORE
+        case .codex, .claude: return [.manual]
+        #else
+        case .codex: return [.codexLive, .manual]
+        case .claude: return [.claudeStatus, .manual]
+        #endif
+        case .copilot: return [.githubCredits, .manual]
+        case .kimi: return [.kimiCN, .kimiGlobal, .manual]
+        case .minimax: return [.minimaxPlan, .manual]
         default: return [.manual]
         }
     }
 }
 
 enum AccountSource: String, Codable {
-    case manual, deepseek, routerKey, routerCredits, openAICost
+    case manual, deepseek, routerKey, routerCredits, openAICost, codexLive, claudeStatus, kimiCN, kimiGlobal, minimaxPlan, githubCredits
 
     var title: String {
         switch self {
+        case .codexLive: return "Codex 订阅实时查询"
+        case .claudeStatus: return "Claude Code 实时会话配额"
+        case .kimiCN: return "Kimi Code · 国内"
+        case .kimiGlobal: return "Kimi Code · 国际"
+        case .minimaxPlan: return "MiniMax Token Plan"
+        case .githubCredits: return "Copilot 个人 AI Credits"
         case .manual: return "手动记录"
         case .deepseek: return "DeepSeek 余额"
         case .routerKey: return "OpenRouter 密钥用量"
@@ -81,6 +96,11 @@ enum AccountSource: String, Codable {
 
     var hint: String {
         switch self {
+        case .codexLive: return "保存后可在终端通过 Codex 官方登录。不同档案各有自己的 CODEX_HOME，刷新直接查询该身份。"
+        case .claudeStatus: return "保存后登录并启动此档案中的 Claude Code。收到服务端响应时，官方状态栏会提供配额窗口。"
+        case .kimiCN, .kimiGlobal: return "使用该地区用户明确授权的 Kimi Code 访问令牌，读取服务端提供的用量窗口。"
+        case .minimaxPlan: return "使用国际站 MiniMax Token Plan 密钥，读取各模型的窗口与周额度。"
+        case .githubCredits: return "使用该 GitHub 账号获准读取个人计费数据的 token。此接口按月报告用量，组织代付额度需在组织账单查看。"
         case .manual: return "可以从官方页面抄录额度使用率和重置时间。"
         case .deepseek: return "需要 DeepSeek 平台 API Key，读取该平台账户的余额。"
         case .routerKey: return "需要 OpenRouter 普通 API Key，只读取这把密钥的用量和额度。"
@@ -171,8 +191,13 @@ struct AccountAPI {
 
     func snapshot(_ source: AccountSource, key: String, now: Date = Date()) async throws -> AccountSnapshot {
         guard !key.isEmpty, key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw AccountFailure.missingKey }
+        if source == .githubCredits { return try await githubUsage(key:key,now:now) }
         let url: URL
         switch source {
+        case .codexLive, .claudeStatus, .githubCredits: throw AccountFailure.input
+        case .kimiCN: url = URL(string:"https://api.kimi.com/coding/v1/usages")!
+        case .kimiGlobal: url = URL(string:"https://api.kimi.ai/coding/v1/usages")!
+        case .minimaxPlan: url = URL(string:"https://www.minimax.io/v1/token_plan/remains")!
         case .manual: throw AccountFailure.input
         case .deepseek: url = URL(string: "https://api.deepseek.com/user/balance")!
         case .routerKey: url = URL(string: "https://openrouter.ai/api/v1/key")!
@@ -204,6 +229,7 @@ struct AccountAPI {
         default: throw AccountFailure.server(status)
         }
         do { return try decode(source, data, now) }
+        catch let failure as KimiQuotaConflict { throw failure }
         catch let failure as AccountFailure { throw failure }
         catch { throw AccountFailure.response }
     }
@@ -243,7 +269,8 @@ struct AccountAPI {
             return upper
         }
         switch source {
-        case .manual: throw AccountFailure.input
+        case .kimiCN, .kimiGlobal, .minimaxPlan: return try LiveQuota.subscription(source,data:data,now:now)
+        case .manual, .codexLive, .claudeStatus, .githubCredits: throw AccountFailure.input
         case .deepseek:
             let response = try decoder.decode(Deep.self, from: data)
             notes = [response.is_available ? "服务商报告账户可调用 API。" : "服务商报告账户当前无法调用 API。"]

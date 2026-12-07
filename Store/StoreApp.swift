@@ -18,7 +18,16 @@ struct LumaStoreApp: App {
 
     var body: some Scene {
         Window("栖光", id: "workspace") {
-            FolderView(session: session, showMenu: $showMenu)
+            TabView {
+                FolderView(session: session, showMenu: $showMenu)
+                    .tabItem { Label("文件空间", systemImage: "internaldrive") }
+                ScrollView { AccountsHubView().padding(20) }
+                    .tabItem { Label("账户与配额", systemImage: "person.crop.circle") }
+                ScrollView { CloudTrashView().padding(20) }
+                    .tabItem { Label("云端回收", systemImage: "icloud") }
+            }
+            .preferredColorScheme(.dark)
+            .onAppear { AccountMonitor.shared.start() }
         }
         .defaultSize(width: 880, height: 680)
 

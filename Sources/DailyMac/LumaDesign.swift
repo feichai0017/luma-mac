@@ -1,0 +1,78 @@
+import SwiftUI
+import AppKit
+
+enum LumaTheme {
+    static let base = Color(red: 0.082, green: 0.077, blue: 0.111)
+    static let side = Color(red: 0.099, green: 0.092, blue: 0.133)
+    static let panel = Color(red: 0.125, green: 0.119, blue: 0.164)
+    static let line = Color.white.opacity(0.087)
+    static let text = Color(red: 0.96, green: 0.946, blue: 0.989)
+    static let secondary = Color(red: 0.725, green: 0.704, blue: 0.782)
+    static let lavender = Color(red: 0.796, green: 0.715, blue: 1.0)
+    static let mint = Color(red: 0.567, green: 0.86, blue: 0.747)
+    static let warm = Color(red: 0.96, green: 0.772, blue: 0.61)
+}
+
+func lumaBytes(_ bytes: Int64) -> String {
+    let value = Double(max(0, bytes))
+    if value >= 1_000_000_000_000 { return String(format: "%.2f TB", value / 1e12) }
+    if value >= 1_000_000_000 { return String(format: "%.1f GB", value / 1e9) }
+    if value >= 1_000_000 { return String(format: "%.1f MB", value / 1e6) }
+    if value >= 1_000 { return String(format: "%.0f KB", value / 1e3) }
+    return "\(bytes) B"
+}
+
+func lumaTime(_ date: Date) -> String { date.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier: "zh_CN"))) }
+
+struct LumaButton: ButtonStyle {
+    var primary = false
+    func makeBody(configuration: Configuration) -> some View {
+        LumaButtonSurface(label: configuration.label, primary: primary, pressed: configuration.isPressed)
+    }
+    private struct LumaButtonSurface<Label: View>: View {
+        let label: Label
+        let primary: Bool
+        let pressed: Bool
+        @State private var hovered = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        var body: some View {
+            label.font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(primary ? Color(red: 0.14, green: 0.084, blue: 0.24) : LumaTheme.text)
+                .padding(.horizontal, 18).frame(height: 38)
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(primary ? AnyShapeStyle(LinearGradient(colors: [Color(red: 0.934, green: 0.872, blue: 1), LumaTheme.lavender], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Color.white.opacity(hovered ? 0.105 : 0.065)))
+                }
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(primary ? 0.32 : 0.13), lineWidth: 0.7))
+                .brightness(enabled && hovered ? 0.04 : 0)
+                .opacity(enabled ? 1 : 0.44)
+                .scaleEffect(reduceMotion || !enabled ? 1 : pressed ? 0.976 : hovered ? 1.018 : 1)
+                .onHover { hovered = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
+        }
+    }
+}
+
+struct LumaEmblem: View {
+    var body: some View {
+        Canvas { c, s in
+            let unit = min(s.width, s.height)
+            c.translateBy(x: s.width/2, y: s.height/2)
+            c.rotate(by: .degrees(-14))
+            var shape = Path()
+            shape.move(to: .init(x: 0, y: -unit * 0.48))
+            shape.addQuadCurve(to: .init(x: unit * 0.12, y: -unit * 0.1), control: .init(x: unit * 0.066, y: -unit * 0.19))
+            shape.addQuadCurve(to: .init(x: unit * 0.45, y: 0), control: .init(x: unit * 0.24, y: -unit * 0.025))
+            shape.addQuadCurve(to: .init(x: unit * 0.10, y: unit * 0.12), control: .init(x: unit * 0.18, y: unit * 0.05))
+            shape.addQuadCurve(to: .init(x: 0, y: unit * 0.49), control: .init(x: unit * 0.04, y: unit * 0.24))
+            shape.addQuadCurve(to: .init(x: -unit * 0.12, y: unit * 0.10), control: .init(x: -unit * 0.05, y: unit * 0.2))
+            shape.addQuadCurve(to: .init(x: -unit * 0.45, y: 0), control: .init(x: -unit * 0.25, y: unit * 0.034))
+            shape.addQuadCurve(to: .init(x: -unit * 0.1, y: -unit * 0.13), control: .init(x: -unit * 0.18, y: -unit * 0.044))
+            shape.addQuadCurve(to: .init(x: 0, y: -unit * 0.48), control: .init(x: -unit * 0.031, y: -unit * 0.25))
+            shape.closeSubpath()
+            c.fill(shape, with: .linearGradient(.init(colors: [.white,LumaTheme.lavender, .purple]), startPoint: .init(x: -unit/3, y: -unit/3), endPoint: .init(x: unit/3, y: unit/2)))
+        }.accessibilityHidden(true)
+    }
+}

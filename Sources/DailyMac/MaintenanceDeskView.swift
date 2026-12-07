@@ -3,6 +3,8 @@ import SwiftUI
 struct MaintenanceDeskView: View {
     @StateObject private var desk = MaintenanceDesk()
     @State private var confirming = false
+    @State private var maintenance: AppleMaintenance?
+    @State private var handoff = ""
     private let columns = [GridItem(.adaptive(minimum: 202), spacing: 10)]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -37,6 +39,35 @@ struct MaintenanceDeskView: View {
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(desk.status == .running || (action.needsVolume && desk.volume == nil))
                 }
+            }
+            VStack(alignment:.leading,spacing:8) {
+                Text("系统维护操作").font(.headline)
+                HStack {
+                    ForEach(AppleMaintenance.allCases) { operation in
+                        Button(operation.title) { maintenance = operation }
+                    }
+                }
+                DisclosureGroup("重建邮件邮箱") {
+                    HStack {
+                        Text("在「邮件」的侧栏选中要重建的邮箱，然后选择「邮箱 → 重建」。IMAP 邮箱可能重新下载邮件。")
+                        Button("打开邮件") {
+                            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.mail") {
+                                NSWorkspace.shared.openApplication(at:app,configuration:NSWorkspace.OpenConfiguration())
+                            }
+                        }
+                    }.padding(.top,5)
+                }
+                if !handoff.isEmpty { Text(handoff).font(.caption).foregroundStyle(LumaTheme.secondary) }
+            }.padding(13).frame(maxWidth:.infinity,alignment:.leading).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:12))
+            .alert(item:$maintenance) { operation in
+                Alert(title:Text(operation.title), message:Text(operation.detail+"\n\n"+operation.command),
+                      primaryButton:.default(Text("在终端执行")) {
+                          Task {
+                              handoff = await SessionTerminal.launch(command:operation.command)
+                                ? "已打开终端，可在那里查看系统授权提示、执行结果及退出状态。"
+                                : "终端未接受命令。"
+                          }
+                      }, secondaryButton:.cancel(Text("取消")))
             }
             if let action = desk.action {
                 HStack(spacing: 8) {

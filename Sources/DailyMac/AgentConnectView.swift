@@ -22,10 +22,19 @@ struct AgentConnectView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             Picker("接入方式",selection:$section) {
-                Text("本机 MCP 工具").tag(0); Text("客户端模型配置").tag(1); Text("本地 API 网关").tag(2); Text("跨协议连接").tag(3)
+                Text("本机 MCP 工具").tag(0); Text("客户端模型配置").tag(1); Text("本地 API 网关").tag(2); Text("跨协议连接").tag(3); Text("CPA 订阅池").tag(4)
             }.pickerStyle(.segmented).labelsHidden()
-            if section == 3 { LiteLLMConnectorView() }
-            else if section == 2 { LocalGatewayView() }
+            if section == 4 {
+                CPAConnectorView()
+                DisclosureGroup("Claude Desktop 第三方网关") { ClaudeDesktopSetupView() }
+            }
+            else if section == 3 { LiteLLMConnectorView() }
+            else if section == 2 {
+                VStack(alignment:.leading,spacing:14) {
+                    LocalGatewayView()
+                    GatewayQuickStartView()
+                }
+            }
             else {
                 HStack {
                     Label(section == 0 ? "让 Agent 查询这台 Mac" : "连接模型端点",systemImage:section == 0 ? "terminal" : "point.3.connected.trianglepath.dotted")
@@ -37,6 +46,7 @@ struct AgentConnectView: View {
                 } else {
                     Text(client == .codex ? "选择兼容 Responses API 的端点，API Key 从指定环境变量读取。" : client == .claude ? "选择 Anthropic Messages 端点。请在启动客户端的环境中设置 ANTHROPIC_API_KEY。" : "选择兼容 OpenAI Chat Completions 的端点，密钥从指定环境变量读取。").foregroundStyle(LumaTheme.secondary)
                     HStack {
+                        Button("使用本机账号池") { section = 2 }
                         Menu("已存端点") {
                             ForEach(saved.filter { $0.client == client }) { profile in
                                 Button(profile.model + " · " + (URL(string:profile.endpoint)?.host ?? "")) { endpoint = profile.endpoint; model = profile.model; envKey = profile.env }

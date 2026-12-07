@@ -30,10 +30,20 @@ enum AccountNotification {
     private var observation: AnyCancellable?
     private var wake: Task<Void, Never>?
     private var sweeping = false
+    private var eventObserver:NSObjectProtocol?
 
     init(book: AccountBook) { self.book = book }
     func start() {
         guard observation == nil else { return }
+        #if !LUMA_STORE
+        eventObserver = DistributedNotificationCenter.default().addObserver(forName:.init("org.lumaworkbench.quotaEvent"),object:nil,queue:.main) { [weak self] note in
+            guard let raw = note.object as? String, let id = UUID(uuidString:raw) else { return }
+            Task { @MainActor in
+                guard let self, self.book.state.profiles.contains(where:{ $0.id == id && $0.source == .claudeStatus }) else { return }
+                await self.book.refresh(id,background:true)
+            }
+        }
+        #endif
         observation = book.$state.sink { [weak self] state in self?.schedule(state) }
     }
 

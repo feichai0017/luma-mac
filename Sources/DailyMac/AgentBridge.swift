@@ -9,6 +9,7 @@ enum AgentBridge {
         ("luma_storage", "Get capacity and available space of the local home volume.", [:]),
         ("luma_inventory", "List supported agent products and their installed status.", [:]),
         ("luma_artifacts", "Inspect local agent artifacts and cleanup eligibility. Sizes may be partial.", ["product":["type":"string"]]),
+        ("luma_quota", "Read opt-in, cached account quota metrics with their observation times. No network requests or account names.", [:]),
         ("luma_calls", "Get bounded 7-day counts of local tool, Skill, and MCP invocations. No prompts, arguments, or results are returned.", [:]),
         ("luma_usage", "Read local token and recorded cost totals, grouped by day, model, and source.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":["codex","claude","opencode"]]])
     ]
@@ -60,7 +61,7 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.3.0"], "capabilities":["tools":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.4.0"], "capabilities":["tools":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {
@@ -77,6 +78,7 @@ enum AgentBridge {
             do {
                 let payload: Data
                 switch name {
+                case "luma_quota": payload = try AgentQuotaReport.read()
                 case "luma_inventory": payload = try AgentArtifactsAPI.inventoryJSON()
                 case "luma_artifacts":
                     guard args["product"] == nil || args["product"] is String else { return error(id,-32602,"Invalid product") }

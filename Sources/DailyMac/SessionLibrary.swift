@@ -107,25 +107,76 @@ enum SessionLibrary {
         var messages: [String] = []
         for line in lines.reversed() where !line.isEmpty && line.count <= 256 * 1024 {
             guard !Task.isCancelled else { throw CancellationError() }
-            guard let object = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String:Any] else { continue }
-            let body: [String:Any]
-            if row.source == .codex, object["type"] as? String == "response_item", let payload = object["payload"] as? [String:Any], payload["type"] as? String == "message" { body = payload }
-            else if row.source == .claude, let message = object["message"] as? [String:Any] { body = message }
-            else { continue }
-            guard let role = body["role"] as? String, ["user","assistant"].contains(role) else { continue }
-            let content: String
-            if let plain = body["content"] as? String { content = plain }
-            else {
-                let blocks = body["content"] as? [[String:Any]] ?? []
-                content = blocks.filter { ["text","input_text","output_text"].contains($0["type"] as? String ?? "") }.compactMap { $0["text"] as? String }.joined(separator:"\n")
-            }
-            if !content.isEmpty {
-                messages.append((role == "user" ? "你　" : row.source.rawValue + "　") + String(content.prefix(1600)))
+            if let message = message(from:line,source:row.source) {
+                messages.append(String(message.prefix(1600)))
                 if messages.count >= 24 { break }
             }
         }
         return Array(messages.reversed())
     }
+
+    private static func message(from data: Data, source: LocalSession.Source) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { return nil }
+        let body: [String:Any]
+        if source == .codex, object["type"] as? String == "response_item",
+           let payload = object["payload"] as? [String:Any], payload["type"] as? String == "message" { body = payload }
+        else if source == .claude, let record = object["message"] as? [String:Any] { body = record }
+        else { return nil }
+        guard let role = body["role"] as? String, role == "user" || role == "assistant" else { return nil }
+        let blocks = body["content"] as? [[String:Any]] ?? []
+        let text = body["content"] as? String ?? blocks.filter {
+            ["text","input_text","output_text"].contains($0["type"] as? String ?? "")
+        }.compactMap { $0["text"] as? String }.joined(separator:"\n")
+        guard !text.isEmpty else { return nil }
+        return (role == "user" ? "你　" : source.rawValue+"　") + text
+    }
+
+    struct Cursor: Hashable { var offset: UInt64 = 0; var skippingLongLine = false }
+    struct Page {
+        var messages: [String] = []
+        var next: Cursor?
+        var omitted = 0
+    }
+
+    // A selected transcript is paged by stable byte offsets, with bounded buffers even
+    // for a damaged log containing an extremely long line. No conversation is indexed on disk.
+    static func page(_ row:LocalSession, from cursor:Cursor, home:URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Page {
+        let (file,size) = try opened(row,home:home)
+        defer { try? file.close() }
+        guard cursor.offset <= UInt64(size) else { throw CocoaError(.fileReadCorruptFile) }
+        try file.seek(toOffset:cursor.offset)
+        var page = Page(), offset = cursor.offset, line = Data(), skipping = cursor.skippingLongLine, displayed = 0
+        let maxRecord = 1024*1024
+        while offset < UInt64(size) {
+            try Task.checkCancellation()
+            guard let block = try file.read(upToCount:Int(min(65536,UInt64(size)-offset))), !block.isEmpty else { break }
+            var start = block.startIndex
+            while start < block.endIndex {
+                let end = block[start...].firstIndex(of:10)
+                let part = block[start..<(end ?? block.endIndex)]
+                offset += UInt64(part.count + (end == nil ? 0 : 1))
+                if !skipping && part.count <= maxRecord-line.count { line.append(contentsOf:part) }
+                else if !skipping { line.removeAll(); skipping = true; page.omitted += 1 }
+                let complete = end != nil || offset == UInt64(size)
+                if complete {
+                    if !skipping, let message = message(from:line,source:row.source) {
+                        displayed += message.utf8.count
+                        page.messages.append(message)
+                    }
+                    line.removeAll(keepingCapacity:true); skipping = false
+                }
+                if offset < UInt64(size), (complete || skipping),
+                   (page.messages.count >= 32 || displayed >= 128*1024 || offset-cursor.offset >= 4*1024*1024) {
+                    page.next = Cursor(offset:offset,skippingLongLine:skipping)
+                    return page
+                }
+                guard let end else { break }
+                start = block.index(after:end)
+            }
+        }
+        return page
+    }
+
 }
 
 enum SessionTerminal {

@@ -3,6 +3,11 @@ import SwiftUI
 struct AccountsHubView: View {
     @ObservedObject private var book = AccountBook.shared
     @State private var editor: AccountProfile?
+    #if !LUMA_STORE
+    @AppStorage(AgentQuotaReport.preference) private var shareCachedQuotas = false
+    #endif
+    @State private var portal: AccountProfile?
+    @State private var refreshingAll = false
     @State private var removal: AccountProfile?
     @State private var errorText: String?
 
@@ -14,7 +19,13 @@ struct AccountsHubView: View {
                     Text("查看订阅、API 余额和最近一次额度记录。").font(.callout).foregroundStyle(LumaTheme.secondary)
                 }
                 Spacer()
-                Button { editor = AccountProfile(name: "", provider: .codex, source: .manual) } label: {
+                if book.state.profiles.contains(where: { $0.source != .manual }) {
+                    Button(refreshingAll ? "刷新中…" : "刷新全部账号") {
+                        refreshingAll = true
+                        Task { await book.refreshAll(); refreshingAll = false }
+                    }.buttonStyle(LumaButton()).disabled(refreshingAll)
+                }
+                Button { editor = AccountProfile(name: "", provider: .codex, source: AccountProvider.codex.sources[0]) } label: {
                     Label("添加账号", systemImage: "plus")
                 }.buttonStyle(LumaButton(primary: true))
             }
@@ -26,6 +37,9 @@ struct AccountsHubView: View {
                         .font(.callout).foregroundStyle(LumaTheme.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).accountPanel()
             } else if let active = book.active {
+                if book.state.profiles.count > 1 {
+                    QuotaSummaryGrid(book:book)
+                }
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(book.state.profiles) { profile in
@@ -69,6 +83,10 @@ struct AccountsHubView: View {
                             }
                         }
                     }
+                    Button("在独立窗口打开此账号的官方用量页") { portal = active }
+                    #if !LUMA_STORE
+                    if active.source.usesLocalProfile { QuotaProfileControls(profile:active) }
+                    #endif
                     if let percent = active.manualPercent {
                         ProgressView(value: NSDecimalNumber(decimal: percent).doubleValue, total: 100)
                             .tint(active.warning == nil ? LumaTheme.mint : LumaTheme.warm)
@@ -118,8 +136,13 @@ struct AccountsHubView: View {
                     }
                 }.accountPanel()
             }
+            #if !LUMA_STORE
+            Toggle("允许本机 Agent 读取已记录的额度和时间",isOn:$shareCachedQuotas)
+                .help("通过栖光 MCP 或 CLI 查询。账号名称、登录邮箱和凭证始终只保留在账户页。")
             AccountLocalQuotaView()
+            #endif
         }
+        .sheet(item:$portal) { AccountPortal(profile:$0) }
         .sheet(item: $editor) { profile in
             AccountEditor(initial: profile, isNew: !book.state.profiles.contains(where: { $0.id == profile.id })) { profile, key in
                 try book.save(profile, credential: key)
@@ -128,10 +151,10 @@ struct AccountsHubView: View {
         .alert("移除这个账号？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { profile in
             Button("取消", role: .cancel) { removal = nil }
             Button("移除", role: .destructive) {
-                do { try book.delete(profile.id) } catch { errorText = error.localizedDescription }
+                do { try book.delete(profile.id); QuotaBrowser.erase(profile.id) { error in if error != nil { errorText = "网页存储未能移除，请关闭仍在使用它的窗口。" } } } catch { errorText = error.localizedDescription }
                 removal = nil
             }
-        } message: { profile in Text("移除栖光保存的「" + profile.name + "」记录及其专属钥匙串条目。") }
+        } message: { profile in Text("移除「" + profile.name + "」的计量、网页会话及专属钥匙串条目。" + (profile.source.usesLocalProfile ? "官方 CLI 的登录与历史保留在档案目录；若需退出登录，可先在该档案使用官方退出命令。" : "")) }
         .alert("无法更新账号", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("好") { errorText = nil }
         } message: { Text(errorText ?? "") }
@@ -190,8 +213,8 @@ private struct AccountEditor: View {
                         Text("关闭").tag(Int?.none)
                         ForEach(AccountProfile.intervals, id: \.self) { Text("每 \($0) 分钟").tag(Optional($0)) }
                     }
-                    SecureField(isNew ? "API 密钥" : "替换密钥", text: $credential,
-                                prompt: Text(isNew ? "保存在本机钥匙串" : "留空沿用已有密钥"))
+                    if !profile.source.usesLocalProfile { SecureField(isNew ? "API 密钥" : "替换密钥", text: $credential,
+                                prompt: Text(isNew ? "保存在本机钥匙串" : "留空沿用已有密钥")) }
                 }
                 TextField(thresholdLabel, text: $threshold, prompt: Text("可留空"))
                 if profile.source != .manual && !threshold.isEmpty {
@@ -230,14 +253,14 @@ private struct AccountEditor: View {
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(20).frame(width: 510, height: 555)
-        .onChange(of: profile.provider) { _, _ in profile.source = .manual; credential = ""; threshold = "" }
+        .onChange(of: profile.provider) { _, _ in profile.source = profile.provider.sources[0]; credential = ""; threshold = "" }
         .onChange(of: profile.source) { _, _ in credential = ""; threshold = ""; profile.thresholdUnit = "USD"; profile.refreshMinutes = nil; profile.notifyOnThreshold = nil }
     }
 
     private var thresholdLabel: String {
         switch profile.source {
-        case .manual: return "使用率提醒 (%)"
-        case .openAICost: return "月费用提醒 (USD)"
+        case .manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan: return "使用率提醒 (%)"
+        case .openAICost, .githubCredits: return "月费用提醒 (USD)"
         case .deepseek: return "低余额提醒"
         default: return "低余额提醒 (USD)"
         }
@@ -260,6 +283,7 @@ extension View {
     }
 }
 
+#if !LUMA_STORE
 private struct AccountLocalQuotaView: View {
     @AppStorage(AccountLocalQuota.cacheKey) private var cache: Data?
     private var snapshot: AccountLocalQuota? { cache.flatMap { try? JSONDecoder().decode(AccountLocalQuota.self, from: $0) } }
@@ -303,3 +327,4 @@ private struct AccountLocalQuotaView: View {
         }.accountPanel()
     }
 }
+#endif

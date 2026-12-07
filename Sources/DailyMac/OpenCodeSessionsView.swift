@@ -10,6 +10,10 @@ struct OpenCodeSessionsView: View {
     @State private var selected: OpenCodeSession?
     @State private var copiedID: String?
     @State private var visibleCount = 12
+    @State private var bodyMatches: Set<String> = []
+    @State private var search: Task<Void,Never>?
+    @State private var searching = false
+    @State private var searchNote = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,8 +27,14 @@ struct OpenCodeSessionsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             if let result {
                 TextField("搜索 OpenCode 会话", text: $query).textFieldStyle(.roundedBorder)
+                HStack {
+                    Button(searching ? "取消正文搜索" : "搜索已索引会话全文") {
+                        if searching { resetSearch() } else { searchBody(result.rows) }
+                    }.disabled(query.isEmpty)
+                    Text(searchNote).font(.caption).foregroundStyle(.secondary)
+                }
                 let rows = result.rows.filter {
-                    query.isEmpty || [$0.id, $0.title, $0.directory].contains { $0.localizedCaseInsensitiveContains(query) }
+                    query.isEmpty || bodyMatches.contains($0.id) || [$0.id, $0.title, $0.directory].contains { $0.localizedCaseInsensitiveContains(query) }
                 }
                 Text("\(rows.count) 个匹配会话" + (result.limited ? " · 最近 500 项" : ""))
                     .font(.caption).foregroundStyle(.secondary)
@@ -70,8 +80,36 @@ struct OpenCodeSessionsView: View {
                 status = (error as? OpenCodeDatabase.ReadError) == .missing ? "未发现本地 OpenCode 会话数据库。" : "无法读取这个 OpenCode 数据库，请检查权限与数据库版本。"
             }
         }
+        .onDisappear { resetSearch() }
+        .onChange(of:query) { _,_ in resetSearch() }
         .sheet(item: $selected) { OpenCodeSessionPreview(row: $0) }
     }
+    private func resetSearch() { search?.cancel(); searching = false; bodyMatches = []; searchNote = "" }
+    private func searchBody(_ sessions:[OpenCodeSession]) {
+        resetSearch(); searching = true
+        let needle = query
+        search = Task {
+            let worker = Task.detached(priority:.utility) { () -> (Set<String>,Int) in
+                var ids = Set<String>(), failed = 0
+                for session in sessions {
+                    var index = 0
+                    while !Task.isCancelled {
+                        guard let page = try? OpenCodeSessions.page(id:session.id,number:index) else { failed += 1; break }
+                        if page.messages.contains(where:{ $0.localizedCaseInsensitiveContains(needle) }) { ids.insert(session.id); break }
+                        guard page.more else { break }
+                        index += 1
+                    }
+                    if Task.isCancelled { break }
+                }
+                return (ids,failed)
+            }
+            let result = await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
+            guard !Task.isCancelled else { return }
+            bodyMatches = result.0; searching = false
+            searchNote = "匹配 \(bodyMatches.count) 个会话，\(result.1) 个未能读完。"
+        }
+    }
+
 }
 
 private struct OpenCodeSessionPreview: View {
@@ -81,6 +119,9 @@ private struct OpenCodeSessionPreview: View {
     @State private var failed = false
     @State private var resumeStatus = ""
     @State private var launching = false
+    @State private var timeline = false
+    @State private var pageNumber = 0
+    @State private var more = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -89,7 +130,16 @@ private struct OpenCodeSessionPreview: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("从最近 96 个片段中显示最多 24 个文字片段，每段最多 1,600 字。").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Toggle("从头分页阅读",isOn:$timeline).toggleStyle(.switch)
+                Spacer()
+                if timeline {
+                    Button("上一页") { pageNumber -= 1 }.disabled(pageNumber == 0)
+                    Text("第 \(pageNumber+1) 页")
+                    Button("下一页") { pageNumber += 1 }.disabled(!more || messages == nil)
+                }
+            }
+            Text(timeline ? "每页最多 16 个用户或助手文字片段，单条 JSON 记录上限 1 MiB。" : "从最近 96 个片段中显示最多 24 个文字片段，每段最多 1,600 字。").font(.caption).foregroundStyle(.secondary)
             if let messages {
                 if messages.isEmpty { Text("最近记录中没有可预览的文字。") }
                 ScrollView {
@@ -116,10 +166,17 @@ private struct OpenCodeSessionPreview: View {
                 }.buttonStyle(LumaButton(primary:true)).disabled(launching || messages == nil)
             }
         }.padding(22).frame(width: 640, height: 440)
-        .task(id: row.id) {
-            let worker = Task.detached(priority: .utility) { try OpenCodeSessions.preview(id: row.id) }
-            do { messages = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() } }
-            catch { if !Task.isCancelled { failed = true } }
+        .task(id:row.id + (timeline ? "-page-\(pageNumber)" : "-preview")) {
+            let number = timeline ? pageNumber : nil
+            failed = false; messages = nil; more = false
+            let worker = Task.detached(priority:.utility) { () throws -> OpenCodeSessions.TextPage in
+                if let number { return try OpenCodeSessions.page(id:row.id,number:number) }
+                return .init(messages:try OpenCodeSessions.preview(id:row.id))
+            }
+            do {
+                let page = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                if !Task.isCancelled { messages = page.messages; more = page.more }
+            } catch { if !Task.isCancelled { failed = true } }
         }
     }
 }

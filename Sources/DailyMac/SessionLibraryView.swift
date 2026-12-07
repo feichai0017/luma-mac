@@ -38,11 +38,11 @@ struct SessionLibraryView: View {
             }
             if let index {
                 HStack {
-                    Button(searchingBody ? "取消正文搜索" : "搜索最近会话正文") {
+                    Button(searchingBody ? "取消正文搜索" : "搜索已索引会话全文") {
                         if searchingBody { searchTask?.cancel(); searchingBody = false }
                         else { searchContent(index.rows) }
                     }.disabled(query.isEmpty)
-                    Text(searchNote.isEmpty ? "在最近 40 个会话的文字预览内查找。" : searchNote)
+                    Text(searchNote.isEmpty ? "逐页搜索已索引会话中的用户和助手文字，可随时取消。" : searchNote)
                         .foregroundStyle(LumaTheme.secondary).font(.caption)
                 }
                 Text("当前匹配 \(matches.count) 个会话" + (index.limited ? " · 达到索引上限" : "") + (index.inaccessible ? " · 部分目录不可读" : ""))
@@ -88,23 +88,27 @@ struct SessionLibraryView: View {
     }
     private func searchContent(_ rows: [LocalSession]) {
         let needle = query
-        let candidates = Array(rows.filter { filter == "全部" || $0.source.rawValue == filter }.prefix(40))
+        let candidates = Array(rows.filter { filter == "全部" || $0.source.rawValue == filter })
         searchingBody = true; searchNote = "正在本机搜索…"
         searchTask = Task {
-            let worker = Task.detached(priority:.utility) { () -> (Set<String>,Int) in
-                var hits = Set<String>(), checked = 0
+            let worker = Task.detached(priority:.utility) { () -> (Set<String>,Int,Int) in
+                var hits = Set<String>(), checked = 0, omitted = 0
                 for row in candidates {
                     if Task.isCancelled { break }
-                    if let lines = try? SessionLibrary.preview(row) {
-                        checked += 1
-                        if lines.contains(where:{ $0.localizedCaseInsensitiveContains(needle) }) { hits.insert(row.id) }
+                    var next: SessionLibrary.Cursor? = .init()
+                    while let cursor = next, !Task.isCancelled {
+                        guard let page = try? SessionLibrary.page(row,from:cursor) else { omitted += 1; break }
+                        omitted += page.omitted
+                        if page.messages.contains(where:{ $0.localizedCaseInsensitiveContains(needle) }) { hits.insert(row.id); break }
+                        next = page.next
                     }
+                    checked += 1
                 }
-                return (hits,checked)
+                return (hits,checked,omitted)
             }
             let result = await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
             guard !Task.isCancelled else { return }
-            contentMatches = result.0; searchingBody = false; searchNote = "已检查 " + String(result.1) + " 个可读会话，正文匹配 " + String(result.0.count) + " 个。"
+            contentMatches = result.0; searchingBody = false; searchNote = "已检查 " + String(result.1) + " 个可读会话，正文匹配 " + String(result.0.count) + " 个；跳过超长记录或不可读项 " + String(result.2) + " 项。"
         }
     }
 }
@@ -113,17 +117,35 @@ private struct SessionTranscript: View {
     @Environment(\.dismiss) var dismiss
     @State private var messages: [String]?
     @State private var failed = false
+    @State private var timeline = false
+    @State private var cursors: [SessionLibrary.Cursor] = [.init()]
+    @State private var current = 0
+    @State private var next: SessionLibrary.Cursor?
+    @State private var skipped = 0
     @State private var directory: URL?
     @State private var resumeStatus = ""
     @State private var launching = false
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack { Text(row.source.rawValue + " · 会话预览").font(.title2.bold()); Spacer(); Button("完成") { dismiss() }.keyboardShortcut(.cancelAction) }
-            Text("最近 1 MiB 中最多 24 条文字消息，每条显示前 1,600 个字符。").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Toggle("从头分页阅读",isOn:$timeline).toggleStyle(.switch)
+                Spacer()
+                if timeline {
+                    Button("上一页") { current -= 1 }.disabled(current == 0)
+                    Text("第 \(current+1) 页").font(.caption)
+                    Button("下一页") {
+                        if let next {
+                            cursors = Array(cursors.prefix(current+1)) + [next]; current += 1
+                        }
+                    }.disabled(next == nil || messages == nil)
+                }
+            }
+            Text(timeline ? "正文按时间顺序显示。单条记录超过 1 MiB 时跳过，本页跳过 \(skipped) 条。" : "最近 1 MiB 中最多 24 条文字消息，每条显示前 1,600 个字符。").font(.caption).foregroundStyle(.secondary)
             if failed { Text("无法打开该会话，请重新读取目录。") }
             else if let messages {
-                if messages.isEmpty { Text("最近记录中没有可显示的对话。") }
-                ScrollView { VStack(alignment:.leading,spacing:12) { ForEach(messages.indices,id:\.self) { Text(messages[$0]).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading); Divider() } } }
+                if messages.isEmpty { Text("这部分记录中没有可显示的对话。") }
+                ScrollView { VStack(alignment:.leading,spacing:12) { ForEach(messages.indices,id:\.self) { Text(verbatim:messages[$0]).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading); Divider() } } }
             } else { ProgressView() }
             Spacer()
             Divider()
@@ -143,10 +165,18 @@ private struct SessionTranscript: View {
                 }.buttonStyle(LumaButton(primary:true)).disabled(launching || messages == nil)
             }
         }.padding(24).frame(width:650,height:480)
-        .task(id:row.id) {
-            let worker = Task.detached(priority:.utility) { (try SessionLibrary.preview(row), try SessionLibrary.directory(row)) }
-            do { (messages,directory) = try await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() }) }
-            catch { if !Task.isCancelled { failed = true } }
+        .task(id:row.id + (timeline ? "-page-\(current)" : "-preview")) {
+            let from = timeline ? cursors[current] : nil
+            messages = nil; failed = false; next = nil
+            let worker = Task.detached(priority:.utility) {
+                let page = try from.map { try SessionLibrary.page(row,from:$0) }
+                let text = try page?.messages ?? SessionLibrary.preview(row)
+                return (text,try SessionLibrary.directory(row),page?.next,page?.omitted ?? 0)
+            }
+            do {
+                let output = try await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
+                if !Task.isCancelled { (messages,directory,next,skipped) = output }
+            } catch { if !Task.isCancelled { failed = true } }
         }
     }
 }

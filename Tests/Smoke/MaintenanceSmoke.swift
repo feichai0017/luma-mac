@@ -34,6 +34,9 @@ struct MaintenanceSmoke {
         let tmp = URL(fileURLWithPath: args[0])
         let desk = MaintenanceDesk(home: tmp, resolve: { _ in test })
         try check(desk.volume != nil && desk.status == .idle, "volume lookup or unintended command")
+        try check(AppleMaintenance.snapshots.command.hasSuffix("thinlocalsnapshots / 1000000000 1"), "bounded startup-volume thinning")
+        try check(AppleMaintenance.spotlight.command.hasSuffix("mdutil -E /"), "single volume indexing")
+        try check(AppleMaintenance.dns.command.hasSuffix("killall -HUP mDNSResponder"), "fixed resolver process")
         let expectations: [(MaintenanceAction, MaintenanceDesk.Status, String)] = [
             (.info, .success, "Volume info complete"), (.spotlight, .success, "Indexing enabled."),
             (.snapshots, .failed, "命令退出码 7"), (.destinations, .failed, "No destinations configured."),

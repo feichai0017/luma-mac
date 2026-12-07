@@ -115,15 +115,14 @@ struct LocalGatewayForwarder {
 final class LocalGatewayServer: @unchecked Sendable {
     enum Event {
         case ready(UInt16)
-        case finished(status: Int, bytes: Int, model: String?)
-        case failed
+        case finished(status: Int, bytes: Int, model: String?, identity: UUID?)
+        case failed(portInUse: Bool)
     }
 
     static let responseCap = 64 * 1024 * 1024
     private let queue = DispatchQueue(label: "org.luma-mac.gateway.listener", qos: .utility)
     private let listener: NWListener
-    private let provider: LocalGatewayProvider
-    private var upstreamKey: String
+    private let routes: GatewayRoutes
     private let localKey: String
     private let forwarder: LocalGatewayForwarder
     private var connections: [UUID: (NWConnection, Task<Void, Never>, Task<Void, Never>)] = [:]
@@ -131,15 +130,14 @@ final class LocalGatewayServer: @unchecked Sendable {
     private var closed = false
     private let report: (Event) -> Void
 
-    init(provider: LocalGatewayProvider, upstreamKey: String, localKey: String,
+    init(routes: GatewayRoutes, localKey: String, port: UInt16,
          forwarder: LocalGatewayForwarder = .init(), report: @escaping (Event) -> Void) throws {
-        guard (provider == .ollama ? upstreamKey.isEmpty : LocalGatewayHeader.acceptsKey(upstreamKey)), LocalGatewayHeader.acceptsKey(localKey) else { throw LocalGatewayError(401) }
+        guard LocalGatewayHeader.acceptsKey(localKey) else { throw LocalGatewayError(401) }
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1", port:NWEndpoint.Port(rawValue:port)!)
         params.requiredInterfaceType = .loopback
-        self.listener = try NWListener(using: params)
-        self.provider = provider
-        self.upstreamKey = upstreamKey
+        self.listener = try NWListener(using:params)
+        self.routes = routes
         self.localKey = localKey
         self.forwarder = forwarder
         self.report = report
@@ -155,8 +153,11 @@ final class LocalGatewayServer: @unchecked Sendable {
             switch state {
             case .ready:
                 if let port = self.listener.port { self.report(.ready(port.rawValue)) }
-            case .failed:
-                self.report(.failed)
+            case .waiting(.posix(.EADDRINUSE)):
+                self.report(.failed(portInUse:true))
+                self.close()
+            case .failed(let error):
+                self.report(.failed(portInUse:error == .posix(.EADDRINUSE)))
                 self.close()
             default: break
             }
@@ -171,14 +172,13 @@ final class LocalGatewayServer: @unchecked Sendable {
                 if case .failed = state { self?.connections[id]?.1.cancel() }
             }
             connection.start(queue: self.queue)
-            let key = self.upstreamKey
-            let task = Task { [weak self, provider, localKey, forwarder] in
-                let result = await Self.serve(connection, provider, port, localKey, key, forwarder)
+            let task = Task { [weak self, routes, localKey, forwarder] in
+                let result = await Self.serve(connection, routes, port, localKey, forwarder)
                 connection.cancel()
                 self?.queue.async { [weak self] in
                     guard let self, let previous = self.connections.removeValue(forKey: id) else { return }
                     previous.2.cancel()
-                    self.report(.finished(status: result.status, bytes: result.bytes, model: result.model))
+                    self.report(.finished(status: result.status, bytes: result.bytes, model: result.model, identity: result.identity))
                 }
             }
             let deadline = Task { [weak self] in
@@ -206,11 +206,11 @@ final class LocalGatewayServer: @unchecked Sendable {
             connection.cancel()
         }
         connections.removeAll()
-        upstreamKey = ""
+        routes.replace([:])
     }
 
-    private static func serve(_ conn: NWConnection, _ provider: LocalGatewayProvider, _ port: UInt16,
-                              _ localKey: String, _ upstreamKey: String, _ forwarder: LocalGatewayForwarder) async -> (status: Int, bytes: Int, model: String?) {
+    private static func serve(_ conn: NWConnection, _ routes: GatewayRoutes, _ port: UInt16,
+                              _ localKey: String, _ forwarder: LocalGatewayForwarder) async -> (status: Int, bytes: Int, model: String?, identity: UUID?) {
         // Limit unauthenticated/partial clients to a brief request-read window.
         let deadline = Task {
             try await Task.sleep(nanoseconds: 15_000_000_000)
@@ -221,6 +221,7 @@ final class LocalGatewayServer: @unchecked Sendable {
         var responseStarted = false
         var byteCount = 0
         var model: String?
+        var identity: UUID?
         do {
             var buffer = Data()
             while buffer.range(of: LocalGatewayHeader.separator) == nil {
@@ -228,11 +229,13 @@ final class LocalGatewayServer: @unchecked Sendable {
                 buffer.append(try await receive(conn))
             }
             guard let boundary = buffer.range(of: LocalGatewayHeader.separator) else { throw LocalGatewayError(400) }
-            let header = try LocalGatewayHeader.parse(Data(buffer[..<boundary.lowerBound]), provider: provider, port: port, localKey: localKey)
+            let header = try LocalGatewayHeader.parse(Data(buffer[..<boundary.lowerBound]), port: port, localKey: localKey)
+            let route = try routes.resolve(header.path)
+            identity = route.identity
             var body = Data(buffer[boundary.upperBound...])
             while body.count < header.length { body.append(try await receive(conn)) }
-            let request = try header.upstream(provider: provider, key: upstreamKey, body: body)
-            model = LocalGatewayHeader.modelCategory(in: body)
+            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride:route.model)
+            model = LocalGatewayHeader.modelCategory(in:request.httpBody ?? body)
             deadline.cancel()
             try Task.checkCancellation()
             try await forwarder.perform(request, { code, mime in
@@ -261,7 +264,7 @@ final class LocalGatewayServer: @unchecked Sendable {
                 try? await send(Data(head.utf8) + body, conn)
             }
         }
-        return (status, byteCount, model)
+        return (status, byteCount, model, identity)
     }
 
     private static func receive(_ conn: NWConnection) async throws -> Data {
