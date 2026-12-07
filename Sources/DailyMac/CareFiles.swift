@@ -1,10 +1,13 @@
 import Foundation
 import Darwin
 import CryptoKit
+import UniformTypeIdentifiers
 
 struct CareStamp: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
+    let allocated: Int64
+    let links: UInt16
     let size: Int64
     let mode: mode_t
     let flags: UInt32
@@ -16,6 +19,8 @@ struct CareStamp: Equatable, Sendable {
     init(_ stat: stat) {
         device = stat.st_dev
         inode = stat.st_ino
+        allocated = Int64(stat.st_blocks) * 512
+        links = stat.st_nlink
         size = stat.st_size
         mode = stat.st_mode
         flags = stat.st_flags
@@ -43,15 +48,78 @@ struct CareFile: Identifiable, Sendable {
     var modified: Date { Date(timeIntervalSince1970: Double(stamp.mtime)) }
 }
 
+enum DownloadOrder: String, CaseIterable {
+    case newest = "修改时间", size = "大小", name = "名称"
+
+    func filter(_ rows: [CareFile], query: String, source: String, ascending: Bool,
+                ignored: Set<String>, showIgnored: Bool) -> [CareFile] {
+        rows.filter { file in
+            ignored.contains(file.url.path) == showIgnored &&
+                (source.isEmpty || file.downloadSource == source) &&
+                (query.isEmpty || file.url.lastPathComponent.localizedStandardContains(query))
+        }.sorted { a, b in
+            switch self {
+            case .newest where a.modified != b.modified: return ascending ? a.modified < b.modified : a.modified > b.modified
+            case .size where a.stamp.size != b.stamp.size: return ascending ? a.stamp.size < b.stamp.size : a.stamp.size > b.stamp.size
+            case .name:
+                let comparison = a.url.lastPathComponent.localizedStandardCompare(b.url.lastPathComponent)
+                if comparison != .orderedSame { return comparison == (ascending ? .orderedAscending : .orderedDescending) }
+                fallthrough
+            default: return a.url.path < b.url.path
+            }
+        }
+    }
+}
+
 struct CareDuplicate: Identifiable, Sendable {
     let keeper: CareFile
     let copies: [CareFile]
     var id: URL { keeper.url }
 }
 
+enum FolderFileKind: String, CaseIterable, Sendable {
+    case image = "图像", video = "视频", audio = "音频", document = "文稿与源码"
+    case archive = "归档与安装包", shared = "硬链接文件", other = "其他文件"
+
+    static func classify(_ url: URL, links: UInt16) -> Self {
+        if links > 1 { return .shared }
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty else { return .other }
+        if ["dmg", "iso", "pkg", "mpkg", "xip", "gz", "xz", "zst", "bz2", "tgz", "7z", "rar"].contains(ext) { return .archive }
+        guard let type = UTType(filenameExtension: ext) else { return .other }
+        if type.conforms(to: .image) { return .image }
+        if type.conforms(to: .movie) { return .video }
+        if type.conforms(to: .audio) { return .audio }
+        if type.conforms(to: .archive) || type.conforms(to: .diskImage) { return .archive }
+        if type.conforms(to: .text) || type.conforms(to: .pdf) || type.conforms(to: .presentation) ||
+            type.conforms(to: .spreadsheet) || type.conforms(to: .compositeContent) ||
+            ["json","yaml","yml","toml","csv","docx","xlsx","pptx","rs","go","kt"].contains(ext) { return .document }
+        return .other
+    }
+}
+
+struct FolderFileTotals: Sendable {
+    var bytes: Int64 = 0
+    var count = 0
+    var largest = [CareFile]()
+
+    mutating func record(_ file: CareFile) {
+        bytes += file.stamp.allocated
+        count += 1
+        if largest.count < 8 || file.stamp.allocated >= largest.last!.stamp.allocated {
+            largest.append(file)
+            largest.sort { a, b in
+                a.stamp.allocated == b.stamp.allocated ? a.url.path < b.url.path : a.stamp.allocated > b.stamp.allocated
+            }
+            if largest.count > 8 { largest.removeLast() }
+        }
+    }
+}
+
 struct CareCatalog: Sendable {
     let root: URL
     let rootStamp: CareStamp
+    var breakdown: [FolderFileKind: FolderFileTotals] = [:]
     var downloads: [CareFile] = []
     var large: [CareFile] = []
     var old: [CareFile] = []
@@ -152,6 +220,8 @@ enum CareFiles {
         })
     }
 
+    static let downloadsFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.standardizedFileURL
+
     // macOS quarantine metadata identifies the downloading application. Only keep the
     // source name; the originating website and quarantine event ID are unnecessary.
     static func downloadSource(_ path: URL) -> String? {
@@ -171,7 +241,7 @@ enum CareFiles {
     }
 
     static func scan(_ chosen: URL, now: Date = Date(), maxFiles: Int = fileLimit,
-                     hashBudget: Int64 = comparisonBudget, restrictRoot: Bool = true, includeDownloads: Bool = false, locality:CareLocality = CareLocality()) throws -> CareCatalog {
+                     hashBudget: Int64 = comparisonBudget, restrictRoot: Bool = true, includeDownloads: Bool = false, measureSpace: Bool = false, locality:CareLocality = CareLocality()) throws -> CareCatalog {
         guard let root = canonical(chosen) else { throw CareFailure("文件夹位置不可用。") }
         try locality.requireLocal(root)
         guard (!restrictRoot || allowedRoot(root)), let rootStamp = CareStamp.read(root), rootStamp.isDirectory,
@@ -185,6 +255,7 @@ enum CareFiles {
             throw CareFailure("无法读取所选文件夹。")
         }
         var bySize: [Int64: [CareFile]] = [:]
+        var linkedInodes = Set<ino_t>()
         let cutoff = now.addingTimeInterval(-oldInterval)
         var visited = 0
         for case let path as URL in walk {
@@ -212,11 +283,18 @@ enum CareFiles {
             }
             guard stamp.isRegular, stamp.isOnline else { continue }
             var file = CareFile(url:path, stamp:stamp)
-            if includeDownloads, let source = downloadSource(path) {
+            catalog.filesChecked += 1
+            if measureSpace {
+                if stamp.links == 1 || linkedInodes.insert(stamp.inode).inserted {
+                    let kind = FolderFileKind.classify(path, links: stamp.links)
+                    catalog.breakdown[kind, default: FolderFileTotals()].record(file)
+                }
+                continue
+            }
+            if includeDownloads, let source = downloadSource(path) ?? (downloadsFolder.map { inside(path, root: $0) } == true ? "未标注来源" : nil) {
                 file.downloadSource = source
                 catalog.downloads.append(file)
             }
-            catalog.filesChecked += 1
             if stamp.size >= largeLimit { catalog.large.append(file) }
             if file.modified < cutoff { catalog.old.append(file) }
             if stamp.size > 0 { bySize[stamp.size, default:[]].append(file) }

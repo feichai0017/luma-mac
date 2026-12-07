@@ -1,16 +1,27 @@
-# 栖光 0.6.0 功能对照
+# 栖光 0.7.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.6.0 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.7.0 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## 各产品覆盖到哪里
 
 | 对照对象 | 栖光桌面版可用的操作 | 部分支持或尚缺的操作 |
 | --- | --- | --- |
 | PureMac 桌面工具 | 主窗内包含固定版 24 个页面。桌面包另附 PureMac CLI 1.1.1 和交互终端；「原厂应用更新」可检查栖光自己的稳定发行版。 | 工具箱可切换上游的 15 种语言、跟随系统语言、浅色或深色外观。主窗口使用中文，菜单栏和更新由栖光管理。独立终端工具可用方向键操作，文件操作沿用 PureMac 原有确认方式。[集成说明](Vendor/PureMac/LUMA-INTEGRATION.md) |
-| CleanMyMac 整理与防护 | 本机空间分析、三家云盘的回收与恢复流程、ClamAV、浏览器记录清理、原厂 Sparkle 更新均有实际入口。 | 云盘真实回收需要具备恢复权限的测试账号。内核执行拦截需要获批并签名的 Endpoint Security 扩展。公开版仅有本机扫描、下载检查及 Gatekeeper 评估。[云盘范围](docs/cloud-trash.md) · [防护与实测](docs/system-protection.md) |
+| CleanMyMac 整理与防护 | 本机空间分析、三家云盘的回收与恢复流程、ClamAV、浏览器记录清理、原厂 Sparkle 更新均有实际入口。 | 云盘真实回收需要具备恢复权限的测试账号。内核执行拦截需要获批并签名的 Endpoint Security 扩展。公开版的防护可使用本机扫描、下载检查及 Gatekeeper 评估。[云盘范围](docs/cloud-trash.md) · [防护与实测](docs/system-protection.md) |
 | CleanMyMac 健康监控 | 菜单栏和「Mac 健康」显示空间、电池、可读取的蓝牙设备电量、热状态、内存压力、电池持续高耗电、挂载盘剩余空间及未响应应用，支持可选后台检查与通知。 | 设备须向 macOS 报告电量。应用响应检测依赖辅助功能权限并重复采样。[健康监控实现](Sources/DailyMac/SystemHealth.swift) |
 | AIUsage 账号与网关 | 多账号隔离配额、三客户端按请求切换、实际节点账本、CPA 官方包校验、升级、回滚和模型发现。Claude Desktop 可导出带模型排序、名称与 1M 选项的配置，备份旧配置并验证端点。 | 每个供应商及计划可返回的字段不同，Warp 第三方访问可能受限，缺少价格时保留空值。Desktop 导入和重启由官方应用完成。云端登录及订阅权限由所属账号决定。[账号数据源](docs/accounts.md) · [网关](docs/gateway-pool.md) · [Desktop](docs/claude-desktop-gateway.md) |
 | AIUsage 会话和工具 | 三客户端会话可按正文、工具参数、错误检索，从事件区分运行、等待和结束。工具目录支持项目级 MCP 和 Skill 的发现、审阅、登记及撤销。 | 缺少可识别信号的会话标为未知。MCP 在线登记支持 HTTPS Streamable HTTP。Skills.sh 可按词检索，支持的 GitHub 来源可固定提交、逐文件核验并登记。[来源与覆盖](docs/agent-artifacts.md) |
+
+### 0.7 新增的日常操作
+
+| 功能 | 在哪里使用 | 覆盖与条件 |
+| --- | --- | --- |
+| 历史会话全文索引 | 会话库 → 全历史搜索 | 主动开启后在本机建立 SQLite 索引，可查现存 Codex、Claude Code 和 OpenCode 记录，并核对原始命中。删除或无法读取的源内容无法找回。界面显示扫描和覆盖状态，关闭后清理索引。超大单条记录、仅存压缩包等边界见[搜索说明](docs/session-history.md)。 |
+| 默认终端账号 | 账户与配额 | 使用客户端自身的登录档案或其原生账号切换命令。选择后新启动的默认终端命令读取所选账号。进程中途切换仍可使用已有网关。具体支持的 shell、客户端版本以及档案隔离范围见[账号说明](docs/accounts.md)。 |
+| Claude Desktop 回滚 | 工具箱 → Claude Desktop 配置回滚，或 Agent 接入 → CPA 订阅池 | 切换前创建恢复点。支持恢复原有配置、处理原来缺失的文件并检查后续外部编辑。需本机已安装 Desktop，配置更改按提示退出并重新打开。[Desktop 实现](docs/claude-desktop-gateway.md) |
+| 文件夹空间构成与下载管理 | 菜单栏、工具箱 → 文件夹空间构成，或文件与应用 → 文件整理 | 以已分配块数分类，按 inode 去重，列出各类占用最大的普通文件。下载可按来源过滤、排序、快速查看或加入忽略列表。仅移动当前筛选中明确选中的文件。 |
+| 失效启动项 | 工具箱 → 失效启动项 | 检查当前用户 LaunchAgents 的可执行文件路径。可定位配置，经复核后将目标明确缺失的条目移至废纸篓。相对路径、权限不足及其他无法确定的情况单列。 |
+| 长期未用应用与偏好重置 | 文件与应用 → 应用管理 | 从 Spotlight 读取最后使用时间。第三方应用退出后可重置普通用户偏好并单独还原。恢复点保存在当前用户私有目录。沙盒容器、钥匙串、文稿和组织受管偏好有各自的管理机制。 |
 
 ### 0.6 桌面工具与对应范围
 
@@ -23,7 +34,7 @@
 | 统一供应商 | 为三款已接入的 CLI 分发上游、协议、模型库与费率，可覆盖单个节点、解绑或删除。可选取 cc-switch v4 的 SQLite 数据库，预览并导入静态上游配置。从另一台 Mac 可显式启动受 SSH 保护的环回转发。 | 现存的非托管客户端需先接入。SSH 需要另一台 Mac 已启用远程登录并已验证其主机指纹。Claude Desktop 仍需官方导入和重启。 |
 | Mac 健康与隐私 | 可检查网络上下行与响应性，查找 macOS 或已安装商店应用的更新，审阅选定文稿在文件系统中保留的版本、已知 Wi-Fi 和最近项目。 | 网络质量测试由用户启动，会产生流量。文稿版本取决于应用与文件系统。商店应用更新清单需要 mas；也可打开系统更新页。 |
 
-**尚未达到的同等能力**包括 MacPaw 商业恶意软件情报与行为防护、公开包中的系统级执行拦截、AIUsage 对默认客户端现有登录的全局接管、全部历史会话的持续全文索引、所有第三方终端的恢复入口、Claude Science 虚拟登录，以及 Claude Desktop 的一键配置接管和精确回滚。云端回收与订阅配额的实现已有隔离测试，真实第三方账号仍需分别授权验收。PureMac 的对照固定在 3.4.0 的桌面工具与随包命令行版本。
+**尚未达到的同等能力**包括 MacPaw 商业恶意软件情报与行为防护、公开包中的系统级执行拦截、对所有 GUI 和非交互 shell 的全局账号接管、所有第三方终端的恢复入口以及 Claude Science 虚拟登录。云端回收与订阅配额的实现已有隔离测试，真实第三方账号仍需分别授权验收。PureMac 的对照固定在 3.4.0 的桌面工具与随包命令行版本。
 
 ### Mac App Store 构建
 
@@ -64,7 +75,7 @@
 
 ## AIUsage 与 Agent 功能
 
-| 功能 | 栖光 0.6 的可用范围 |
+| 功能 | 栖光 0.7 的可用范围 |
 | --- | --- |
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
 | 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
@@ -86,3 +97,5 @@
 性能样例使用优化构建。32 份 JSONL、9,600 条计量、约 2.3 MB 的首次汇总约 0.37 秒，重复汇总约 4 毫秒，重读日志 0 字节。另在 16,000 个目录项与 120,000 行 SQLite 的合成数据上，五个 MCP 查询合计约 0.8 秒。达到时间、行数或返回明细上限时，响应标明部分覆盖或省略行数。
 
 0.4 的验收覆盖隔离账号、三协议热切换与流式回复、跨账户哈希对照、三家云盘的回收与恢复分支，以及系统扩展规则、XPC 和签名条件。测试使用独立临时目录、合成身份和模拟服务端；云盘凭证与个人文件由用户自行连接。
+
+0.7 的历史检索回归覆盖 1,517 个合成会话和 2,534 条索引记录，包括六个隔离账号档案、同名会话、原文定位、实时变动和关闭清除。默认账号切换分别用真实 Codex、Claude Code、OpenCode CLI 与离线样例检验；OpenCode 原生多账号命令的分支使用模拟响应，真实订阅登录另需官方授权。Desktop 使用隔离配置验证了恢复文件字节及权限、移除原本不存在的文件、检测冲突与中断续作。Mac 工具覆盖真实 CFPreferences 偏好还原，以及在独立 HFS+ 映像中将失效启动项送入 Finder 废纸篓。

@@ -1,0 +1,122 @@
+import Darwin
+import Foundation
+
+@main struct DefaultClientSmoke {
+    static func main() throws {
+        let fm = FileManager.default
+        let args = CommandLine.arguments
+        let home = URL(fileURLWithPath:args[1]).appendingPathComponent("Test user's home").standardizedFileURL
+        let store = DefaultClientSwitch(home:home)
+        if args.count == 3 && args[2] == "setup" { try store.setup(.zsh,enabled:true); return }
+        if args.count == 5 {
+            let client = DefaultClientSwitch.Client(rawValue:args[3])!
+            try store.select(client,id:UUID(uuidString:args[4]),expected:store.choice(client)); return
+        }
+        let local = home.appendingPathComponent(".local/bin")
+        try fm.createDirectory(at:local,withIntermediateDirectories:true)
+        let zsh = home.appendingPathComponent(".zshrc")
+        let original = Data("# comment without newline".utf8)
+        try original.write(to:zsh)
+        try fm.setAttributes([.posixPermissions:0o640],ofItemAtPath:zsh.path)
+        func require(_ condition: @autoclosure () throws -> Bool, _ description: String) throws {
+            guard try condition() else { throw NSError(domain:description,code:2) }
+        }
+        func rejects(_ action:() throws -> Void) -> Bool {
+            do { try action(); return false } catch { return true }
+        }
+        func fixture(_ name: String,_ content: String) throws -> URL {
+            let dest = local.appendingPathComponent(name)
+            try Data(("#!/bin/sh\nset -eu\n" + content + "\n").utf8).write(to:dest)
+            try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:dest.path)
+            return dest
+        }
+        let one = UUID(), two = UUID()
+        let folder1 = try store.ensureProfile(one), folder2 = try store.ensureProfile(two)
+        let none = DefaultClientSwitch.Choice()
+        var env = ["HOME":home.path,"PATH":local.path + ":/usr/bin:/bin","TMPDIR":args[1],"NO_COLOR":"1","ZDOTDIR":home.path]
+        let z = URL(fileURLWithPath:"/bin/zsh")
+        let q = DefaultClientSwitch.quote
+        func command(_ text:String) throws -> String {
+            let data = try DefaultClientSwitch.inspect(z,["-dfc", ". \"$HOME/.zshrc\"\n" + text],env:env,cwd:home)
+            return String(decoding:data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        let _ = try fixture("claude", #"""
+        if [ "${1-}" = auth ]; then
+          case "$CLAUDE_CONFIG_DIR" in
+            *FIRST*) exit 9 ;;
+          esac
+          /bin/cat "$CLAUDE_CONFIG_DIR/status.fixture"
+        else
+          printf '%s|%s|%s\n' "${CLAUDE_CONFIG_DIR:-system}" "${ANTHROPIC_API_KEY:-unset}" "$1"
+        fi
+        """#)
+        try Data(#"{"loggedIn":true,"authMethod":"claude.ai","email":"work@example.invalid","orgId":"work"}"#.utf8).write(to:folder1.appendingPathComponent("status.fixture"))
+        try Data(#"{"loggedIn":false}"#.utf8).write(to:folder2.appendingPathComponent("status.fixture"))
+        try require(store.identity(.claude,id:one).binding == "work@example.invalid|work","official identity binding")
+        try require(rejects { _ = try store.identity(.claude,id:two) },"logged-out profile")
+        try require(!store.hasHook(.zsh),"fresh config")
+        try store.setup(.zsh,enabled:true)
+        try store.setup(.zsh,enabled:true)
+        try require(store.hasHook(.zsh),"one-time setup")
+        try require((fm.attributesOfItem(atPath:zsh.path)[.posixPermissions] as? NSNumber)?.uint16Value == 0o640,"mode preserved")
+        env["ANTHROPIC_API_KEY"] = "fixture-only"
+        try require(try command("claude 'a b'") == "system|fixture-only|a b","original fallthrough")
+        try store.select(.claude,id:one,expected:none)
+        let chooser = [args[0],args[1],"switch","claude",two.uuidString].map(q).joined(separator:" ")
+        let both = try command("claude 'a b'\n" + chooser + " || exit 1\nclaude 'c d'")
+        try require(both == folder1.path + "|unset|a b\n" + folder2.path + "|unset|c d","ordinary command in same pre-existing shell")
+        try require(store.choice(.claude) == .init(current:two,previous:one),"restart-safe previous account")
+        try require(rejects { try store.select(.claude,id:nil,expected:none) },"stale selection")
+        try store.select(.claude,id:nil,expected:store.choice(.claude))
+        try require(try command("claude test") == "system|fixture-only|test","original configuration restored")
+
+        // One shell stays on A while another switches future invocations to B.
+        let _ = try fixture("codex", #"""
+        if [ "${1-}" = "-c" ]; then [ "$2" = 'cli_auth_credentials_store="file"' ]; shift 2; fi
+        if [ "${1-}" = app-server ]; then
+            IFS= read -r init
+            printf '%s\n' '{"id":1,"result":{}}'
+            IFS= read -r initialized
+            IFS= read -r read
+            printf '%s\n' '{"id":2,"result":{"account":{"type":"chatgpt","email":"team@example.invalid"}}}'
+        else
+            printf '%s|%s\n' "${CODEX_HOME:-system}" "$1"
+        fi
+        """#)
+        try require(store.identity(.codex,id:one).binding == "team@example.invalid","Codex account/read")
+        try store.select(.codex,id:one,expected:none)
+        try require(try command("codex 'a b'") == folder1.path + "|a b","plain Codex invocation")
+
+        let _ = try fixture("opencode", #"""
+        if [ "$1 $2" = "auth list" ] && [ "${3:-}" != '--format' ]; then printf '%s\n' '└  1 credentials'; exit 0; fi
+        db="$HOME/active"
+        if [ "$1 $2" = "auth switch" ]; then [ "$3" = anthropic ]; printf '%s\n' "$4" > "$db"; exit 0; fi
+        active=work; other=personal
+        if [ -f "$db" ] && [ "$(/bin/cat "$db")" = personal ]; then active=personal; other=work; fi
+        printf '[{"id":"anthropic","connections":[{"type":"env","name":"KEY"},{"type":"credential","id":"%s","label":"%s"},{"type":"credential","id":"%s","label":"%s"}]}]\n' "$active" "$active" "$other" "$other"
+        """#)
+        try require(store.identity(.opencode,id:one).binding == nil,"legacy OpenCode avoids claiming a known identity")
+        let accounts = try store.nativeAccounts()
+        try require(accounts.count == 2 && accounts[0].active && !accounts[1].active,"native active order")
+        let after = try store.switchNative(accounts[1],expecting:"work")
+        try require(after.first?.key == "personal","native CLI switch+readback")
+        try require(rejects { _ = try store.switchNative(accounts[0],expecting:"work") },"native external conflict")
+        _ = try store.switchNative(accounts[0],expecting:"personal")
+
+        try store.setup(.zsh,enabled:false)
+        try require(Data(contentsOf:zsh) == original,"byte-exact shell restoration")
+        try store.setup(.bash,enabled:true)
+        try store.setup(.bash,enabled:false)
+        try require(!fm.fileExists(atPath:home.appendingPathComponent(".bashrc").path),"originally absent shell file")
+        let profile = home.appendingPathComponent(".profile")
+        try original.write(to:profile)
+        try store.setup(.bashLogin,enabled:true)
+        try require(store.startupFile(.bashLogin) == profile,"preserve Bash's selected login startup file")
+        try store.setup(.bashLogin,enabled:false)
+        try require(Data(contentsOf:profile) == original,"Bash restoration")
+        try fm.removeItem(at:zsh); try fm.createSymbolicLink(at:zsh,withDestinationURL:profile)
+        try require(rejects { try store.setup(.zsh,enabled:true) },"symlink rejection")
+        try require(Data(contentsOf:profile) == original,"symlink target untouched")
+        print("PASS default CLI setup, ordinary commands in same shell, verified identity, login rejection, untouched original account, exact rollback, existing and missing rc files, mode, quoting, stale switches and native OpenCode readback")
+    }
+}

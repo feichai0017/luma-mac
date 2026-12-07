@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuickLook
 
 @MainActor
 final class CareOrganizer: ObservableObject {
@@ -93,6 +94,16 @@ struct CareCenterView: View {
     @State private var appNotice: String?
     @State private var trashApp: CareInstalledApp?
     @State private var appLimit = 24
+    @State private var downloadQuery = ""
+    @State private var source = ""
+    @State private var ordering = DownloadOrder.newest
+    @State private var ascending = false
+    @State private var quickLook: URL?
+    @AppStorage("care.ignoredDownloadPaths") private var ignoredData = Data()
+    @State private var showIgnored = false
+    @State private var onlyUnused = false
+    private var ignored: Set<String> { (try? JSONDecoder().decode(Set<String>.self, from: ignoredData)) ?? [] }
+    private func setIgnored(_ paths: Set<String>) { if let data = try? JSONEncoder().encode(paths) { ignoredData = data } }
     @State private var appWorker: Task<Void,Never>?
 
     var body: some View {
@@ -130,6 +141,11 @@ struct CareCenterView: View {
             if newValue == .apps && !hasReadApps { reloadApps() }
         }
         .onChange(of:filter) { _,_ in organizer.selected.removeAll(); limit = 24 }
+        .quickLookPreview($quickLook)
+        .onChange(of:source) { _,_ in organizer.selected.removeAll(); limit = 24 }
+        .onChange(of:downloadQuery) { _,_ in organizer.selected.removeAll(); limit = 24 }
+        .onChange(of:showIgnored) { _,_ in organizer.selected.removeAll(); limit = 24 }
+        .onChange(of:onlyUnused) { _,_ in appLimit = 24 }
         .onChange(of:query) { _,_ in appLimit = 24 }
         .onDisappear { appWorker?.cancel() }
     }
@@ -149,6 +165,10 @@ struct CareCenterView: View {
                     Button("取消") { organizer.cancel() }.buttonStyle(LumaButton())
                 } else {
                     Button(organizer.root == nil ? "选择文件夹" : "更换文件夹",action:chooseFolder).buttonStyle(LumaButton(primary:true)).disabled(organizer.moving)
+                    if let downloads = CareFiles.downloadsFolder, organizer.root != downloads {
+                        Button("下载目录") { filter = .downloads; source = ""; downloadQuery = ""; organizer.scan(downloads) }
+                            .buttonStyle(LumaButton()).disabled(organizer.moving)
+                    }
                     if let root = organizer.root {
                         Button { organizer.scan(root) } label:{ Image(systemName:"arrow.clockwise") }
                             .buttonStyle(.plain).disabled(organizer.moving).help("重新扫描")
@@ -206,16 +226,37 @@ struct CareCenterView: View {
         let files: [CareFile] = switch filter {
         case .large: report.large
         case .old: report.old
-        case .downloads: report.downloads
+        case .downloads: ordering.filter(report.downloads, query: downloadQuery, source: source, ascending: ascending, ignored: ignored, showIgnored: showIgnored)
         case .duplicates: report.duplicates.flatMap(\.copies)
         }
         let selected = files.filter { organizer.selected.contains($0.url) }
+        if filter == .downloads {
+            HStack {
+                TextField("搜索下载名称", text: $downloadQuery).textFieldStyle(.roundedBorder)
+                Picker("来源", selection: $source) {
+                    Text("所有来源").tag("")
+                    ForEach(Set(report.downloads.compactMap(\.downloadSource)).sorted(), id: \.self) { Text($0).tag($0) }
+                }.fixedSize()
+                Picker("排序", selection: $ordering) {
+                    ForEach(DownloadOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.fixedSize()
+                Button { ascending.toggle() } label: { Image(systemName: ascending ? "arrow.up" : "arrow.down") }
+                    .accessibilityLabel(ascending ? "升序，点击切换" : "降序，点击切换")
+            }
+            HStack {
+                Button("选择全部匹配（" + String(files.count) + "）") { organizer.selected = Set(files.map(\.url)) }
+                    .disabled(files.isEmpty || showIgnored)
+                Button("取消选择") { organizer.selected.removeAll() }.disabled(organizer.selected.isEmpty)
+                Spacer()
+                Toggle("查看已忽略", isOn: $showIgnored).toggleStyle(.checkbox)
+            }.font(.caption).disabled(organizer.moving)
+        }
         HStack {
             Text(filter.hint)
                 .font(.callout).foregroundStyle(LumaTheme.secondary)
             Spacer()
             Button(organizer.moving ? "移动中…" : "移至废纸篓（" + String(selected.count) + "）") { trashReview = selected }
-                .buttonStyle(LumaButton()).disabled(organizer.moving || selected.isEmpty)
+                .buttonStyle(LumaButton()).disabled(organizer.moving || selected.isEmpty || (filter == .downloads && showIgnored))
         }
         if files.isEmpty {
             Text("没有找到符合条件的文件。").font(.callout).foregroundStyle(LumaTheme.secondary).careBox()
@@ -229,7 +270,21 @@ struct CareCenterView: View {
         } else {
             LazyVStack(spacing:6) {
                 ForEach(files.prefix(limit)) { file in
-                    CareFileRow(file:file, selected:$organizer.selected, showDate:filter == .old).careBox(10)
+                    if filter == .downloads {
+                        HStack {
+                            CareFileRow(file: file, selected: $organizer.selected, showDate: true)
+                            Menu {
+                                Button("快速查看") { quickLook = file.url }
+                                Button(showIgnored ? "恢复显示" : "忽略此路径") {
+                                    var paths = ignored
+                                    if showIgnored { paths.remove(file.url.path) } else { paths.insert(file.url.path) }
+                                    setIgnored(paths); organizer.selected.remove(file.url)
+                                }
+                            } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+                        }.careBox(10)
+                    } else {
+                        CareFileRow(file:file, selected:$organizer.selected, showDate:filter == .old).careBox(10)
+                    }
                 }
             }.disabled(organizer.moving)
             if files.count > limit { moreFiles }
@@ -255,7 +310,11 @@ struct CareCenterView: View {
                 Image(systemName:"magnifyingglass").foregroundStyle(LumaTheme.secondary)
                 TextField("搜索名称或标识符",text:$query).textFieldStyle(.plain)
             }.careBox(11)
-            let filtered = availableApps.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || ($0.bundleID ?? "").localizedCaseInsensitiveContains(query) }
+            Toggle("只看超过六个月未使用的应用", isOn: $onlyUnused).toggleStyle(.checkbox)
+            if onlyUnused { Text("依据 Spotlight 的上次使用记录；缺少记录的应用不参与筛选。").font(.caption).foregroundStyle(.secondary) }
+            let filtered = availableApps.filter {
+                (!onlyUnused || $0.unused()) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || ($0.bundleID ?? "").localizedCaseInsensitiveContains(query))
+            }
             Text(String(filtered.count) + " 个应用").font(.caption).foregroundStyle(LumaTheme.secondary)
             LazyVStack(spacing:7) {
                 ForEach(filtered.prefix(appLimit)) { app in
@@ -291,7 +350,10 @@ struct CareCenterView: View {
                     Button("卸载应用"){trashApp = app}.buttonStyle(.link).foregroundStyle(LumaTheme.warm)
                 }
             }
+            Text(app.lastUsed.map { "上次使用 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "Spotlight 未记录上次使用时间")
+                .font(.caption).foregroundStyle(.secondary)
             Text(app.url.path).font(.caption).textSelection(.enabled).foregroundStyle(LumaTheme.secondary)
+            if app.canRemove { AppPreferenceResetView(app: app) }
             if details.matches.isEmpty {
                 Text("未找到按此标识符命名的关联文件。").font(.caption).foregroundStyle(LumaTheme.secondary)
             } else {

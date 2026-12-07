@@ -141,6 +141,7 @@ struct AccountsHubView: View {
                 }.accountPanel()
             }
             #if !LUMA_STORE
+            DefaultClientSwitchView(profiles:book.state.profiles)
             Toggle("允许本机 Agent 读取已记录的额度和时间",isOn:$shareCachedQuotas)
                 .help("通过栖光 MCP 或 CLI 查询。账号名称、登录邮箱和凭证始终只保留在账户页。")
             AccountLocalQuotaView()
@@ -159,8 +160,16 @@ struct AccountsHubView: View {
                     do {
                         try await book.removeWithWebSession(profile.id) {
                             try await QuotaBrowser.erase(profile.id)
+                            #if !LUMA_STORE
+                            if let client = DefaultClientSwitch.Client.allCases.first(where:{ $0.accepts(profile) }) {
+                                let store = DefaultClientSwitch()
+                                let choice = try store.choice(client)
+                                if choice.current == profile.id { try store.select(client,id:nil,expected:choice) }
+                            }
+                            #endif
                         }
-                    } catch { errorText = "移除未完成。请关闭此账号的网页窗口后重试。" }
+                        UserDefaults.standard.removeObject(forKey:"defaultClient.identity." + profile.id.uuidString)
+                    } catch { errorText = "移除未完成。" + error.localizedDescription }
                 }
                 removal = nil
             }

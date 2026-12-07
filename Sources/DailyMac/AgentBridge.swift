@@ -61,7 +61,7 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.6.0"], "capabilities":["tools":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.7.0"], "capabilities":["tools":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {

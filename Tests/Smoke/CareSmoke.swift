@@ -36,6 +36,9 @@ import Foundation
         try require(try catalog(1).limited,"Traversal budget")
         try require(try catalog(30_000,1).comparisonLimited,"Read budget")
         try require(!CareFiles.allowedRoot(URL(fileURLWithPath:"/System/Library")) && !CareFiles.allowedRoot(URL(fileURLWithPath:"/Applications/PureMac.app/Contents")),"System and bundle paths")
+        let space = try CareFiles.scan(root, restrictRoot: false, measureSpace: true)
+        try require(space.breakdown[.shared]?.count == 1 && space.breakdown[.shared]?.bytes == CareStamp.read(keeper)?.allocated, "Hard-linked entries count once in the space chart")
+        try require(space.breakdown.values.flatMap(\.largest).contains(where: { $0.url == large && $0.stamp.allocated < $0.stamp.size }) && space.large.isEmpty, "Sparse file measured without content comparison")
         let group = report.duplicates[0]
         try write("xxxxxx",keeper)
         var touched = false
@@ -85,6 +88,38 @@ import Foundation
             try CareApps.trash(list[0],runningIDs:[id],allowed:[apps],sink:{_ in touched=true})
             throw CareFailure("Running app removed")
         } catch let error as CareFailure { try require(error.errorDescription != "Running app removed" && !touched,"Running app protection") }
+        let visible = DownloadOrder.name.filter(tagged.downloads, query: "guide", source: "Safari", ascending: true, ignored: [], showIgnored: false)
+        try require(visible.map(\.url) == [pdf], "Download search scoped to source")
+        try require(DownloadOrder.size.filter(tagged.downloads, query: "", source: "", ascending: false, ignored: [pdf.path], showIgnored: true).map(\.url) == [pdf], "Ignored downloads stay separate")
+        var oldApp = list[0]; oldApp.lastUsed = nil
+        try require(!oldApp.unused(), "Missing last-use date is unknown")
+        oldApp.lastUsed = Date(timeIntervalSinceNow: -365 * 86400)
+        try require(oldApp.unused(), "Recognized old last-use date")
+
+        let testID = "org.luma-fixture.pref-" + UUID().uuidString
+        let sample = apps.appendingPathComponent("Prefs.app/Contents")
+        try fm.createDirectory(at: sample, withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundleIdentifier": testID, "CFBundleName": "TestPrefs", "CFBundlePackageType": "APPL"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: sample.appendingPathComponent("Info.plist"))
+        let sampleApp = CareApps.inventory(roots: [apps]).first { $0.bundleID == testID }!
+        let idref = testID as CFString
+        func writePref(_ key: String, _ value: String?) {
+            CFPreferencesSetValue(key as CFString, value as CFString?, idref, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            precondition(CFPreferencesSynchronize(idref, kCFPreferencesCurrentUser, kCFPreferencesAnyHost))
+        }
+        defer { writePref("fixture", nil); writePref("new", nil) }
+        writePref("fixture", "previous")
+        let recovery = scratch.appendingPathComponent("Recovery")
+        let store = AppPreferenceReset(directory: recovery, allowed: [apps], running: { _ in false })
+        try store.reset(sampleApp)
+        try require(store.hasBackup(sampleApp) && CFPreferencesCopyValue("fixture" as CFString, idref, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) == nil, "Reset persisted operating-system preferences")
+        writePref("fixture", "edited")
+        do { try store.restore(sampleApp); throw CareFailure("Unexpected overwrite") }
+        catch let error as CareFailure { try require(error.errorDescription?.contains("同名") == true, "Protect externally edited preference") }
+        writePref("fixture", nil); writePref("new", "keep")
+        try store.restore(sampleApp)
+        try require(!store.hasBackup(sampleApp) && (CFPreferencesCopyValue("fixture" as CFString, idref, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? String) == "previous" && (CFPreferencesCopyValue("new" as CFString, idref, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? String) == "keep", "Restore prior preferences and keep unrelated new keys")
+        print("PASS categorized allocated space, download filters, unused apps and reversible CFPreferences reset")
         try CareApps.trash(list[0],runningIDs:[],allowed:[apps],sink:{try fm.moveItem(at:$0,to:sink.appendingPathComponent("Moon.app"))})
         try require(fm.fileExists(atPath:ownedCache.path) && fm.fileExists(atPath:sink.appendingPathComponent("Moon.app").path),"App trash preserves associated data")
         let cloudHome = scratch.appendingPathComponent("CloudHome")

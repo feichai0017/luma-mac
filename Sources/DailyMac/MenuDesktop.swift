@@ -35,6 +35,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             SystemProtection.shared.restoreMonitoring()
             MacHealthMonitor.shared.restore()
             GrowthMonitor.shared.start()
+            SessionHistoryController.shared.finishPendingRemoval()
             pinnedAccounts = AccountStatusItems(book: .shared) { [weak self] in
                 self?.showMainWindow()
                 DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenPage, object: LumaPage.accounts.rawValue) }

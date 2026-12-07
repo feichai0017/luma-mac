@@ -104,6 +104,23 @@ enum QuotaProfile {
     }
 
     static func codex(cli:URL,folder:URL,timeout:TimeInterval = 22, diagnostics: FileHandle = .nullDevice) throws -> AccountSnapshot {
+        try withCodexAccount(cli:cli, folder:folder, timeout:timeout, diagnostics:diagnostics) { account, limits in
+            guard account["type"] as? String == "chatgpt" else { throw ProfileQuotaError.login }
+            return try codexLimits(limits(), now:Date(), identity:account["email"] as? String)
+        }
+    }
+
+    static func codexLoginIdentity(cli: URL, folder: URL) throws -> String? {
+        try withCodexAccount(cli:cli, folder:folder, timeout:12, diagnostics:.nullDevice) { account, _ in
+            if account["type"] as? String == "apiKey" { return nil }
+            guard account["type"] as? String == "chatgpt", let email = account["email"] as? String, !email.isEmpty, email.utf8.count < 256,
+                  email.rangeOfCharacter(from:.controlCharacters) == nil else { throw ProfileQuotaError.login }
+            return email
+        }
+    }
+
+    private static func withCodexAccount<T>(cli: URL, folder: URL, timeout: TimeInterval, diagnostics: FileHandle,
+                                            _ body: ([String:Any], () throws -> [String:Any]) throws -> T) throws -> T {
         let proc = Process(), input = Pipe(), output = Pipe()
         proc.executableURL = cli
         proc.arguments = codexConfig + ["app-server","--listen","stdio://"]
@@ -151,13 +168,15 @@ enum QuotaProfile {
             }
             throw ProfileQuotaError.timeout
         }
-        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.6.0"]]])
+        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.7.0"]]])
         _ = try receive(1)
         try send(["method":"initialized","params":[:]])
         try send(["id":2,"method":"account/read","params":["refreshToken":false]])
-        guard let account = try receive(2)["account"] as? [String:Any],account["type"] as? String == "chatgpt" else { throw ProfileQuotaError.login }
-        try send(["id":3,"method":"account/rateLimits/read","params":[:]])
-        return try codexLimits(try receive(3),now:Date(),identity:account["email"] as? String)
+        guard let account = try receive(2)["account"] as? [String:Any] else { throw ProfileQuotaError.login }
+        return try body(account) {
+            try send(["id":3,"method":"account/rateLimits/read","params":[:]])
+            return try receive(3)
+        }
     }
 
     static func codexLimits(_ response:[String:Any],now:Date,identity:String?) throws -> AccountSnapshot {

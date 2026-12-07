@@ -22,3 +22,22 @@ Codex 和 Claude 的 CLI 登录档案留在本机的栖光应用支持目录。�
 接口依据见 [Codex app-server](https://github.com/openai/codex/tree/main/codex-rs/app-server)、[Claude Code status line](https://code.claude.com/docs/en/statusline)、[Kimi Code](https://github.com/MoonshotAI/kimi-code)、[MiniMax Token Plan](https://www.minimax.io/m-plan) 和 [GitHub 个人计费 API](https://docs.github.com/en/rest/billing/usage)。
 
 本次新增来源的成功、空响应、分区及凭据续期分支可运行 `bash Scripts/test-live-quota.sh` 验证。实际套餐须连接相应账号。参考 [Factory 个人用量](https://docs.factory.com/api-reference/analytics)、[Warp 计量](https://docs.warp.dev/support-and-community/plans-and-billing/credits/)、[Gemini CLI 配额](https://geminicli.com/docs/resources/quota-and-pricing/) 和 [CodexBar 各服务接口说明](https://github.com/steipete/CodexBar/blob/main/docs/providers.md)。
+
+## 普通终端的默认账号
+
+打开「账号与配额 → 默认客户端账号」。Codex 和 Claude Code 可以使用已在各自官方 CLI 登录的独立档案。先在对应的栖光账号中点「登录此档案」。OpenCode 1.x 在这个面板提供专属登录按钮。
+
+1. 选择客户端和终端启动文件，点「接入终端」。栖光向所选文件添加一个带标记的 PATH 段。macOS 默认 zsh 使用 `.zshrc`。选择 Bash 登录文件时沿用已有的 `.bash_profile`、`.bash_login` 或 `.profile`。使用自定义 ZDOTDIR 或其他 shell 时，可按面板显示的路径手动接入。
+2. 首次接入后打开一个新终端。点工作或个人档案的「设为默认」，首次绑定时核对官方身份。从普通终端直接输入 `codex`、`claude` 或 `opencode` 即使用所选档案。在已接入的终端，之后每次启动都会读取新的选择。正在生成回复的进程继续使用它启动时的环境。
+3. 「恢复原客户端默认」恢复此前的命令和环境。「切回」可重新选择上一个档案。「移除接入」删除对应的 shell 配置段，重新打开终端后仅使用原有 PATH。移除正在使用的栖光账号也会解除其默认选择。
+
+| 客户端 | 栖光核对的身份 | 配置、历史与适用范围 |
+| --- | --- | --- |
+| Codex | 官方 app-server 的 `account/read`，ChatGPT 登录核对邮箱，API 登录显示凭证类型。 | 普通命令通过官方 `CODEX_HOME` 和文件凭证后端启动。各个档案的配置、MCP 与会话分开存放，恢复原默认可继续使用原有资料。 |
+| Claude Code | 复读官方 `claude auth status --json`。订阅核对邮箱和组织，档案内 API Key 按官方类型显示。身份改变时提示核对。 | 使用官方 `CLAUDE_CONFIG_DIR`。Claude 自行管理钥匙串与续期；单独配置目录不适用于共享的无 API Key Console 登录。 |
+| OpenCode 1.x | `opencode auth list` 核对独立档案中是否有已登录服务商，1.x 未报告账户名称。 | 普通命令从档案的 `XDG_DATA_HOME` 读取登录和 SQLite 会话库。服务商环境变量与项目模型仍可能影响实际推理账户。 |
+| 具有原生多账号的 OpenCode | 点「读取已登录账号」后，按原生 credential ID 调用 `opencode auth switch` 并复读活动账号。 | 此入口使用 OpenCode 自身的数据与会话。可从同一面板切回旧账号。正使用 1.x 隔离档案时，先点「恢复原客户端默认」。 |
+
+栖光只在选择记录中保存档案 ID 与客户端路径。首次确认的官方身份保存在本机账号偏好中。原有 shell alias、显式指定的 CLI 可执行文件和从 Finder 打开的桌面客户端遵循各自的配置。使用 `command -v codex`、`command -v claude` 或 `command -v opencode` 可检查当前 shell 的命令解析结果。
+
+常规回归运行 `bash Scripts/test-default-clients.sh`。已安装三款 CLI 时可增加 `--native`，并通过 `OPENCODE_BIN`、`CODEX_BIN`、`CLAUDE_BIN` 指定可执行文件。此测试在独立 HOME 中使用合成 API Key，并禁用网络和钥匙串服务。真实订阅的登录与账单需在官方客户端授权。[Codex 登录与凭证存储](https://developers.openai.com/codex/auth/) · [Claude Code 多账户](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts) · [OpenCode 账号命令](https://opencode.ai/docs/cli/providers/)

@@ -46,6 +46,10 @@ struct MenuPanel: View {
                 }
                 MeterFill(fraction: diskFree, color: LumaTheme.lavender)
                     .accessibilityLabel("可用磁盘 \(Int((diskFree * 100).rounded()))%")
+                Button("按文件类型查看目录占用") {
+                    openWindow()
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenTool, object: "folder-space") }
+                }.font(.caption).buttonStyle(.link)
                 if !telemetry.volumes.isEmpty {
                     DisclosureGroup("其他本地卷（\(telemetry.volumes.count)）") {
                         ScrollView {

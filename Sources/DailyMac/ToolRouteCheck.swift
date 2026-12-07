@@ -108,6 +108,17 @@ enum ToolRouteCheck {
                 return fail("The overview could not open workspace " + page)
             }
         }
+        NotificationCenter.default.post(name: .lumaOpenTool, object: "folder-space")
+        guard waitFor({ control("folderSpace.choose") != nil }) else { return fail("The folder breakdown did not load") }
+        NotificationCenter.default.post(name: .lumaOpenTool, object: "desktop-rollback")
+        guard waitFor({ control("desktop.restore.panel") != nil }) else { return fail("The Desktop restore panel did not load") }
+        for (page, entry, panel) in [("sessions", "sessions.history.open", "sessions.history.enable"),
+                                     ("accounts", "accounts.defaultClients", "defaultClients.client")] {
+            guard click("workspace." + page), waitFor({ control(entry) != nil }), click(entry),
+                  waitFor({ control(panel) != nil }), visibleWindows() == originalWindows else {
+                return fail("Could not open " + entry + " in the original window")
+            }
+        }
         window.makeKeyAndOrderFront(nil)
         guard click("workspace.search"), waitFor({ control("workspace.search.field") != nil }),
               let sheet = window.sheets.first,
@@ -120,7 +131,7 @@ enum ToolRouteCheck {
         guard waitFor({ control(match) != nil }), click(match), waitFor({
             window.sheets.isEmpty && navigation.route == route && control(choose) != nil
         }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
-        print("PASS: three project shortcuts, catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
+        print("PASS: full-history search, default accounts, Desktop recovery, disk breakdown, project shortcuts, catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
         return true
     }
 }

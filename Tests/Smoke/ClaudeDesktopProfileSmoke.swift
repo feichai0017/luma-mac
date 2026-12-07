@@ -3,6 +3,7 @@ import Foundation
 @main struct ClaudeDesktopProfileSmoke {
     static func main() async throws {
         let out = URL(fileURLWithPath:CommandLine.arguments[1])
+        try ClaudeDesktopRestoreSmoke.verify(out)
         let key = "synthetic-gateway-key"
         for auth in ClaudeDesktopGatewayProfile.Auth.allCases {
             let model = auth == .interactive ? "" : "team/claude-sonnet"

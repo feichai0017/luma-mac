@@ -249,9 +249,7 @@ struct ClaudeDesktopSetupView:View {
                 Button("打开 Claude Desktop") { openDesktop() }.disabled(busy)
             }
             Text("在 Desktop 的 Help → Troubleshooting 中启用 Developer Mode。打开 Developer → Configure Third-Party Inference，使用右上角的 Import configuration… 导入，核对后选择 Apply Changes 并重启。受组织管理的配置需要管理员调整。").font(.caption).foregroundStyle(.secondary)
-            DisclosureGroup("恢复旧配置") {
-                Text("更改前，可从 Desktop 的配置窗口导出原配置，再用“备份旧配置”保存副本。需要恢复时，在同一窗口导入该副本并重启；导出的脱敏配置需要重新填写密钥。在登录页选择 Anthropic 登录可回到标准 Desktop。").font(.caption)
-            }
+            ClaudeDesktopRestoreView()
             HStack {
                 Link("官方导入说明",destination:URL(string:"https://claude.com/docs/third-party/claude-desktop/in-app-configuration")!)
                 Link("模型配置",destination:URL(string:"https://claude.com/docs/third-party/claude-desktop/models")!)

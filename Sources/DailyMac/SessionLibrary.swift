@@ -164,7 +164,7 @@ enum SessionLibrary {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    private static func record(_ object: [String: Any], source: LocalSession.Source, scope: SessionSearchScope) -> String? {
+    static func record(_ object: [String: Any], source: LocalSession.Source, scope: SessionSearchScope) -> String? {
         if scope == .conversation { return message(in: object, source: source) }
         if source == .codex {
             guard let body = object["payload"] as? [String: Any], let type = body["type"] as? String else { return nil }
@@ -241,7 +241,7 @@ enum SessionLibrary {
     }
 
     // A selected transcript is paged by stable byte offsets, with bounded buffers even
-    // for a damaged log containing an extremely long line. No conversation is indexed on disk.
+    // for a damaged log containing an extremely long line. This reader does not require a persistent index.
     static func page(_ row:LocalSession, from cursor:Cursor, home:URL = FileManager.default.homeDirectoryForCurrentUser, scope: SessionSearchScope = .conversation) throws -> Page {
         let (file,size) = try opened(row,home:home)
         defer { try? file.close() }

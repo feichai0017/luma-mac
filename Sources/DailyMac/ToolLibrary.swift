@@ -15,6 +15,8 @@ struct MacTool: Identifiable, Hashable {
 
 extension MacTool {
     static let all: [MacTool] = [
+        .init("desktop-rollback","Claude Desktop 配置回滚","clock.arrow.circlepath","开发","创建本机恢复点，核对变更并还原 Desktop 配置"),
+        .init("folder-space","文件夹空间构成","chart.pie","存储","按类型查看磁盘占用，定位各类最大的文件"),
         .init("explorer","空间浏览器","chart.bar.xaxis","存储","按占用大小逐层查看文件夹"),
         .init("duplicates","重复文件","doc.on.doc","存储","核对内容完全相同的副本"),
         .init("similar","相似照片","photo.on.rectangle.angled","存储","比较缩略图，保留喜欢的照片"),
@@ -24,6 +26,7 @@ extension MacTool {
         .init("health","Mac 健康","heart.text.square","维护","查看电池、存储和应用响应告警"),
         .init("malware","恶意软件检查","shield","维护","扫描选定文件和检查系统防护"),
         .init("inbox","收件箱整理","tray.full","维护","按发件人审阅订阅邮件"),
+        .init("broken-login","失效启动项","exclamationmark.triangle","维护","复核本人启动项的目标路径，整理已经失效的配置"),
         .init("maintenance","磁盘与索引验证","checkmark.seal","维护","检查磁盘、重建索引与精简本地快照"),
         .init("screen","屏幕清洁模式","display","维护","显示纯黑屏幕，暂停常规键入"),
         .init("mail","邮件附件","envelope","存储","审阅下载到本机的邮件附件"),
@@ -218,10 +221,13 @@ struct ToolLibrary: View {
             ScrollView {
                 Group {
                     switch tool.id {
+                    case "desktop-rollback": ClaudeDesktopRestoreView(initiallyExpanded: true)
+                    case "folder-space": FolderSpaceView()
                     case "cloud": CloudStorageView()
                     case "remote": RemoteDriveView()
                     case "vendor": VendorUpdatesView()
                     case "health": SystemHealthView()
+                    case "broken-login": BrokenLoginItemsView()
                     case "privacy-review": PrivacyReviewDeskView()
                     case "privacy": AppPrivacyView()
                     case "malware": MalwareCheckView()

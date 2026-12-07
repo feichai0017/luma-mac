@@ -1,0 +1,263 @@
+import Darwin
+import Foundation
+
+enum DefaultClientFailure: LocalizedError {
+    case unsafe, changed, missing, login, timeout, terminal, unavailable
+    var errorDescription: String? {
+        switch self {
+        case .unsafe: return "目标路径的所有者、权限或文件类型无法核实。可在自己的 shell 配置中手动添加页面所列 PATH。"
+        case .changed: return "配置已被其他程序更改，请刷新后重试。"
+        case .missing: return "没有找到该客户端的可执行程序。"
+        case .login: return "官方客户端未确认该档案已登录。请先在此档案完成官方登录。"
+        case .timeout: return "官方客户端检查超时，保留原先的默认档案。"
+        case .terminal: return "终端未接受命令。"
+        case .unavailable: return "当前客户端没有提供可核对的账号信息。"
+        }
+    }
+}
+
+/// The shell hook changes command lookup only. The original program owns credentials,
+/// token rotation, project policy and history for the directory supplied on each new invocation.
+struct DefaultClientSwitch {
+    enum Client: String, CaseIterable { case codex, claude, opencode }
+    enum ShellFile: String, CaseIterable { case zsh = ".zshrc", bashLogin = ".bash_profile", bash = ".bashrc" }
+    struct Choice: Equatable { var current: UUID?; var previous: UUID? }
+    let home: URL
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        // Keep paths in the launchers stable across restarts, including /tmp ↔ /private/tmp.
+        func canonical(_ url: URL) -> URL {
+            if let path = realpath(url.path,nil) {
+                defer { free(path) }
+                return URL(fileURLWithPath:String(cString:path),isDirectory:true)
+            }
+            let parent = url.deletingLastPathComponent()
+            guard parent.path != url.path else { return url }
+            return canonical(parent).appendingPathComponent(url.lastPathComponent,isDirectory:true)
+        }
+        self.home = canonical(home)
+    }
+    var root: URL { home.appendingPathComponent("Library/Application Support/Luma/ClientDefaults") }
+    var profiles: URL { root.deletingLastPathComponent().appendingPathComponent("QuotaProfiles") }
+    var bin: URL { root.appendingPathComponent("bin") }
+    func profile(_ id: UUID) -> URL { profiles.appendingPathComponent(id.uuidString.lowercased()) }
+    static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    var pathLine: String { "export PATH=" + Self.quote(bin.path) + ":\"$PATH\"" }
+    private var block: String {
+        "\n# >>> Luma CLI defaults >>>\ncase \":$PATH:\" in\n  *" + Self.quote(":" + bin.path + ":") +
+        "*) ;;\n  *) " + pathLine + " ;;\nesac\n# <<< Luma CLI defaults <<<\n"
+    }
+
+    /// Read only regular, owned files. Never follow a last-component symlink or open a FIFO.
+    private func contents(_ file: URL, limit: Int = 2 * 1024 * 1024) throws -> Data? {
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 && errno == ENOENT { return nil }
+        guard fd >= 0 else { throw DefaultClientFailure.unsafe }
+        let handle = FileHandle(fileDescriptor:fd, closeOnDealloc:true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFREG,
+              info.st_mode & 0o022 == 0, info.st_nlink == 1, info.st_size <= limit else { throw DefaultClientFailure.unsafe }
+        var data = Data()
+        while let part = try handle.read(upToCount: min(65536, limit + 1 - data.count)), !part.isEmpty {
+            data.append(part)
+            guard data.count <= limit else { throw DefaultClientFailure.unsafe }
+        }
+        try handle.close()
+        return data
+    }
+
+    /// Replace by exchange so an intervening atomic editor save is detected before discarding it.
+    private func replace(_ file: URL, expected: Data?, with data: Data, mode: mode_t = 0o600) throws {
+        let scratch = file.deletingLastPathComponent().appendingPathComponent(".luma-default-" + UUID().uuidString)
+        var unlinkScratch = true
+        defer { if unlinkScratch { _ = unlink(scratch.path) } }
+        guard try contents(file) == expected else { throw DefaultClientFailure.changed }
+        if expected != nil {
+            guard copyfile(file.path, scratch.path, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_EXCL | COPYFILE_NOFOLLOW)) == 0
+            else { throw DefaultClientFailure.unsafe }
+        }
+        let flags = expected == nil ? O_CREAT | O_EXCL : O_TRUNC
+        let fd = open(scratch.path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW | flags, mode)
+        guard fd >= 0 else { throw DefaultClientFailure.unsafe }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try h.write(contentsOf: data)
+        try h.synchronize()
+        try h.close()
+        guard renamex_np(scratch.path, file.path, UInt32(expected == nil ? RENAME_EXCL : RENAME_SWAP)) == 0
+        else { throw DefaultClientFailure.changed }
+        if let expected, (try? contents(scratch)) != expected {
+            guard renamex_np(scratch.path, file.path, UInt32(RENAME_SWAP)) == 0 else {
+                // Keep the displaced file if another writer prevents reversing the exchange.
+                unlinkScratch = false
+                throw DefaultClientFailure.changed
+            }
+            throw DefaultClientFailure.changed
+        }
+    }
+    private func privateDirectory(_ url: URL) throws {
+        // Existing global Library/Application Support ancestors can be 0755; all Luma-owned endpoints must be private.
+        guard url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path else { throw DefaultClientFailure.unsafe }
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories:true, attributes:[.posixPermissions:0o700])
+        var info = stat()
+        guard lstat(url.path,&info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFDIR,
+              info.st_mode & 0o077 == 0 else { throw DefaultClientFailure.unsafe }
+    }
+    private func locked<T>(_ action: () throws -> T) throws -> T {
+        try privateDirectory(root)
+        let fd = open(root.appendingPathComponent("switch.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+        guard fd >= 0 else { throw DefaultClientFailure.unsafe }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1,
+              info.st_mode & 0o077 == 0, flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw DefaultClientFailure.changed }
+        defer { flock(fd, LOCK_UN) }
+        return try action()
+    }
+    func startupFile(_ shell: ShellFile) -> URL {
+        if shell == .bashLogin {
+            for name in [".bash_profile", ".bash_login", ".profile"] {
+                let url = home.appendingPathComponent(name)
+                var info = stat()
+                if lstat(url.path,&info) == 0 { return url }
+            }
+        }
+        return home.appendingPathComponent(shell.rawValue)
+    }
+    private var originMarker: Data { Data("# Luma created this shell file.\n".utf8) }
+    func hasHook(_ shell: ShellFile) throws -> Bool {
+        guard let data = try contents(startupFile(shell)) else { return false }
+        return data.range(of: Data(block.utf8)) != nil
+    }
+    private func removeCreatedFile(_ file: URL, expected: Data) throws {
+        let saved = file.deletingLastPathComponent().appendingPathComponent(".luma-default-" + UUID().uuidString)
+        guard renamex_np(file.path,saved.path,UInt32(RENAME_EXCL)) == 0 else { throw DefaultClientFailure.changed }
+        guard (try? contents(saved)) == expected else {
+            _ = renamex_np(saved.path,file.path,UInt32(RENAME_EXCL))
+            throw DefaultClientFailure.changed
+        }
+        guard unlink(saved.path) == 0 else { throw DefaultClientFailure.unsafe }
+    }
+    func setup(_ shell: ShellFile, enabled: Bool) throws {
+        try locked {
+            if enabled { try ensureLaunchers() }
+            let file = startupFile(shell)
+            let original = try contents(file)
+            var data = original ?? Data()
+            let blockData = Data(block.utf8)
+            if let range = data.range(of: blockData) {
+                guard !enabled else { return }
+                data.removeSubrange(range)
+                if data.starts(with:originMarker) {
+                    data.removeFirst(originMarker.count)
+                    if data.isEmpty, let original { try removeCreatedFile(file,expected:original); return }
+                }
+            } else {
+                guard data.range(of: Data("# >>> Luma CLI defaults >>>".utf8)) == nil else { throw DefaultClientFailure.changed }
+                guard enabled else { return }
+                if original == nil { data.append(originMarker) }
+                data.append(blockData)
+            }
+            try replace(file, expected: original, with: data)
+        }
+    }
+    func ensureProfile(_ id: UUID) throws -> URL {
+        let url = profile(id)
+        try privateDirectory(url)
+        return url
+    }
+    func executable(_ client: Client) throws -> URL {
+        let paths = [home.appendingPathComponent(".local/bin").path, home.appendingPathComponent(".opencode/bin").path,
+                     "/opt/homebrew/bin", "/usr/local/bin"] + (client == .codex ? ["/Applications/Codex.app/Contents/Resources"] : [])
+        guard let file = paths.map({ URL(fileURLWithPath:$0).appendingPathComponent(client.rawValue) })
+            .first(where: { FileManager.default.isExecutableFile(atPath:$0.path) }) else { throw DefaultClientFailure.missing }
+        guard !file.resolvingSymlinksInPath().path.hasPrefix(bin.path + "/") else { throw DefaultClientFailure.unsafe }
+        return file
+    }
+    private func selection(_ client: Client) -> URL { root.appendingPathComponent(client.rawValue + ".selection") }
+    func choice(_ client: Client) throws -> Choice {
+        guard let data = try contents(selection(client), limit:4096) else { return .init() }
+        let parts = String(decoding:data,as:UTF8.self).split(separator:"\n")
+        guard parts.count == 3, parts.prefix(2).allSatisfy({ $0 == "-" || UUID(uuidString:String($0)) != nil }) else { throw DefaultClientFailure.changed }
+        return .init(current:UUID(uuidString:String(parts[0])),previous:UUID(uuidString:String(parts[1])))
+    }
+    func select(_ client: Client, id: UUID?, expected: Choice) throws {
+        try locked {
+            try ensureLaunchers()
+            let url = selection(client)
+            let old = try contents(url)
+            guard try choice(client) == expected else { throw DefaultClientFailure.changed }
+            if let id { try privateDirectory(profile(id)) }
+            guard id != expected.current else { return }
+            let binary = try id == nil ? "-" : executable(client).path
+            guard !binary.contains("\n") else { throw DefaultClientFailure.unsafe }
+            let data = [id?.uuidString.lowercased() ?? "-", expected.current?.uuidString.lowercased() ?? "-", binary].joined(separator:"\n") + "\n"
+            try replace(url, expected:old, with:Data(data.utf8))
+        }
+    }
+    private func ensureLaunchers() throws {
+        try privateDirectory(bin)
+        for client in Client.allCases {
+            let file = bin.appendingPathComponent(client.rawValue)
+            let expected = Data(launcher(client).utf8)
+            if let old = try contents(file) {
+                guard old == expected, FileManager.default.isExecutableFile(atPath:file.path) else { throw DefaultClientFailure.changed }
+            } else { try replace(file, expected:nil, with:expected, mode:0o700) }
+        }
+    }
+
+    static func flags(_ client: Client) -> [String] {
+        switch client {
+        case .codex: return ["-c", "cli_auth_credentials_store=\"file\""]
+        case .claude, .opencode: return []
+        }
+    }
+    static func removed(_ client: Client) -> [String] {
+        switch client {
+        case .codex: return ["OPENAI_API_KEY","CODEX_API_KEY","OPENAI_BASE_URL","CODEX_ACCESS_TOKEN","CODEX_HOME"]
+        case .claude: return ["ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN","CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","ANTHROPIC_CUSTOM_HEADERS",
+                              "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR","CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR","CLAUDE_CONFIG_DIR",
+                              "CLAUDE_CODE_USE_BEDROCK","CLAUDE_CODE_USE_VERTEX","CLAUDE_CODE_USE_FOUNDRY"]
+        case .opencode: return ["OPENCODE_AUTH_CONTENT","OPENCODE_DB","OPENCODE_SERVER","OPENCODE_API_KEY","XDG_DATA_HOME"]
+        }
+    }
+    static func variable(_ client: Client) -> String {
+        switch client { case .codex: return "CODEX_HOME"; case .claude: return "CLAUDE_CONFIG_DIR"; case .opencode: return "XDG_DATA_HOME" }
+    }
+    func environment(_ client: Client, profile: URL) -> [String:String] {
+        var env = ProcessInfo.processInfo.environment.filter { ["HOME","PATH","USER","LOGNAME","TMPDIR","LANG","LC_ALL","SHELL","SSL_CERT_FILE","SSL_CERT_DIR"].contains($0.key) }
+        env["HOME"] = home.path
+        env[Self.variable(client)] = profile.path
+        return env
+    }
+    private func launcher(_ client: Client) -> String {
+        let name = client.rawValue
+        let flags = Self.flags(client).map(Self.quote).joined(separator:" ")
+        // Shell arguments remain separate. No account name, token or user-supplied command is evaluated.
+        return """
+        #!/bin/sh
+        set -f
+        real=''
+        old_ifs=$IFS
+        IFS=:
+        for dir in $PATH; do
+            case "$dir" in /*) ;; *) continue ;; esac
+            if [ -x "$dir/\(name)" ] && [ ! "$dir/\(name)" -ef "$0" ]; then real="$dir/\(name)"; break; fi
+        done
+        IFS=$old_ifs
+        id=''
+        selection=\(Self.quote(selection(client).path))
+        if [ -f "$selection" ]; then { IFS= read -r id && IFS= read -r previous && IFS= read -r binary; } < "$selection" || exit 1; fi
+        case "$id" in ''|-)
+            [ -n "$real" ] || { echo 'Luma: \(name) is missing from PATH.' >&2; exit 127; }
+            exec "$real" "$@" ;;
+        esac
+        case "$id" in *[!0-9a-f-]*) echo 'Luma: invalid profile.' >&2; exit 1 ;; esac
+        [ "${#id}" -eq 36 ] || exit 1
+        folder=\(Self.quote(profiles.path))/"$id"
+        [ -x "$binary" ] && [ ! "$binary" -ef "$0" ] && [ -d "$folder" ] && [ ! -L "$folder" ] || { echo 'Luma: profile unavailable.' >&2; exit 1; }
+        unset \(Self.removed(client).joined(separator:" "))
+        export \(Self.variable(client))="$folder"
+        exec "$binary" \(flags) "$@"
+
+        """
+    }
+}

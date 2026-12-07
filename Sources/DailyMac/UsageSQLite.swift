@@ -3,8 +3,11 @@ import Foundation
 import SQLite3
 
 final class OpenCodeDatabase {
-    private final class Budget { let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000 }
-    private let budget = Budget()
+    private final class Budget {
+        let deadline: UInt64?
+        init(timed: Bool) { deadline = timed ? DispatchTime.now().uptimeNanoseconds + 2_000_000_000 : nil }
+    }
+    private let budget: Budget
     let handle: OpaquePointer
     enum ReadError: Error { case missing, unavailable, incompatible }
 
@@ -15,7 +18,8 @@ final class OpenCodeDatabase {
         return dataHome.appendingPathComponent("opencode/opencode.db")
     }
 
-    init(_ url: URL) throws {
+    init(_ url: URL, timed: Bool = true) throws {
+        budget = Budget(timed: timed)
         let path = url.standardizedFileURL.path
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else { throw ReadError.missing }
@@ -33,7 +37,7 @@ final class OpenCodeDatabase {
         sqlite3_progress_handler(handle, 500, { pointer in
             guard let pointer else { return 1 }
             let deadline = Unmanaged<Budget>.fromOpaque(pointer).takeUnretainedValue().deadline
-            return Task.isCancelled || DispatchTime.now().uptimeNanoseconds >= deadline ? 1 : 0
+            return Task.isCancelled || deadline.map { DispatchTime.now().uptimeNanoseconds >= $0 } == true ? 1 : 0
         }, Unmanaged.passUnretained(budget).toOpaque())
     }
 

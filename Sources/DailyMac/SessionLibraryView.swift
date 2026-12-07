@@ -38,10 +38,16 @@ struct SessionLibraryView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Picker("会话来源",selection:$sessionProvider) {
-                Text("Codex 与 Claude Code").tag(0); Text("OpenCode").tag(1)
-            }.pickerStyle(.segmented).labelsHidden()
-            if sessionProvider == 1 { OpenCodeSessionsView() }
+            HStack(spacing:8) {
+                ForEach(Array(["Codex 与 Claude Code","OpenCode","全历史搜索"].enumerated()),id:\.offset) { i,title in
+                    Button(title) { sessionProvider = i }
+                        .buttonStyle(LumaButton(primary:sessionProvider == i))
+                        .accessibilityAddTraits(sessionProvider == i ? .isSelected : [])
+                        .accessibilityIdentifier(["sessions.local.open","sessions.openCode.open","sessions.history.open"][i])
+                }
+            }
+            if sessionProvider == 2 { SessionHistoryView() }
+            else if sessionProvider == 1 { OpenCodeSessionsView() }
             else {
             HStack {
                 Text("本机会话").font(.title2.bold())

@@ -5,6 +5,6 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 export MACOSX_DEPLOYMENT_TARGET=14.0
 swiftc -O -swift-version 5 -module-cache-path "$scratch/modules" \
-    Sources/DailyMac/{UsageAnalytics,UsageLogReader,UsageSQLite,UsageOpenCode,SessionLibrary,OpenCodeSessions,SessionOperations,GatewayPeerTunnel,SessionSearch,SessionActionsView,SessionLibraryView,OpenCodeSessionsView,LumaDesign}.swift \
+    Sources/DailyMac/{UsageAnalytics,UsageLogReader,UsageSQLite,UsageOpenCode,SessionLibrary,OpenCodeSessions,SessionOperations,GatewayPeerTunnel,SessionSearch,SessionHistoryIndex,SessionHistoryFiles,SessionHistoryOpenCode,SessionHistoryView,SessionActionsView,SessionLibraryView,OpenCodeSessionsView,LumaDesign}.swift \
     Tests/Smoke/SessionExportSmoke.swift -o "$scratch/test"
 "$scratch/test" "$scratch"
