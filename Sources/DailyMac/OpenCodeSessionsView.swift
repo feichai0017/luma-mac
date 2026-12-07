@@ -2,6 +2,11 @@ import AppKit
 import SwiftUI
 
 struct OpenCodeSessionsView: View {
+    @State private var field = OpenCodeSessions.Field.conversation
+    @State private var activityKey = 0
+    @State private var phases: [String: String] = [:]
+    @State private var checking = false
+    @State private var phaseIDs: [String] = []
     @State private var generation = 0
     @State private var result: OpenCodeSessionIndex?
     @State private var status: String?
@@ -28,13 +33,18 @@ struct OpenCodeSessionsView: View {
             if let result {
                 TextField("搜索 OpenCode 会话", text: $query).textFieldStyle(.roundedBorder)
                 HStack {
-                    Button(searching ? "取消正文搜索" : "搜索已索引会话全文") {
+                    Picker("检索字段",selection:$field) { ForEach(OpenCodeSessions.Field.allCases,id:\.self) { Text($0.rawValue) } }.frame(maxWidth:170)
+                    Button(searching ? "取消搜索" : "搜索会话记录") {
                         if searching { resetSearch() } else { searchBody(result.rows) }
                     }.disabled(query.isEmpty)
                     Text(searchNote).font(.caption).foregroundStyle(.secondary)
                 }
                 let rows = result.rows.filter {
                     query.isEmpty || bodyMatches.contains($0.id) || [$0.id, $0.title, $0.directory].contains { $0.localizedCaseInsensitiveContains(query) }
+                }
+                HStack {
+                    Button(checking ? "正在读取状态…" : "读取最近 50 个会话状态") { phaseIDs = Array(rows.prefix(50).map(\.id)); activityKey += 1 }.disabled(checking)
+                    if !phases.isEmpty { Text("已核对 \(phases.count) 个会话的最近事件").font(.caption).foregroundStyle(.secondary) }
                 }
                 Text("\(rows.count) 个匹配会话" + (result.limited ? " · 最近 500 项" : ""))
                     .font(.caption).foregroundStyle(.secondary)
@@ -47,6 +57,7 @@ struct OpenCodeSessionsView: View {
                                 .font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        if let phase = phases[row.id] { Text(phase).font(.caption).foregroundStyle(.secondary) }
                         Text(row.modified.formatted(date: .abbreviated, time: .shortened))
                             .font(.caption).foregroundStyle(.secondary)
                         Button("预览") { selected = row }
@@ -64,7 +75,7 @@ struct OpenCodeSessionsView: View {
         .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
         .task(id: generation) {
             guard generation > 0 else { return }
-            busy = true
+            busy = true; phases = [:]; activityKey = 0; checking = false
             status = nil
             let worker = Task.detached(priority: .utility) { try OpenCodeSessions.scan() }
             do {
@@ -80,21 +91,34 @@ struct OpenCodeSessionsView: View {
                 status = (error as? OpenCodeDatabase.ReadError) == .missing ? "未发现本地 OpenCode 会话数据库。" : "无法读取这个 OpenCode 数据库，请检查权限与数据库版本。"
             }
         }
+        .task(id:activityKey) {
+            guard activityKey > 0 else { return }
+            let ids = phaseIDs
+            checking = true
+            let worker = Task.detached(priority: .utility) {
+                var results: [String: String] = [:]
+                for id in ids where !Task.isCancelled { results[id] = (try? OpenCodeSessions.activity(id:id)) ?? "未知" }
+                return results
+            }
+            let values = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled { phases = values; checking = false }
+        }
         .onDisappear { resetSearch() }
+        .onChange(of:field) { _,_ in resetSearch() }
         .onChange(of:query) { _,_ in resetSearch() }
-        .sheet(item: $selected) { OpenCodeSessionPreview(row: $0) }
+        .sheet(item: $selected) { OpenCodeSessionPreview(row: $0, initialField: field) }
     }
     private func resetSearch() { search?.cancel(); searching = false; bodyMatches = []; searchNote = "" }
     private func searchBody(_ sessions:[OpenCodeSession]) {
         resetSearch(); searching = true
-        let needle = query
+        let needle = query, scope = field
         search = Task {
             let worker = Task.detached(priority:.utility) { () -> (Set<String>,Int) in
                 var ids = Set<String>(), failed = 0
                 for session in sessions {
                     var index = 0
                     while !Task.isCancelled {
-                        guard let page = try? OpenCodeSessions.page(id:session.id,number:index) else { failed += 1; break }
+                        guard let page = try? OpenCodeSessions.page(id:session.id,number:index,field:scope) else { failed += 1; break }
                         if page.messages.contains(where:{ $0.localizedCaseInsensitiveContains(needle) }) { ids.insert(session.id); break }
                         guard page.more else { break }
                         index += 1
@@ -114,6 +138,9 @@ struct OpenCodeSessionsView: View {
 
 private struct OpenCodeSessionPreview: View {
     let row: OpenCodeSession
+    let initialField: OpenCodeSessions.Field
+    @State private var field = OpenCodeSessions.Field.conversation
+    @State private var activity = "未知"
     @Environment(\.dismiss) private var dismiss
     @State private var messages: [String]?
     @State private var failed = false
@@ -131,7 +158,8 @@ private struct OpenCodeSessionPreview: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
-                Toggle("从头分页阅读",isOn:$timeline).toggleStyle(.switch)
+                Toggle("从头分页",isOn:$timeline).toggleStyle(.switch).disabled(field != .conversation)
+                Picker("显示",selection:$field) { ForEach(OpenCodeSessions.Field.allCases,id:\.self) { Text($0.rawValue) } }.frame(maxWidth:180)
                 Spacer()
                 if timeline {
                     Button("上一页") { pageNumber -= 1 }.disabled(pageNumber == 0)
@@ -139,7 +167,8 @@ private struct OpenCodeSessionPreview: View {
                     Button("下一页") { pageNumber += 1 }.disabled(!more || messages == nil)
                 }
             }
-            Text(timeline ? "每页最多 16 个用户或助手文字片段，单条 JSON 记录上限 1 MiB。" : "从最近 96 个片段中显示最多 24 个文字片段，每段最多 1,600 字。").font(.caption).foregroundStyle(.secondary)
+            Text("最近事件 · " + activity).font(.headline)
+            Text(timeline ? "每页最多 16 条所选记录，单条 JSON 记录上限 1 MiB。" : "从最近 96 个片段中显示最多 24 个文字片段，每段最多 1,600 字。").font(.caption).foregroundStyle(.secondary)
             if let messages {
                 if messages.isEmpty { Text("最近记录中没有可预览的文字。") }
                 ScrollView {
@@ -166,16 +195,19 @@ private struct OpenCodeSessionPreview: View {
                 }.buttonStyle(LumaButton(primary:true)).disabled(launching || messages == nil)
             }
         }.padding(22).frame(width: 640, height: 440)
-        .task(id:row.id + (timeline ? "-page-\(pageNumber)" : "-preview")) {
-            let number = timeline ? pageNumber : nil
+        .onAppear { field = initialField; timeline = field != .conversation }
+        .onChange(of:field) { _,scope in pageNumber = 0; if scope != .conversation { timeline = true } }
+        .task(id:row.id + field.rawValue + (timeline ? "-page-\(pageNumber)" : "-preview")) {
+            let number = timeline ? pageNumber : nil, scope = field
             failed = false; messages = nil; more = false
             let worker = Task.detached(priority:.utility) { () throws -> OpenCodeSessions.TextPage in
-                if let number { return try OpenCodeSessions.page(id:row.id,number:number) }
+                if let number { return try OpenCodeSessions.page(id:row.id,number:number,field:scope) }
                 return .init(messages:try OpenCodeSessions.preview(id:row.id))
             }
             do {
                 let page = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
-                if !Task.isCancelled { messages = page.messages; more = page.more }
+                let phase = await Task.detached(priority:.utility) { (try? OpenCodeSessions.activity(id:row.id)) ?? "未知" }.value
+                if !Task.isCancelled { messages = page.messages; more = page.more; activity = phase }
             } catch { if !Task.isCancelled { failed = true } }
         }
     }

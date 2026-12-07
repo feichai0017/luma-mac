@@ -6,6 +6,7 @@ struct LiveQuotaSmoke {
     static func check(_ value: Bool) throws { if !value { throw Failure.unexpected } }
 
     static func main() async throws {
+        try await ProviderUsageCases.run()
         let fm = FileManager.default
         let root = fm.temporaryDirectory.resolvingSymlinksInPath().appending(path:UUID().uuidString)
         defer { try? fm.removeItem(at:root) }

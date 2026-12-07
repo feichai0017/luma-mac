@@ -13,6 +13,7 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   querySelectorAll() { return this.children.flatMap(row => row.children).filter(box => box.checked); }
 }
+async function check(apiName) {
 const elements = {};
 const getElement = id => elements[id] ??= new Element();
 const choices = [{value: "cache", checked: false}, {value: "history", checked: true}];
@@ -25,8 +26,7 @@ const chrome = {
   permissions:{ request:async()=>authorized },
   browsingData:{ remove:async(...opts)=>removed.push(opts) }
 };
-(async () => {
-  vm.runInNewContext(fs.readFileSync(path.join(plugin,"panel.js"),"utf8"),{document:doc,chrome});
+  vm.runInNewContext(fs.readFileSync(path.join(plugin,"panel.js"),"utf8"),{document:doc,[apiName]:chrome});
   await new Promise(resolve=>setImmediate(resolve));
   const list=getElement("tabs");
   assert.equal(list.children[0].children[0].disabled,true);
@@ -46,5 +46,11 @@ const chrome = {
   assert.equal(removed.length,1);
   assert.deepEqual(Object.keys(removed[0][1]),["history"]);
   assert(removed[0][0].since > Date.now() - 3601000);
+  if (apiName === "browser") {
+    getElement("review").onclick(); await getElement("commit").onclick(); assert.equal(removed.length,1);
+    getElement("period").value="0"; getElement("review").onclick(); await getElement("commit").onclick();
+    assert.equal(removed.length,2); assert.deepEqual(Object.keys(removed[1][1]),["cache"]);
+  }
   console.log("PASS: tab eligibility, permissions, review, cancel and immutable removal scope");
-})().catch(error=>{ console.error(error); process.exit(1); });
+}
+Promise.all([check("chrome"), check("browser")]).catch(error=>{ console.error(error); process.exit(1); });

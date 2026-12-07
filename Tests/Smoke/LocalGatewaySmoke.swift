@@ -148,7 +148,8 @@ private final class FixtureUpstreamProtocol: URLProtocol, @unchecked Sendable {
         let ready = AsyncStream.makeStream(of: LocalGatewayServer.Event.self)
         let recorder = GatewayRecorder()
         let first = Data("data: fixture-one\n\n".utf8)
-        let second = Data("data: fixture-two\n\n".utf8)
+        let second = Data("data: {\"response\":{\"model\":\"gpt-4.1\",\"usage\":{\"input_tokens\":5,\"output_tokens\":7}}}\n\n".utf8)
+        let receipts = AsyncStream.makeStream(of:GatewayReceipt.self)
         let identity = UUID()
         let routes = GatewayRoutes([.responses:.init(identity:identity,provider:.openAI,key:"upstream-fixture",model:nil)])
         let gateway = try LocalGatewayServer(routes:routes, localKey: "local-fixture", port:0,
@@ -160,7 +161,7 @@ private final class FixtureUpstreamProtocol: URLProtocol, @unchecked Sendable {
             try await write(first)
             try await Task.sleep(nanoseconds: 20_000_000)
             try await write(second)
-        }), report: { ready.continuation.yield($0) })
+        }), observe:{ receipts.continuation.yield($0) }, report: { ready.continuation.yield($0) })
         gateway.start()
         defer { gateway.stop(); ready.continuation.finish() }
         var events = ready.stream.makeAsyncIterator()
@@ -185,5 +186,8 @@ private final class FixtureUpstreamProtocol: URLProtocol, @unchecked Sendable {
         precondition(calls == 1)
         guard case .finished(let status, let bytes, let model, let actual) = await events.next() else { throw LocalGatewayError(502) }
         precondition(status == 200 && bytes == first.count + second.count && model == "其他模型" && actual == identity)
+        var records = receipts.stream.makeAsyncIterator()
+        let row = await records.next()
+        precondition(row?.identity == identity && row?.input == 5 && row?.output == 7 && row?.model == "gpt-4.1")
     }
 }

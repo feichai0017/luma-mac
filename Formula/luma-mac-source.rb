@@ -2,15 +2,26 @@ class LumaMacSource < Formula
   desc "Build the Luma macOS maintenance and local AI usage monitor from source"
   homepage "https://github.com/feichai0017/luma-mac"
   url "https://github.com/feichai0017/luma-mac.git",
-      tag:      "v0.4.2",
-      revision: "0a8cfa2f2d70ddb22317a565ab93ee60814f1026"
+      tag: "v0.5.0"
   license "MIT"
 
   depends_on xcode: ["16.0", :build]
   depends_on arch: :arm64
   depends_on macos: :sonoma
 
+  resource "sparkle" do
+    url "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz"
+    sha256 "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
+  end
+
+  resource "puremac-cli" do
+    url "https://github.com/momenbasel/PureMac/releases/download/cli-v1.1.1/puremac-cli-1.1.1.tar.gz"
+    sha256 "c4ae4ae7fb04a7d02b73d9f95a578ebf4c2f3636985d4966581818d3d8d5bcb2"
+  end
+
   def install
+    ENV["LUMA_SPARKLE_ARCHIVE"] = resource("sparkle").cached_download.to_s
+    ENV["LUMA_CLI_ARCHIVE"] = resource("puremac-cli").cached_download.to_s
     # Homebrew already sandboxes this build. SwiftPM manifests and the SDK's
     # SwiftUI compiler macros cannot open a nested sandbox on macOS.
     config = buildpath/"Homebrew.xcconfig"
@@ -21,7 +32,7 @@ class LumaMacSource < Formula
     (bin/"luma-mac").write <<~SH
       #!/bin/sh
       case "$1" in
-        agent|mcp|gateway|quota|cpa) exec "#{opt_libexec}/Luma.app/Contents/MacOS/Luma" "$@" ;;
+        agent|mcp|gateway|quota|cpa|toolbox) exec "#{opt_libexec}/Luma.app/Contents/MacOS/Luma" "$@" ;;
       esac
       exec /usr/bin/open -a "#{opt_libexec}/Luma.app" --args "$@"
     SH

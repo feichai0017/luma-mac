@@ -57,6 +57,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     var name: String
     var provider: AccountProvider
     var source: AccountSource
+    var quotaScope: String?
     var plan: String = ""
     var manualPercent: Decimal?
     var manualReset: Date?
@@ -83,7 +84,9 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         switch source {
         case .manual:
             if let manualPercent, manualPercent >= threshold { return "记录的使用率已达提醒值。" }
-        case .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan:
+        case .factoryPersonal:
+            if metricList.contains(where: { $0.kind == .spent && $0.unit == "FSC" && $0.value >= threshold }) { return "本月个人 Credits 用量已达到提醒值。" }
+        case .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits:
             if metricList.contains(where:{ $0.kind == .percentage && $0.value >= threshold }) { return "最近记录的窗口使用率已达到提醒值。" }
         case .openAICost, .githubCredits:
             if metricList.contains(where: { $0.kind == .spent && $0.unit == thresholdUnit && $0.value >= threshold }) {
@@ -103,6 +106,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         clean.plan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.name.isEmpty, clean.name.count <= 80, clean.plan.count <= 120,
               provider.sources.contains(source) else { throw AccountFailure.input }
+        clean.quotaScope = try ProviderUsage.validatedScope(quotaScope, for: source)
         if let manualPercent {
             guard !manualPercent.isNaN, (0...100).contains(manualPercent) else { throw AccountFailure.input }
         }
@@ -134,6 +138,8 @@ struct AccountBookState: Codable {
     @Published private(set) var refreshing: Set<UUID> = []
     @Published private(set) var errors: [UUID: String] = [:]
     private var pending: [UUID: UUID] = [:]
+    private var removing = Set<UUID>()
+    private var cursorTasks: [UUID: Task<AccountSnapshot, Error>] = [:]
     private let defaults: UserDefaults
     private let vault: AccountCredentialStore
     private let api: AccountAPI
@@ -170,6 +176,7 @@ struct AccountBookState: Codable {
     }
 
     func save(_ edited: AccountProfile, credential: String) throws {
+        guard !removing.contains(edited.id) else { throw AccountFailure.persistence }
         var profile = try edited.validated()
         var new = state
         let index = new.profiles.firstIndex(where: { $0.id == profile.id })
@@ -177,24 +184,26 @@ struct AccountBookState: Codable {
         // A profile's API identity is immutable. Switching sources always creates a fresh credential slot.
         if let previous {
             guard previous.source == profile.source, previous.provider == profile.provider else { throw AccountFailure.input }
-            profile.snapshot = previous.snapshot
+            profile.snapshot = previous.quotaScope == profile.quotaScope ? previous.snapshot : nil
         } else { profile.snapshot = nil }
         let key = credential.trimmingCharacters(in: .whitespacesAndNewlines)
-        if profile.source != .manual && !profile.source.usesLocalProfile {
+        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb {
             if key.isEmpty {
                 guard previous != nil else { throw AccountFailure.missingKey }
             } else {
-                guard key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw AccountFailure.missingKey }
+                let google = profile.source == .geminiQuota || profile.source == .antigravityQuota
+                let managed = google ? try GoogleQuotaGrant.unpack(key) : nil
+                guard key.utf8.count <= (managed == nil ? 8192 : 32768), key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw AccountFailure.missingKey }
                 try vault.put(key, for: profile.id)
                 profile.snapshot = nil
             }
         }
-        let sameSchedule = previous?.refreshMinutes == profile.refreshMinutes && key.isEmpty
+        let sameSchedule = previous?.quotaScope == profile.quotaScope && previous?.refreshMinutes == profile.refreshMinutes && key.isEmpty
         profile.failedAttempts = sameSchedule ? previous?.failedAttempts : nil
         profile.nextRefresh = profile.refreshMinutes.map { minutes in
             (sameSchedule ? previous?.nextRefresh : nil) ?? now().addingTimeInterval(Double(minutes * 60))
         }
-        let sameWarning = previous?.threshold == profile.threshold && previous?.thresholdUnit == profile.thresholdUnit
+        let sameWarning = previous?.quotaScope == profile.quotaScope && previous?.threshold == profile.threshold && previous?.thresholdUnit == profile.thresholdUnit
             && previous?.notifyOnThreshold == profile.notifyOnThreshold && key.isEmpty
         profile.lastWarning = sameWarning ? previous?.lastWarning : nil
         if let index { new.profiles[index] = profile } else { new.profiles.append(profile) }
@@ -203,9 +212,21 @@ struct AccountBookState: Codable {
         invalidate(profile.id)
     }
 
+    func removeWithWebSession(_ id: UUID, erase: () async throws -> Void) async throws {
+        guard removing.insert(id).inserted else { throw AccountFailure.persistence }
+        defer { removing.remove(id) }
+        let task = cursorTasks.removeValue(forKey: id)
+        task?.cancel()
+        invalidate(id)
+        _ = await task?.result
+        // Keep the profile available for a retry if WebKit still has a window open.
+        try await erase()
+        try delete(id)
+    }
+
     func delete(_ id: UUID) throws {
         guard let profile = state.profiles.first(where: { $0.id == id }) else { return }
-        if profile.source != .manual && !profile.source.usesLocalProfile { try vault.remove(id) }
+        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb { try vault.remove(id) }
         var new = state
         new.profiles.removeAll { $0.id == id }
         if new.activeID == id { new.activeID = new.profiles.first?.id }
@@ -214,6 +235,7 @@ struct AccountBookState: Codable {
     }
 
     private func invalidate(_ id: UUID) {
+        cursorTasks.removeValue(forKey: id)?.cancel()
         pending[id] = nil
         refreshing.remove(id)
         errors[id] = nil
@@ -232,25 +254,38 @@ struct AccountBookState: Codable {
 
     func refresh(_ id: UUID, background: Bool = false) async {
         guard let profile = state.profiles.first(where: { $0.id == id }), profile.source != .manual,
-              pending[id] == nil else { return }
+              pending[id] == nil, !removing.contains(id) else { return }
         let generation = UUID()
         pending[id] = generation
         refreshing.insert(id)
         errors[id] = nil
         defer {
-            if pending[id] == generation { pending[id] = nil; refreshing.remove(id) }
+            if pending[id] == generation { pending[id] = nil; cursorTasks.removeValue(forKey: id); refreshing.remove(id) }
         }
         do {
             let snapshot: AccountSnapshot
-            if profile.source.usesLocalProfile {
+            if profile.source == .cursorWeb {
+                let instant = now()
+                let task = Task { try await CursorQuotaSession.read(profile.id, expected: profile.snapshot?.accountFingerprint, now: instant) }
+                cursorTasks[id] = task
+                snapshot = try await task.value
+            } else if profile.source.usesLocalProfile {
                 #if LUMA_STORE
                 throw AccountFailure.input
                 #else
                 snapshot = try await QuotaProfile.snapshot(profile)
                 #endif
             } else {
-                let key = try vault.read(id, interactive: !background)
-                snapshot = try await api.snapshot(profile.source, key: key, now: now())
+                var key = try vault.read(id, interactive: !background)
+                if [.geminiQuota, .antigravityQuota].contains(profile.source), let grant = try GoogleQuotaGrant.unpack(key) {
+                    let updated = try await grant.renewed(now: now(), transport: api.transport)
+                    guard pending[id] == generation else { return }
+                    if updated.access != grant.access || updated.expires != grant.expires || updated.refresh != grant.refresh {
+                        try vault.put(try updated.encoded(), for: id)
+                    }
+                    key = updated.access
+                }
+                snapshot = try await api.snapshot(profile.source, key: key, now: now(), scope: profile.quotaScope)
             }
             guard pending[id] == generation, let index = state.profiles.firstIndex(where: { $0.id == id }) else { return }
             var new = state

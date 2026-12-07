@@ -111,7 +111,7 @@ struct LocalGatewayHeader {
         return difference == 0
     }
 
-    func upstream(provider: LocalGatewayProvider, key: String, body: Data, modelOverride: String? = nil) throws -> URLRequest {
+    func upstream(provider: LocalGatewayProvider, key: String, body: Data, modelOverride: String? = nil, streamUsage: Bool = false) throws -> URLRequest {
         guard provider.paths.contains(path), body.count == length else { throw LocalGatewayError(400) }
         let remotePath: String
         switch provider {
@@ -127,6 +127,15 @@ struct LocalGatewayHeader {
             object["model"] = modelOverride
             request.httpBody = try JSONSerialization.data(withJSONObject:object, options:.withoutEscapingSlashes)
         } else { request.httpBody = body }
+        if streamUsage, path == "/v1/chat/completions", provider != .ollama,
+           var object = (try? JSONSerialization.jsonObject(with:request.httpBody ?? body)) as? [String:Any],
+           object["stream"] as? Bool == true, object["stream_options"] == nil || object["stream_options"] is [String:Any] {
+            var options = object["stream_options"] as? [String:Any] ?? [:]
+            if options["include_usage"] == nil {
+                options["include_usage"] = true; object["stream_options"] = options
+                request.httpBody = try JSONSerialization.data(withJSONObject:object,options:.withoutEscapingSlashes)
+            }
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         switch provider {
         case .openAI, .deepseek, .openRouter: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -151,8 +160,17 @@ struct LocalGatewayHeader {
     static func modelCategory(in body: Data) -> String {
         struct Selection: Decodable { let model: String }
         guard let value = try? JSONDecoder().decode(Selection.self, from: body).model,
-              modelIDs.contains(value) else { return "其他模型" }
-        return value
+              !value.isEmpty else { return "其他模型" }
+        return modelCategory(value)
+    }
+
+    static func modelCategory(_ value: String) -> String {
+        guard value.utf8.count <= 100 else { return "其他模型" }
+        let parts = value.split(separator:"/",omittingEmptySubsequences:false)
+        guard parts.count == 1 || (parts.count == 2 && ["openai","anthropic","deepseek","meta-llama","google","qwen"].contains(String(parts[0]))) else { return "其他模型" }
+        let name = String(parts.last ?? "")
+        let base = name.replacingOccurrences(of:#"-20\d{2}(-\d{2}-\d{2}|\d{4})$"#,with:"",options:.regularExpression)
+        return modelIDs.contains(base) ? value : "其他模型"
     }
 
     static func localKey() throws -> String {

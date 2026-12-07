@@ -3,7 +3,7 @@ import Foundation
 extension AccountSource {
     var usesLocalProfile: Bool { self == .codexLive || self == .claudeStatus }
     var reportsPercentage: Bool {
-        [.manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan].contains(self)
+        [.manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits].contains(self)
     }
 }
 
@@ -39,7 +39,7 @@ private struct KimiQuotaReport: Decodable {
             else if let remaining { units = capacity - remaining.value }
             else { return nil }
             guard (0...capacity).contains(units), remaining.map({ $0.value == capacity - units }) ?? true else { throw KimiQuotaConflict.inconsistent }
-            return Observation(ratio:units / capacity, reset:try KimiQuotaReport.date(resetTime))
+            return Observation(ratio:units / capacity, reset:try LiveQuota.date(resetTime))
         }
     }
     struct Limit: Decodable {
@@ -62,21 +62,13 @@ private struct KimiQuotaReport: Decodable {
     let usage: Count?
     let limits: [Limit]?
 
-    static func date(_ raw:String?) throws -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
-        guard let parsed = parser.date(from:raw) ?? ISO8601DateFormatter().date(from:raw) else { throw AccountFailure.incomplete }
-        return parsed
-    }
-
     func snapshot(now:Date) throws -> AccountSnapshot {
         let labels = [("limit_5h","5 小时"),("limit_7d","7 天"),("limit_month_total","月总量"),("limit_month_code","月度代码"),("overall","账户额度（周期未标明）")]
         var observed: [String:Observation] = [:], counters: [String:Observation] = [:]
         for (key,_) in labels where key != "overall" {
             guard let row = usages?[key], let ratio = row.used_ratio?.value else { continue }
             guard (0...1).contains(ratio) else { throw AccountFailure.incomplete }
-            observed[key] = Observation(ratio:ratio,reset:try Self.date(row.reset_time))
+            observed[key] = Observation(ratio:ratio,reset:try LiveQuota.date(row.reset_time))
         }
         func addCounter(_ count:Observation, key:String) throws {
             if let other = counters[key] {
@@ -122,6 +114,14 @@ private struct KimiQuotaReport: Decodable {
 }
 
 enum LiveQuota {
+    static func date(_ raw:String?) throws -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        guard let parsed = parser.date(from:raw) ?? ISO8601DateFormatter().date(from:raw) else { throw AccountFailure.incomplete }
+        return parsed
+    }
+
     static func dateLabel(_ date:Date) -> String {
         date.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier:"zh_CN")))
     }

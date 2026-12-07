@@ -35,6 +35,13 @@ import Foundation
         precondition(!evidence.unchanged && matches(replacement.file.fileDescriptor,0) == 0)
         wait { done in proxy.clear { ok in precondition(ok); done() } }
         wait { done in proxy.status { _,_,_,count,_ in precondition(count == 0); done() } }
+        wait { done in proxy.armSelfTest(replacement.file, digest: replacement.digest) { ok in precondition(ok); done() } }
+        precondition(matches(replacement.file.fileDescriptor, 0) == 1)
+        wait { done in proxy.armSelfTest(replacement.file, digest: replacement.digest) { ok in precondition(!ok); done() } }
+        let expiry = Date().addingTimeInterval(6)
+        while matches(replacement.file.fileDescriptor, 0) == 1 && Date() < expiry { Thread.sleep(forTimeInterval: 0.1) }
+        precondition(matches(replacement.file.fileDescriptor, 0) == 0)
+        print("PASS temporary protection self-test rule expired without clearing other rules")
         func poll(_ enable:Bool) -> (Data,UInt64,Bool) {
             var answer = (Data(),UInt64(0),false)
             wait { done in proxy.takeCandidate(enable) { data,dropped,subscribed in

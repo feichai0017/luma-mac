@@ -29,3 +29,23 @@
 在「Agent 接入 → CPA 订阅池」输入已启动的本机服务端口与客户端 key，栖光只访问指定环回端点的模型目录。选择返回的模型后，可以启动 Codex、Claude Code 或 OpenCode。只把属于本次启动的客户端凭证交给新进程，命令行使用一次性钥匙串票据。订阅账号、提供商授权和网关自身的路由由现有 CPA 实例管理。[CLIProxyAPI 配置](https://help.router-for.me/configuration/basic)
 
 组织在 Claude Desktop 使用受支持的第三方推理时，可在同一页面展开「Claude Desktop 第三方网关」，为拥有合法访问权的 HTTPS 服务导出 JSON，然后在 Desktop 的第三方推理设置中导入、复核并重启。交互式认证方案可避免把静态密钥写入导出文件；选择静态认证时，该文件包含用户填写的网关凭证。[Claude Desktop 导入配置](https://claude.com/docs/third-party/claude-desktop/in-app-configuration)
+
+## 查看每次转发的账号、模型与费用
+
+在「本地 API 网关 → 网关请求明细」查看最近 2,000 次转发。请求进入网关时锁定账号，长连接期间切换方案，明细仍归到本次实际转发的账号。表中分别显示请求模型、服务端返回模型、HTTP 状态、耗时、输入、输出和缓存。上游未提供的字段显示为「—」。未识别的模型 ID 归为「其他模型」。计数端点、提示词、答复、会话内容和密钥均不进入明细库。
+
+Responses、Messages、Chat 的 JSON 和 SSE 可在传输过程中提取服务端用量。Anthropic 的输入总数包含缓存读写。部分 Chat 客户端默认不要求最后的用量帧，可打开「为 Chat 流请求附加用量」；客户端显式设置的选项优先。[OpenRouter 用量说明](https://openrouter.ai/docs/cookbook/administration/usage-accounting)
+
+「上游费用」显示服务端明确返回的金额，包括 OpenRouter 返回的零费用。「Token 估算」使用返回模型、标准文本单价及本次输入、缓存命中和输出数量计算，单位为美元。当前覆盖 GPT-4.1、GPT-4.1 mini、GPT-4.1 nano 和 GPT-5 mini。估算范围为标准文本 token，工具调用、折扣与账单调整由供应商结算。缺少缓存明细、未知 SKU 或非标准服务档位时留空。[OpenAI 模型定价](https://developers.openai.com/api/docs/pricing)
+
+在「自定义模型费率」可为指定服务、精确模型 ID 添加或编辑每百万 token 的美元单价，分别填写未缓存输入、缓存读取、输出，以及按需填写的缓存写入。自定义规则优先于内置公开价；请求明细保存当时使用的自定义费率和估算。有缓存写入时需要相应单价，缺少计量时金额留空。使用托管 CPA 时，在服务列表选「托管 CPA」。
+
+在路由方案里点击「把账号用于所有兼容路由」，可将同一账号一次分给其支持的客户端。OpenAI 同时支持 Codex 的 Responses 和 OpenCode 的 Chat；Claude Code 可在同一方案中连接具备 Messages 能力的另一个账号。使用 CPA 时，三个客户端均可连接同一回环端口，由 CPA 分配已授权的上游。
+
+## 托管 CPA 订阅池
+
+打开「Agent 接入 → CPA 订阅池 → 本机安装与服务」，检查最新版本并选择安装。直接下载版使用官方仓库的稳定 v8 macOS 发行包，按这台 Mac 的架构选择，并核对 GitHub 资产 SHA-256、文件大小、发布方的 checksums.txt 和 Mach-O 架构。更新保留上一个已验证版本，停止服务后可升级或回滚。程序和账号目录位于当前用户的“资源库/Application Support/Luma/CPA”。[CLIProxyAPI 官方发行版](https://github.com/router-for-me/CLIProxyAPI/releases)
+
+在该页选端口启动后，可从「授权账号」进入 Codex 或 Claude 的 CPA 授权流程。客户端和管理密钥由栖光为这次运行生成，数据端点和管理端点均绑定 127.0.0.1。托管服务运行时，栖光读取专用管理队列中的执行记录，保留 CPA 返回的账号索引、服务商、模型、计量和状态。显示精确账号索引需要上游提供该字段。连接另外运行的 CPA 实例时，客户端密钥仅用于获取模型清单和启动客户端，该实例的管理队列由它原有的消费者使用。[CPA v8 用量队列](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.17/internal/api/handlers/management/usage.go)
+
+运行 `Scripts/test-gateway-meter.sh` 可验证分片 SSE、上游金额、估算和本地明细。要验证真实发行包，可向该脚本传入含当前版本与 previous 子目录的测试目录以及空闲回环端口。两个目录均需包含官方 release.json、对应架构归档和 checksums.txt。

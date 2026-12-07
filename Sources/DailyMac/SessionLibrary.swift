@@ -20,6 +20,10 @@ struct SessionIndex {
     var inspectedEntries = 0
 }
 
+enum SessionSearchScope: String, CaseIterable {
+    case conversation = "对话正文", arguments = "工具参数", errors = "错误信息"
+}
+
 enum SessionLibrary {
     static func paths(home: URL) -> [(LocalSession.Source, URL, Bool)] {
         [(.codex, home.appending(path: ".codex/sessions"), false),
@@ -131,6 +135,83 @@ enum SessionLibrary {
         return (role == "user" ? "你　" : source.rawValue+"　") + text
     }
 
+    private static func render(_ value: Any?) -> String? {
+        if let string = value as? String { return string }
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let bytes = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func record(_ line: Data, source: LocalSession.Source, scope: SessionSearchScope) -> String? {
+        if scope == .conversation { return message(from: line, source: source) }
+        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return nil }
+        if source == .codex {
+            guard let body = object["payload"] as? [String: Any], let type = body["type"] as? String else { return nil }
+            if scope == .arguments, object["type"] as? String == "response_item",
+               ["function_call", "custom_tool_call"].contains(type), let value = render(body["arguments"] ?? body["input"]) {
+                return (body["name"] as? String ?? "工具") + "　" + value
+            }
+            guard scope == .errors else { return nil }
+            if type == "error" || type == "stream_error" { return render(body["message"] ?? body["error"]) }
+            if type == "exec_command_end", let exit = body["exit_code"] as? Int, exit != 0 {
+                return "exit \(exit)　" + (render(body["stderr"] ?? body["aggregated_output"]) ?? "")
+            }
+            if type == "mcp_tool_call_end", let result = body["result"] as? [String: Any] { return render(result["Err"]) }
+        } else {
+            if scope == .errors, object["type"] as? String == "system", object["subtype"] as? String == "api_error" {
+                return render(object["error"])
+            }
+            guard let body = object["message"] as? [String: Any], let blocks = body["content"] as? [[String: Any]] else { return nil }
+            let hits: [String] = blocks.compactMap { block in
+                if scope == .arguments, block["type"] as? String == "tool_use", let input = render(block["input"]) {
+                    return (block["name"] as? String ?? "工具") + "　" + input
+                }
+                if scope == .errors, block["type"] as? String == "tool_result", block["is_error"] as? Bool == true {
+                    return render(block["content"])
+                }
+                return nil
+            }
+            if !hits.isEmpty { return hits.joined(separator: "\n") }
+        }
+        return nil
+    }
+
+    static func activity(_ row: LocalSession, home: URL = FileManager.default.homeDirectoryForCurrentUser, now: Date = Date()) throws -> String {
+        let (file, size) = try opened(row, home: home)
+        let cap = 512 * 1024, offset = max(0, size - Int64(cap))
+        try file.seek(toOffset: UInt64(offset))
+        guard let bytes = try file.read(upToCount: cap) else { return "未知" }
+        let lines = bytes.split(separator: 10).dropFirst(offset > 0 ? 1 : 0)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let secondsFormatter = ISO8601DateFormatter()
+        for line in lines.reversed() {
+            try Task.checkCancellation()
+            guard let object = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] else { continue }
+            var state: String?
+            if row.source == .codex, let body = object["payload"] as? [String: Any], let kind = body["type"] as? String {
+                switch kind {
+                case "turn_complete", "task_complete", "turn_aborted": state = "已结束"
+                case "task_started", "turn_started", "exec_command_begin", "function_call_output": state = "运行中"
+                case "function_call", "custom_tool_call":
+                    state = (body["name"] as? String)?.hasSuffix("request_user_input") == true ? "等待输入" : "运行中"
+                default: break
+                }
+            } else if row.source == .claude, let body = object["message"] as? [String: Any] {
+                let blocks = body["content"] as? [[String: Any]] ?? []
+                if ["end_turn", "stop_sequence", "max_tokens"].contains(body["stop_reason"] as? String ?? "") { state = "已结束" }
+                else if blocks.contains(where: { $0["type"] as? String == "tool_use" && $0["name"] as? String == "AskUserQuestion" }) { state = "等待输入" }
+                else if blocks.contains(where: { ["tool_use","tool_result"].contains($0["type"] as? String ?? "") }) { state = "运行中" }
+            }
+            guard let state else { continue }
+            if state == "已结束" { return state }
+            guard let stamp = object["timestamp"] as? String, let date = formatter.date(from: stamp) ?? secondsFormatter.date(from: stamp),
+                  (0...300).contains(now.timeIntervalSince(date)) else { return "未知（活动记录过期）" }
+            return state
+        }
+        return "未知"
+    }
+
     struct Cursor: Hashable { var offset: UInt64 = 0; var skippingLongLine = false }
     struct Page {
         var messages: [String] = []
@@ -140,7 +221,7 @@ enum SessionLibrary {
 
     // A selected transcript is paged by stable byte offsets, with bounded buffers even
     // for a damaged log containing an extremely long line. No conversation is indexed on disk.
-    static func page(_ row:LocalSession, from cursor:Cursor, home:URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Page {
+    static func page(_ row:LocalSession, from cursor:Cursor, home:URL = FileManager.default.homeDirectoryForCurrentUser, scope: SessionSearchScope = .conversation) throws -> Page {
         let (file,size) = try opened(row,home:home)
         defer { try? file.close() }
         guard cursor.offset <= UInt64(size) else { throw CocoaError(.fileReadCorruptFile) }
@@ -159,7 +240,7 @@ enum SessionLibrary {
                 else if !skipping { line.removeAll(); skipping = true; page.omitted += 1 }
                 let complete = end != nil || offset == UInt64(size)
                 if complete {
-                    if !skipping, let message = message(from:line,source:row.source) {
+                    if !skipping, let message = record(line, source: row.source, scope: scope) {
                         displayed += message.utf8.count
                         page.messages.append(message)
                     }

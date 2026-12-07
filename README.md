@@ -11,10 +11,10 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 | 页面 | 可以做什么 |
 | --- | --- |
 | 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计近 7 天的 MCP、Skill 和工具频次。 |
-| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读、按需搜索已索引会话正文。 |
-| 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
-| 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
-| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。账号池可为三种协议分别选账号和模型。在菜单栏切换方案，已接入网关的客户端在下一次请求使用新方案，正在生成的回复继续使用原方案。已安装 LiteLLM Proxy 时可使用跨协议连接。CPA 用户可以查询本机订阅池的模型并启动客户端。 |
+| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读，按正文、工具参数或错误查找，并查看日志能确认的会话状态。 |
+| 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。跨项目视图按会话路径与文件身份关联产物，并对共享空间去重。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
+| 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。Cursor、Gemini CLI、Antigravity、Kiro、Warp、OpenCode Go 与 Factory Droid 也可连接各自的账号数据源。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
+| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。账号池可为三种协议分别选账号和模型。在菜单栏切换方案，已接入网关的客户端在下一次请求使用新方案，正在生成的回复继续使用原方案。已安装 LiteLLM Proxy 时可使用跨协议连接。可安装、更新或回滚本机 CPA，查看服务端报告的节点计量，并为三个客户端登记或移除 MCP 与 Skills。 |
 
 ## 安装
 
@@ -32,7 +32,7 @@ brew install --build-from-source feichai0017/luma-mac/luma-mac-source
 luma-mac
 ```
 
-要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.2 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
+要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.5.0 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
 
 ## 日常使用
 
@@ -50,6 +50,7 @@ luma-mac
 在「Agent 接入」选择客户端并复制配置，或直接运行本地命令。Cask 安装提供命令 `luma-mac-cli`，源码 Formula 提供 `luma-mac`。MCP 仅通过标准输入输出通信，每次由客户端启动一个本机进程。
 
 ```sh
+luma-mac-cli toolbox --help
 luma-mac-cli agent inventory --json
 luma-mac-cli agent artifacts --json --product codex
 luma-mac-cli agent quota --json

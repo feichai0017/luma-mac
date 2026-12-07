@@ -128,10 +128,11 @@ final class LocalGatewayServer: @unchecked Sendable {
     private var connections: [UUID: (NWConnection, Task<Void, Never>, Task<Void, Never>)] = [:]
     private var started = false
     private var closed = false
+    private let observe: (GatewayReceipt) -> Void
     private let report: (Event) -> Void
 
     init(routes: GatewayRoutes, localKey: String, port: UInt16,
-         forwarder: LocalGatewayForwarder = .init(), report: @escaping (Event) -> Void) throws {
+         forwarder: LocalGatewayForwarder = .init(), observe: @escaping (GatewayReceipt) -> Void = { _ in }, report: @escaping (Event) -> Void) throws {
         guard LocalGatewayHeader.acceptsKey(localKey) else { throw LocalGatewayError(401) }
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1", port:NWEndpoint.Port(rawValue:port)!)
@@ -141,6 +142,7 @@ final class LocalGatewayServer: @unchecked Sendable {
         self.localKey = localKey
         self.forwarder = forwarder
         self.report = report
+        self.observe = observe
     }
 
     func start() { queue.async { self.beginListening() } }
@@ -172,8 +174,8 @@ final class LocalGatewayServer: @unchecked Sendable {
                 if case .failed = state { self?.connections[id]?.1.cancel() }
             }
             connection.start(queue: self.queue)
-            let task = Task { [weak self, routes, localKey, forwarder] in
-                let result = await Self.serve(connection, routes, port, localKey, forwarder)
+            let task = Task { [weak self, routes, localKey, forwarder, observe] in
+                let result = await Self.serve(connection, routes, port, localKey, forwarder, observe)
                 connection.cancel()
                 self?.queue.async { [weak self] in
                     guard let self, let previous = self.connections.removeValue(forKey: id) else { return }
@@ -210,7 +212,7 @@ final class LocalGatewayServer: @unchecked Sendable {
     }
 
     private static func serve(_ conn: NWConnection, _ routes: GatewayRoutes, _ port: UInt16,
-                              _ localKey: String, _ forwarder: LocalGatewayForwarder) async -> (status: Int, bytes: Int, model: String?, identity: UUID?) {
+                              _ localKey: String, _ forwarder: LocalGatewayForwarder, _ observe: (GatewayReceipt) -> Void) async -> (status: Int, bytes: Int, model: String?, identity: UUID?) {
         // Limit unauthenticated/partial clients to a brief request-read window.
         let deadline = Task {
             try await Task.sleep(nanoseconds: 15_000_000_000)
@@ -222,6 +224,8 @@ final class LocalGatewayServer: @unchecked Sendable {
         var byteCount = 0
         var model: String?
         var identity: UUID?
+        var meter: GatewayMeter?
+        var complete = false
         do {
             var buffer = Data()
             while buffer.range(of: LocalGatewayHeader.separator) == nil {
@@ -234,11 +238,18 @@ final class LocalGatewayServer: @unchecked Sendable {
             identity = route.identity
             var body = Data(buffer[boundary.upperBound...])
             while body.count < header.length { body.append(try await receive(conn)) }
-            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride:route.model)
+            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride:route.model,streamUsage:route.streamUsage)
             model = LocalGatewayHeader.modelCategory(in:request.httpBody ?? body)
+            if let track = GatewayTrack(path:header.path), header.path == track.path {
+                struct PricingOptions: Decodable { let service_tier: String? }
+                let tier = (try? JSONDecoder().decode(PricingOptions.self,from:body))?.service_tier
+                let original = route.model == nil ? model ?? "其他模型" : LocalGatewayHeader.modelCategory(in:body)
+                meter = GatewayMeter(route:route,track:track,requested:original,forwarded:model,requestedTier:tier)
+            }
             deadline.cancel()
             try Task.checkCancellation()
             try await forwarder.perform(request, { code, mime in
+                meter?.begin(mime:mime)
                 let head = "HTTP/1.1 \(code) Upstream\r\nContent-Type: \(mime)\r\nCache-Control: no-store\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n"
                 try await send(Data(head.utf8), conn)
                 status = code
@@ -246,12 +257,14 @@ final class LocalGatewayServer: @unchecked Sendable {
             }, { chunk in
                 guard !chunk.isEmpty else { return }
                 guard byteCount <= responseCap - chunk.count else { throw LocalGatewayError(502) }
+                meter?.feed(chunk)
                 var framed = Data((String(chunk.count, radix: 16) + "\r\n").utf8)
                 framed.append(chunk)
                 framed.append(contentsOf: [13, 10])
                 try await send(framed, conn)
                 byteCount += chunk.count
             })
+            complete = true
             try await send(Data("0\r\n\r\n".utf8), conn)
         } catch {
             if (error as? URLError)?.code == .timedOut { status = 504 }
@@ -264,6 +277,7 @@ final class LocalGatewayServer: @unchecked Sendable {
                 try? await send(Data(head.utf8) + body, conn)
             }
         }
+        if let receipt = meter?.finish(status:status,complete:complete) { observe(receipt) }
         return (status, byteCount, model, identity)
     }
 

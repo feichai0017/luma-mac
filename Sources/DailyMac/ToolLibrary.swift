@@ -20,7 +20,8 @@ extension MacTool {
         .init("similar","相似照片","photo.on.rectangle.angled","存储","比较缩略图，保留喜欢的照片"),
         .init("cloud","云盘本地副本","icloud","存储","查看同步目录与本地下载状态"),
         .init("remote","远端云盘","externaldrive.connected.to.line.below","存储","回收与恢复云端文件，查找重复项"),
-        .init("browser","浏览器管理","macwindow","维护","管理 Chromium 标签页和浏览数据"),
+        .init("browser","浏览器管理","macwindow","维护","管理标签页与浏览记录"),
+        .init("health","Mac 健康","heart.text.square","维护","查看电池、存储和应用响应告警"),
         .init("malware","恶意软件检查","shield","维护","扫描选定文件和检查系统防护"),
         .init("inbox","收件箱整理","tray.full","维护","按发件人审阅订阅邮件"),
         .init("maintenance","磁盘与索引验证","checkmark.seal","维护","检查磁盘、重建索引与精简本地快照"),
@@ -219,6 +220,7 @@ struct ToolLibrary: View {
                     case "cloud": CloudStorageView()
                     case "remote": RemoteDriveView()
                     case "vendor": VendorUpdatesView()
+                    case "health": SystemHealthView()
                     case "privacy": AppPrivacyView()
                     case "malware": MalwareCheckView()
                     case "inbox": MailReviewView()

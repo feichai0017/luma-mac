@@ -7,6 +7,8 @@ struct MenuPanel: View {
     @ObservedObject var telemetry: MenuTelemetry
     let openWindow: () -> Void
     let quit: () -> Void
+    var openHealth: (() -> Void)? = nil
+    @ObservedObject private var health = MacHealthMonitor.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var agents: [LocalAgentUsage] {
@@ -19,6 +21,9 @@ struct MenuPanel: View {
                 LumaEmblem().frame(width: 24, height: 26)
                 Text("栖光").font(.system(size: 19, weight: .semibold))
                 Spacer()
+                if let openHealth {
+                    Button(action:openHealth) { Label(health.issues.isEmpty ? "Mac 健康" : "\(health.issues.count) 项提醒",systemImage:"heart.text.square").font(.caption) }.buttonStyle(.plain)
+                }
                 if let battery = telemetry.battery {
                     Label("\(battery)%", systemImage: "battery.\(min(100, max(0, Int((Double(battery) / 25).rounded())) * 25))percent")
                         .font(.system(size: 11, weight: .medium)).monospacedDigit()

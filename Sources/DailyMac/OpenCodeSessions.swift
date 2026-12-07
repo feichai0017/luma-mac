@@ -94,16 +94,54 @@ enum OpenCodeSessions {
         }
     }
 
+    enum Field: String, CaseIterable { case conversation = "对话正文", arguments = "工具参数", errors = "错误信息" }
+
+    static func activity(id: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                         environment: [String: String] = ProcessInfo.processInfo.environment, now: Date = Date()) throws -> String {
+        guard validID(id) else { throw OpenCodeDatabase.ReadError.incompatible }
+        let db = try OpenCodeDatabase(OpenCodeDatabase.url(home: home, environment: environment))
+        let sql = """
+            WITH recent_parts AS (
+                SELECT data, time_created FROM part WHERE session_id=?1 ORDER BY time_created DESC, id DESC LIMIT 64
+            ), recent_messages AS (
+                SELECT data, time_created FROM message WHERE session_id=?1 ORDER BY time_created DESC,id DESC LIMIT 32
+            ), events AS (
+                SELECT COALESCE(json_extract(data,'$.state.time.end'),json_extract(data,'$.state.time.start'),time_created) AS stamp,
+                       CASE WHEN json_extract(data,'$.tool')='question' AND json_extract(data,'$.state.status') IN ('pending','running') THEN '等待输入'
+                            WHEN json_extract(data,'$.state.status') IN ('pending','running','completed','error') THEN '运行中' END AS phase
+                FROM recent_parts WHERE CASE WHEN length(CAST(data AS BLOB))<=1048576 AND json_valid(data)
+                     THEN json_extract(data,'$.type')='tool' ELSE 0 END
+                UNION ALL
+                SELECT COALESCE(json_extract(data,'$.time.completed'),time_created) AS stamp,
+                     CASE WHEN json_extract(data,'$.finish') IN ('stop','length','content-filter') OR json_type(data,'$.error')='object' THEN '已结束' END
+                FROM recent_messages WHERE CASE WHEN length(CAST(data AS BLOB))<=1048576 AND json_valid(data)
+                     THEN json_extract(data,'$.role')='assistant' ELSE 0 END
+            )
+            SELECT phase,stamp FROM events WHERE phase IS NOT NULL ORDER BY stamp DESC, (phase='已结束') DESC LIMIT 1
+            """
+        return try db.statement(sql) { cursor in
+            guard sqlite3_bind_text(cursor,1,id,-1,unsafeBitCast(-1,to: sqlite3_destructor_type.self)) == SQLITE_OK else { throw OpenCodeDatabase.ReadError.unavailable }
+            let status = sqlite3_step(cursor)
+            if status == SQLITE_DONE { return "未知" }
+            guard status == SQLITE_ROW, let phase = text(cursor,0) else { throw OpenCodeDatabase.ReadError.unavailable }
+            let age = now.timeIntervalSince1970 - Double(sqlite3_column_int64(cursor,1)) / 1000
+            return phase == "已结束" || (0...300).contains(age) ? phase : "未知（活动记录过期）"
+        }
+    }
+
     struct TextPage {
         var messages: [String] = []
         var more = false
     }
 
     static func page(id:String, number:Int, home:URL = FileManager.default.homeDirectoryForCurrentUser,
-                     environment:[String:String] = ProcessInfo.processInfo.environment) throws -> TextPage {
+                     environment:[String:String] = ProcessInfo.processInfo.environment, field: Field = .conversation) throws -> TextPage {
         guard validID(id), (0...1_000_000).contains(number) else { throw OpenCodeDatabase.ReadError.incompatible }
         let db = try OpenCodeDatabase(OpenCodeDatabase.url(home:home,environment:environment))
-        let query = """
+        let query: String
+        switch field {
+        case .conversation:
+            query = """
             SELECT json_extract(m.data,'$.role'), json_extract(p.data,'$.text')
             FROM part p JOIN message m ON p.message_id=m.id AND m.session_id=p.session_id
             WHERE p.session_id=?1 AND
@@ -115,6 +153,25 @@ enum OpenCodeSessions {
                         AND COALESCE(json_extract(p.data,'$.ignored'),0)=0 ELSE 0 END
             ORDER BY p.time_created,p.id LIMIT 17 OFFSET ?2
             """
+        case .arguments, .errors:
+            let condition = field == .arguments ? "json_type(p.data,'$.state.input') IN ('object','array','text')" : "json_extract(p.data,'$.state.status')='error' AND json_type(p.data,'$.state.error') IS NOT NULL"
+            let value = field == .arguments ? "json_extract(p.data,'$.state.input')" : "json_extract(p.data,'$.state.error')"
+            let messageErrors = field == .errors ? """
+                UNION ALL SELECT time_created,id,'assistant',CAST(json_extract(data,'$.error') AS TEXT)
+                FROM message WHERE session_id=?1 AND CASE WHEN length(CAST(data AS BLOB))<=1048576 AND json_valid(data)
+                    THEN json_type(data,'$.error') IN ('object','text') ELSE 0 END
+                """ : ""
+            query = """
+                SELECT role, detail FROM (
+                    SELECT p.time_created AS stamp,p.id AS key,'assistant' AS role,
+                           COALESCE(json_extract(p.data,'$.tool'),'工具') || '　' || \(value) AS detail
+                    FROM part p JOIN message m ON p.message_id=m.id AND m.session_id=p.session_id
+                    WHERE p.session_id=?1 AND CASE WHEN length(CAST(p.data AS BLOB))<=1048576 AND json_valid(p.data)
+                        THEN json_extract(p.data,'$.type')='tool' AND \(condition) ELSE 0 END
+                    \(messageErrors)
+                ) ORDER BY stamp,key LIMIT 17 OFFSET ?2
+                """
+        }
         return try db.statement(query) { cursor in
             guard sqlite3_bind_text(cursor,1,id,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK,
                   sqlite3_bind_int64(cursor,2,Int64(number*16)) == SQLITE_OK else { throw OpenCodeDatabase.ReadError.unavailable }

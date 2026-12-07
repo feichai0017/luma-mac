@@ -7,6 +7,7 @@ import Security
 
 struct CloudTrashOAuthSettings {
     let provider: CloudTrashProvider, clientID: String, clientSecret: String
+    var googleCodeAssist = false
     static let port: UInt16 = 53687
     static var redirect: String { "http://127.0.0.1:\(port)/luma-cloud-callback" }
     var exchangeEndpoint: URL {
@@ -25,7 +26,7 @@ struct CloudTrashOAuthSettings {
     }
     private var scopes: String {
         switch provider {
-        case .google: return "https://www.googleapis.com/auth/drive"
+        case .google: return googleCodeAssist ? "https://www.googleapis.com/auth/cloud-platform" : "https://www.googleapis.com/auth/drive"
         case .microsoft: return "https://graph.microsoft.com/Files.ReadWrite.All offline_access"
         case .dropbox: return "account_info.read files.metadata.read files.content.read files.content.write"
         }
@@ -49,7 +50,7 @@ struct CloudTrashOAuthSettings {
         var c = URLComponents(string:base)!
         var values = ["client_id":clientID,"redirect_uri":Self.redirect,"response_type":"code","state":state,"scope":scopes,
                       "code_challenge":Self.base64(Data(SHA256.hash(data:Data(verifier.utf8)))),"code_challenge_method":"S256"]
-        if provider == .google { values["access_type"] = "offline"; values["prompt"] = "consent" }
+        if provider == .google { values["access_type"] = "offline"; values["prompt"] = googleCodeAssist ? "select_account consent" : "consent" }
         if provider == .dropbox { values["token_access_type"] = "offline" }
         c.queryItems = values.sorted { $0.key < $1.key }.map(URLQueryItem.init)
         guard let u = c.url else { throw CloudTrashError.invalid }; return u

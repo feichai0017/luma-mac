@@ -29,6 +29,10 @@ struct CPAConnectorView: View {
                 Button(loading ? "正在读取…" : (connected ? "刷新模型" : "读取模型")) { probe() }
                     .disabled(api == nil || loading || launching).buttonStyle(LumaButton(primary:true))
             }.textFieldStyle(.roundedBorder)
+            GatewayTariffView()
+            CPAInstallView(port:UInt16(port)) { endpoint in
+                port = String(endpoint.port); key = endpoint.key
+            }
             if !models.isEmpty {
                 HStack {
                     Picker("客户端",selection:$client) {

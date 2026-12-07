@@ -67,16 +67,23 @@ enum AccountProvider: String, CaseIterable, Codable, Identifiable {
         case .codex: return [.codexLive, .manual]
         case .claude: return [.claudeStatus, .manual]
         #endif
+        case .opencode: return [.opencodeGo, .manual]
+        case .cursor: return [.cursorWeb, .manual]
+        case .warp: return [.warpCredits, .manual]
+        case .kiro: return [.kiroCredits, .manual]
+        case .gemini: return [.geminiQuota, .manual]
+        case .antigravity: return [.antigravityQuota, .manual]
+        case .droid: return [.factoryLimits, .factoryPersonal, .manual]
         case .copilot: return [.githubCredits, .manual]
         case .kimi: return [.kimiCN, .kimiGlobal, .manual]
         case .minimax: return [.minimaxPlan, .manual]
-        default: return [.manual]
         }
     }
 }
 
 enum AccountSource: String, Codable {
     case manual, deepseek, routerKey, routerCredits, openAICost, codexLive, claudeStatus, kimiCN, kimiGlobal, minimaxPlan, githubCredits
+    case opencodeGo, cursorWeb, warpCredits, kiroCredits, geminiQuota, antigravityQuota, factoryLimits, factoryPersonal
 
     var title: String {
         switch self {
@@ -85,6 +92,14 @@ enum AccountSource: String, Codable {
         case .kimiCN: return "Kimi Code · 国内"
         case .kimiGlobal: return "Kimi Code · 国际"
         case .minimaxPlan: return "MiniMax Token Plan"
+        case .opencodeGo: return "OpenCode Go 订阅额度"
+        case .cursorWeb: return "Cursor 独立网页登录"
+        case .warpCredits: return "Warp 月度 Credits（实验性）"
+        case .kiroCredits: return "Kiro 用量窗口"
+        case .geminiQuota: return "Gemini CLI 项目配额"
+        case .antigravityQuota: return "Antigravity 模型配额"
+        case .factoryLimits: return "Droid 订阅窗口"
+        case .factoryPersonal: return "Factory Enterprise 个人用量"
         case .githubCredits: return "Copilot 个人 AI Credits"
         case .manual: return "手动记录"
         case .deepseek: return "DeepSeek 余额"
@@ -100,6 +115,18 @@ enum AccountSource: String, Codable {
         case .claudeStatus: return "保存后登录并启动此档案中的 Claude Code。收到服务端响应时，官方状态栏会提供配额窗口。"
         case .kimiCN, .kimiGlobal: return "使用该地区用户明确授权的 Kimi Code 访问令牌，读取服务端提供的用量窗口。"
         case .minimaxPlan: return "使用国际站 MiniMax Token Plan 密钥，读取各模型的窗口与周额度。"
+        case .opencodeGo: return "使用当前订阅或团队成员的 Go API Key，查询滚动 5 小时、周、月使用比例和重置时间。"
+        case .cursorWeb: return "保存后点「在独立窗口打开此账号的官方用量页」并登录 Cursor。刷新使用此档案的独立网页会话。"
+        case .warpCredits: return "使用 Warp 个人 API Key 查询月度 Credits。服务可能限制第三方客户端；限流时可打开 Warp 的 Billing and usage。"
+        case .kiroCredits: return "使用已获准查询 GetUsageLimits 的 Kiro OAuth 访问令牌。组织账号可填写 AWS Profile ARN。访问令牌过期后需更换。"
+        case .geminiQuota, .antigravityQuota:
+            #if LUMA_STORE
+            return "使用获准访问该产品的 Google OAuth 访问令牌，可指定项目 ID。令牌到期后需更换。"
+            #else
+            return "可用你注册的桌面客户端登录 Google 并自动续期，也可填写已有访问令牌。配额按所选产品与项目读取。"
+            #endif
+        case .factoryLimits: return "使用 Factory 个人 API Key 获取该订阅公开的 5 小时、周和月窗口。"
+        case .factoryPersonal: return "Enterprise 成员的 Factory API Key 可按 UTC 月读取本人的 Factory Standard Credits。"
         case .githubCredits: return "使用该 GitHub 账号获准读取个人计费数据的 token。此接口按月报告用量，组织代付额度需在组织账单查看。"
         case .manual: return "可以从官方页面抄录额度使用率和重置时间。"
         case .deepseek: return "需要 DeepSeek 平台 API Key，读取该平台账户的余额。"
@@ -133,10 +160,11 @@ struct AccountSnapshot: Codable, Equatable {
     let updated: Date
     let metrics: [AccountMetric]
     let notes: [String]
+    var accountFingerprint: String? = nil
 }
 
 enum AccountFailure: LocalizedError {
-    case input, missingKey, connection, response, unauthorized, limited, server(Int), oversized, keychain, persistence, incomplete
+    case input, missingKey, connection, response, unauthorized, limited, server(Int), oversized, keychain, persistence, incomplete, wrongIdentity
 
     var errorDescription: String? {
         switch self {
@@ -148,6 +176,7 @@ enum AccountFailure: LocalizedError {
         case .limited: return "服务商限制了请求频率，请稍后再刷新。"
         case .server(let code): return "服务商返回 HTTP \(code)。"
         case .oversized: return "响应超过大小限制。"
+        case .wrongIdentity: return "网页登录身份与此档案上次确认的账号不同。请切回原账号，或为新身份另建档案。"
         case .keychain: return "系统钥匙串读写失败。"
         case .persistence: return "账号记录保存失败。"
         case .incomplete: return "服务商返回了部分组织费用，本次数据未计入。"
@@ -189,12 +218,13 @@ struct AccountAPI {
         return (data, reply.statusCode)
     }
 
-    func snapshot(_ source: AccountSource, key: String, now: Date = Date()) async throws -> AccountSnapshot {
+    func snapshot(_ source: AccountSource, key: String, now: Date = Date(), scope: String? = nil) async throws -> AccountSnapshot {
         guard !key.isEmpty, key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw AccountFailure.missingKey }
+        if ProviderUsage.remoteSources.contains(source) { return try await ProviderUsage.fetch(source, key: key, scope: scope, now: now, transport: transport) }
         if source == .githubCredits { return try await githubUsage(key:key,now:now) }
         let url: URL
         switch source {
-        case .codexLive, .claudeStatus, .githubCredits: throw AccountFailure.input
+        case .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
         case .kimiCN: url = URL(string:"https://api.kimi.com/coding/v1/usages")!
         case .kimiGlobal: url = URL(string:"https://api.kimi.ai/coding/v1/usages")!
         case .minimaxPlan: url = URL(string:"https://www.minimax.io/v1/token_plan/remains")!
@@ -270,7 +300,7 @@ struct AccountAPI {
         }
         switch source {
         case .kimiCN, .kimiGlobal, .minimaxPlan: return try LiveQuota.subscription(source,data:data,now:now)
-        case .manual, .codexLive, .claudeStatus, .githubCredits: throw AccountFailure.input
+        case .manual, .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
         case .deepseek:
             let response = try decoder.decode(Deep.self, from: data)
             notes = [response.is_available ? "服务商报告账户可调用 API。" : "服务商报告账户当前无法调用 API。"]

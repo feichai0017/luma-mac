@@ -6,6 +6,7 @@ struct LumaEntry {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if let code = SystemToolCLI.run(Array(arguments.dropFirst())) { exit(code) }
         if arguments.count >= 2, arguments[1] == "quota" {
             guard arguments.count == 4, arguments[2] == "claude-status", let id = UUID(uuidString:arguments[3]),
                   AccountBook.shared.state.profiles.contains(where: { $0.id == id && $0.source == .claudeStatus }) else { exit(2) }

@@ -16,7 +16,7 @@ enum CPAError: LocalizedError {
     }
 }
 
-private final class CPANoRedirect: NSObject, URLSessionTaskDelegate {
+final class CPANoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
                     newRequest request:URLRequest, completionHandler:@escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

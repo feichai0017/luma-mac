@@ -86,6 +86,10 @@ def package(app, host_entitlements):
         entitlements.write_bytes(plistlib.dumps(ext))
         subprocess.run(["/usr/bin/codesign","--force","--options","runtime","--timestamp","--entitlements",entitlements,"--sign",identity,bundle],check=True)
         subprocess.run(["/usr/bin/codesign","--verify","--strict",bundle],check=True)
+    helper = contents / "Helpers" / "LumaProtectionCheck"
+    helper.parent.mkdir(exist_ok=True)
+    subprocess.run(cmd + [HERE / "SelfTest.c", "-o", helper], check=True)
+    subprocess.run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity, helper], check=True)
     info.update({"LumaProtectionTeam":team,"NSSystemExtensionUsageDescription":usage})
     info_path.write_bytes(plistlib.dumps(info))
     merged = plistlib.loads(host_entitlements.read_bytes())

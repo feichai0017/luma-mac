@@ -11,12 +11,14 @@
 @protocol LumaProtectionIPC
 - (void)statusWithReply:(void (^)(int32_t, uint64_t, uint64_t, uint64_t, uint64_t))reply;
 - (void)addEvidence:(NSFileHandle *)file digest:(NSData *)digest reply:(void (^)(BOOL))reply;
+- (void)armSelfTest:(NSFileHandle *)file digest:(NSData *)digest reply:(void (^)(BOOL))reply;
 - (void)clearWithReply:(void (^)(BOOL))reply;
 - (void)takeCandidateWhileEnabled:(BOOL)enabled reply:(void (^)(NSData *, uint64_t, BOOL))reply;
 @end
 
-struct Rule { bool occupied; struct stat snapshot; int pin; };
+struct Rule { bool occupied; struct stat snapshot; int pin; uint64_t testID; };
 static struct Rule rules[LUMA_RULE_CAP];
+static uint64_t testSequence; // Accessed under ruleLock.
 static pthread_mutex_t ruleLock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t evaluated, blocked, misses;
 static es_client_t *client;
@@ -121,6 +123,12 @@ static bool verifyBytes(int fd, NSData *expected, uid_t owner, struct stat *veri
     });
 }
 - (void)addEvidence:(NSFileHandle *)file digest:(NSData *)digest reply:(void (^)(BOOL))reply {
+    [self addFile:file digest:digest temporary:NO reply:reply];
+}
+- (void)armSelfTest:(NSFileHandle *)file digest:(NSData *)digest reply:(void (^)(BOOL))reply {
+    [self addFile:file digest:digest temporary:YES reply:reply];
+}
+- (void)addFile:(NSFileHandle *)file digest:(NSData *)digest temporary:(BOOL)temporary reply:(void (^)(BOOL))reply {
     if (atomic_load(&serviceState) != 0 || dispatch_semaphore_wait(availableVerifier, DISPATCH_TIME_NOW) != 0) { reply(NO); return; }
     dispatch_async(verification, ^{
         struct stat snapshot;
@@ -133,12 +141,24 @@ static bool verifyBytes(int fd, NSData *expected, uid_t owner, struct stat *veri
                     rules[i].snapshot.st_ino == snapshot.st_ino && rules[i].snapshot.st_uid == self.owner) { slot = i; break; }
                 if (!rules[i].occupied && slot == LUMA_RULE_CAP) slot = i;
             }
-            if (slot < LUMA_RULE_CAP) {
+            if (slot < LUMA_RULE_CAP && !(temporary && rules[slot].occupied)) {
                 // Retain a read descriptor so this inode cannot be recycled while its rule is live.
                 int pin = fcntl(file.fileDescriptor, F_DUPFD_CLOEXEC, 0);
                 if (pin >= 0) {
                     if (rules[slot].occupied) close(rules[slot].pin);
-                    rules[slot] = (struct Rule){true, snapshot, pin};
+                    uint64_t testID = temporary ? ++testSequence : 0;
+                    rules[slot] = (struct Rule){true, snapshot, pin, testID};
+                    if (temporary) {
+                        // Release the pin even when the testing application exits or loses its connection.
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), verification, ^{
+                            pthread_mutex_lock(&ruleLock);
+                            if (rules[slot].occupied && rules[slot].testID == testID) {
+                                close(rules[slot].pin);
+                                rules[slot].occupied = false;
+                            }
+                            pthread_mutex_unlock(&ruleLock);
+                        });
+                    }
                     added = YES;
                 }
             }

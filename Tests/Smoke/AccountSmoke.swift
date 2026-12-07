@@ -100,6 +100,15 @@ private actor TestGate {
         precondition(again.active?.id == a.id && again.state.profiles.count == 2)
         let bytes = defaults.data(forKey: AccountBook.storageKey)!
         precondition(!String(decoding: bytes, as: UTF8.self).contains("not-a-real-key"))
+        let cursor = AccountProfile(name: "cursor removal", provider: .cursor, source: .cursorWeb)
+        try book.save(cursor, credential: "")
+        do {
+            try await book.removeWithWebSession(cursor.id) { throw AccountFailure.persistence }
+            preconditionFailure("Open WebKit session unexpectedly removed")
+        } catch AccountFailure.persistence {}
+        precondition(book.state.profiles.contains { $0.id == cursor.id })
+        try await book.removeWithWebSession(cursor.id) {}
+        precondition(!book.state.profiles.contains { $0.id == cursor.id })
         let gate = TestGate()
         let slowBook = AccountBook(defaults: defaults, vault: vault, api: AccountAPI { request in
             precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer not-a-real-key")

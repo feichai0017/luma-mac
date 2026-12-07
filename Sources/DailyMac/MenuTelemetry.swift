@@ -90,7 +90,7 @@ final class MenuTelemetry: ObservableObject {
         loadSamples.removeAll { $0.id < time - 60 }
         loadSamples.append(LoadSample(id: time, cpu: cpu,
             memory: memoryBytes.map { Double($0) / Double(max(1, physicalMemory)) }))
-        battery = Self.batteryPercentage()
+        battery = Self.internalBattery()?.percentage
         let network = MenuNetworkReading.read()
         networkRates = previousNetwork.flatMap { previous in network?.rates(since: previous) }
         previousNetwork = network
@@ -115,7 +115,7 @@ final class MenuTelemetry: ObservableObject {
         return pages * Int64(pageSize)
     }
 
-    private static func batteryPercentage() -> Int? {
+    static func internalBattery() -> (percentage:Int, discharging:Bool)? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
         for item in list {
@@ -123,7 +123,8 @@ final class MenuTelemetry: ObservableObject {
                   source[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
                   let current = source[kIOPSCurrentCapacityKey] as? Int,
                   let capacity = source[kIOPSMaxCapacityKey] as? Int, capacity > 0 else { continue }
-            return min(100, max(0, Int((100.0 * Double(current) / Double(capacity)).rounded())))
+            let percentage = min(100, max(0, Int((100.0 * Double(current) / Double(capacity)).rounded())))
+            return (percentage, source[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue)
         }
         return nil
     }

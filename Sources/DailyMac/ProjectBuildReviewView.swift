@@ -25,6 +25,7 @@ struct ProjectBuildReviewView: View {
                 .font(.callout).foregroundStyle(LumaTheme.secondary)
             if let report {
                 Text(report.root.path).font(.caption.monospaced()).foregroundStyle(LumaTheme.secondary).textSelection(.enabled)
+                ProjectSessionFootprintView(root: report.root, locations: report.items.map(\.relative)).id(report.root.path + report.items.map(\.relative).joined())
                 if report.partial { Text("达到扫描范围上限或部分目录不可读，当前展示已核对的文件。").font(.caption).foregroundStyle(LumaTheme.warm) }
                 if report.items.isEmpty { Text("当前范围内未发现符合条件的大型归档。").font(.callout) }
                 ForEach(report.items) { row in

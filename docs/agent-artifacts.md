@@ -26,6 +26,40 @@ Luma agent artifacts --json --product harness
 
 会话、回滚数据、代码、工作树、日志和配置可单项定位到 Finder。文件大小按已分配块计算；APFS 克隆、压缩、快照、共享存储及废纸篓保留时间都会影响实际可用空间。默认扫描至多访问 50,000 个条目，每处 6,000 个，并有 6 秒的遍历预算；遇到限制、权限或符号链接时标记部分统计。可用产品过滤命令单独检查所关心的工具。
 
+## 会话检索与产物归属
+
+在「AI 工作区 → 会话」选择 Codex、Claude Code 或 OpenCode，填写关键词并选择「对话正文」「工具参数」或「错误信息」。点击搜索后，栖光逐页读取本机 JSONL 或只读 SQLite 记录。打开预览可按同一字段翻页。错误匹配来自失败工具调用、非零退出码或客户端错误事件，正常工具输出保留在原客户端中。
+
+点击「读取最近 50 个会话状态」可以在列表中查看当前匹配项的最近事件。预览中也会显示状态，分为运行中、等待输入、已结束和未知。等待输入来自提问工具事件，结束来自回合完成、中止或客户端停止原因。运行与等待只显示最近五分钟的活动记录。历史结束事件可以保留。缺少可识别事件的记录显示未知。
+
+在「Agent 产物」或「项目构建产物」选择项目，再点击「读取项目会话与工具参数」。栖光用记录中的工作目录匹配项目及其子目录，再用工具的显式路径字段或补丁文件名匹配扫描出的文件。「引用」可能是读取、写入或编辑。文件系统分配空间使用 `st_blocks × 512`，按设备号与 inode 去重。多个会话提及同一个硬链接文件只算一份。独立会话日志另计，OpenCode 共享 SQLite 库不分摊至单个项目。单次核对最多遍历 40,000 个文件系统条目，每个 JSONL 会话最多从头读取 8 MiB，OpenCode 工具参数最多读取 32 页，总时间预算 8 秒。达到上限时面板标注部分结果。
+
+## 项目工具目录
+
+在「Agent 接入 → 本机 MCP 工具」选择客户端，展开「发现和登记 MCP 服务与 Skills」并选择项目。服务目录按需查询 MCP Registry，可以登记公开的 Streamable HTTP 端点，也可以手动输入 HTTPS 地址。审阅窗口展示将修改的文件、服务标识和完整端点。只有确认后才保存。客户端下次加载项目时按自身信任与授权设置连接服务。目录中的包命令与安装脚本不参与登记。[MCP Registry](https://registry.modelcontextprotocol.io/docs)
+
+| 客户端 | 项目 MCP 配置 | 项目技能链接 |
+| --- | --- | --- |
+| Codex | `.codex/config.toml` | `.agents/skills/<name>` |
+| Claude Code | `.mcp.json` | `.claude/skills/<name>` |
+| OpenCode | `opencode.json` | `.opencode/skills/<name>` |
+
+Codex 使用本机 CLI 在独立的临时 `CODEX_HOME` 中解析合并后的 TOML。栖光拒绝覆盖同名配置，预览后的文件变动需要重新审阅。OpenCode 项目使用 `opencode.jsonc` 时可在该文件中手动配置。客户端还可能同时发现其他兼容目录中的技能。[Codex Skills](https://developers.openai.com/codex/skills/) · [Claude Code MCP](https://code.claude.com/docs/en/mcp) · [OpenCode MCP](https://opencode.ai/docs/mcp-servers/) · [OpenCode Skills](https://opencode.ai/docs/skills/)
+
+「发现本机技能」读取标准技能目录，也可选择包含 `SKILL.md` 的来源文件夹。「查询官方技能」查询 Anthropic 的公共仓库，并在 GitHub API 限流或不可用时加载内置的固定版本目录。审阅显示提交、来源、文件清单、可执行位、大小以及技能说明，可按文件核对文本内容和校验哈希。确认后将经 Git blob 哈希核验的文件存入 `~/Library/Application Support/Luma/SkillLibrary/<commit>/<name>` 并建立所选客户端的项目链接。客户端加载技能时可运行其中的脚本，应审阅来源和清单。撤销移除选定项目链接，同一技能的其他使用者仍可访问来源目录。[Anthropic Skills](https://github.com/anthropics/skills)
+
+### Skills.sh 社区目录
+
+输入关键词后，栖光通过官方开源 CLI 使用的检索地址查询 Skills.sh。点选条目可打开原始来源页。对可识别的 GitHub 来源，点击「核对固定版本」会将仓库当前 HEAD 解析为一个提交，并在该提交的文件树中查找唯一匹配的技能目录。GitHub 匿名接口限流时，安装了 GitHub CLI 的用户也可以明确选择「用已登录 gh 核对」，这一步仅向 github.com 读取提交和文件树。[Skills.sh CLI 搜索实现](https://github.com/vercel-labs/skills/blob/main/src/sources/search.ts)
+
+审阅从固定提交下载文件到内存，检查 Git blob 哈希、路径、文件模式和 `SKILL.md` 声明的名称。确认登记后使用与官方技能相同的本机版本目录与项目链接。仅有网站来源、多个同名目录、特殊文件或无法核验的包可通过原始目录继续查看。每个包最多 160 个文件和 8 MiB，单个文件最多 2 MiB。目录查询及审阅均不运行包内安装命令。
+
+### 调用覆盖
+
+在「工具调用 → 按客户端核对 MCP 与 Skills」切换 Codex、Claude Code、OpenCode。栖光先读用户级标准配置与技能目录，也可选择「纳入项目配置」。登记名单与最近七天的本机调用样本匹配，面板列出该客户端查过的日志数、数据库行数和可识别调用数。项目选择影响登记名单，调用样本来自本机已索引会话。
+
+对 MCP 使用带命名空间的服务标识；OpenCode 的复合工具名只在能归属到唯一登记服务时计数。Claude Code 与 OpenCode 的专用 Skill 调用按技能名匹配。Codex 也支持显式技能调用，但客户端可能通过上下文或文件读取加载技能；缺少显式记录时显示未知。没有可识别调用事件的来源同样显示未知。「样本中未见调用」仅对应本次样本，不触发清理。
+
 ## 数据布局参考
 
 - Gemini 临时区域会保存带有会话和回滚信息的检查点。[Gemini CLI checkpointing](https://geminicli.com/docs/cli/checkpointing/)

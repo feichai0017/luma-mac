@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
     shutil.copy(executable, macos / "Luma")
     shutil.copyfile(project / "Sources/DailyMac/Resources/Art.png", resources / "Art.png")
     shutil.copyfile(project / "Sources/DailyMac/Resources/AgentStudio.jpg", resources / "AgentStudio.jpg")
+    shutil.copyfile(project / "Sources/DailyMac/Resources/SkillCatalog.json", resources / "SkillCatalog.json")
     shutil.copyfile(project / "Design/Luma.icns", resources / "Luma.icns")
     shutil.copytree(project / "Sources/DailyMac/BrowserExtension", resources / "BrowserExtension")
     shutil.copyfile(project / "Vendor/PureMac/LICENSE", resources / "PureMac-LICENSE.txt")
@@ -65,8 +66,8 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
         "CFBundleDevelopmentRegion": "zh_CN", "CFBundleDisplayName": "栖光",
         "CFBundleName": "Luma", "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Luma",
         "CFBundleIconFile": "Luma", "CFBundlePackageType": "APPL",
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "6",
-        "CFBundleShortVersionString": "0.4.2", "LSMinimumSystemVersion": "14.0",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "7",
+        "CFBundleShortVersionString": "0.5.0", "LSMinimumSystemVersion": "14.0",
         "CFBundleURLTypes": [{
             "CFBundleURLName": bundle_id + ".navigation",
             "CFBundleURLSchemes": ["luma-workbench-tool"],
@@ -86,6 +87,7 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
     }
     with (contents / "Info.plist").open("wb") as handle:
         plistlib.dump(info, handle)
+    run("/usr/bin/python3", project / "SystemTools/package.py", app)
     run("/usr/bin/python3", project / "SystemProtection/package.py", app, entitlements)
     sign(app, entitlements)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)

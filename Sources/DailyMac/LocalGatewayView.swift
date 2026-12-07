@@ -65,6 +65,16 @@ import SwiftUI
         guard self.port == nil && !starting || port == state.port else { throw GatewayPoolError("请先停止网关再修改端口。") }
         try pool.settings(port:port,resume:resume); state = pool.state
     }
+    func streamUsage(_ enabled: Bool) throws {
+        var replacement: [GatewayTrack: GatewayRoute]?
+        if server != nil, let plan = state.activePlan {
+            replacement = try pool.snapshot(plan,interactive:true).mapValues { old in
+                var route = old; route.streamUsage = enabled; return route
+            }
+        }
+        try pool.setStreamUsage(enabled); state = pool.state
+        if let replacement { routes?.replace(replacement) }
+    }
     func restoreIfEnabled() {
         if state.resume { start(interactive:false) }
     }
@@ -76,7 +86,10 @@ import SwiftUI
             guard let plan = state.activePlan else { throw GatewayPoolError("请先添加账号并保存路由方案。") }
             let router = GatewayRoutes(try pool.snapshot(plan,interactive:interactive))
             let bearer = try pool.localToken(interactive:interactive)
-            let new = try LocalGatewayServer(routes:router,localKey:bearer,port:state.port) { [weak self] event in
+            let new = try LocalGatewayServer(routes:router,localKey:bearer,port:state.port,observe:{ receipt in
+                Task { do { try await GatewayJournal.shared.append(receipt) }
+                       catch { await MainActor.run { LocalGatewayModel.shared.issue = error.localizedDescription } } }
+            }) { [weak self] event in
                 Task { @MainActor in
                     guard let self, self.generation == id else { return }
                     switch event {
@@ -246,6 +259,9 @@ struct LocalGatewayView: View {
                     if let err = model.quotaIssues[node.id] { Text(err).font(.caption).foregroundStyle(LumaTheme.warm) }
                 }
             }
+            Toggle("为 Chat 流请求附加用量（客户端设置优先）",isOn:Binding(get:{ model.state.streamUsage == true },set:{ value in perform { try model.streamUsage(value) } })).font(.callout)
+            GatewayTariffView()
+            GatewayJournalView(identities:model.state.identities)
             if model.requests > 0 {
                 Divider()
                 HStack { Text("\(model.requests) 次请求 · \(model.failures) 次失败"); Spacer(); Text(lumaBytes(Int64(model.bytes))+" 响应") }.font(.caption.monospacedDigit())

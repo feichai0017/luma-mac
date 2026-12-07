@@ -1,6 +1,6 @@
 # 栖光 Mac App Store 版隐私说明
 
-适用版本为 0.4.2，更新于 2026 年 12 月 7 日。
+适用版本为 0.5.0，更新于 2026 年 12 月 7 日。
 
 文件夹分析在 Mac 上完成。你通过系统选择器指定目录后，栖光读取文件名、大小、时间及查重所需的内容，结果保留在当前会话。菜单栏偏好、账号显示名和最近一次用量记录保存在本机。
 
@@ -12,7 +12,7 @@
 
 ## English
 
-Luma 0.4.2 analyzes folders you select on your Mac. Folder names, sizes, dates and duplicate comparisons are processed locally. Account labels, usage snapshots, preferences and recovery receipts are stored on your Mac.
+Luma 0.5.0 analyzes folders you select on your Mac. Folder names, sizes, dates and duplicate comparisons are processed locally. Account labels, usage snapshots, preferences and recovery receipts are stored on your Mac.
 
 Connecting an AI or cloud account sends requests directly to the provider you authorize. Credentials you save use macOS Keychain. Each account's embedded web session has its own WebKit data store. If you opt into periodic refresh, Luma contacts the selected billing or quota API while running. Removing an AI profile removes its local metrics, dedicated key and web session.
 

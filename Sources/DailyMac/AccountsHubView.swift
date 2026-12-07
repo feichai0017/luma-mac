@@ -92,10 +92,11 @@ struct AccountsHubView: View {
                             .tint(active.warning == nil ? LumaTheme.mint : LumaTheme.warm)
                             .accessibilityLabel("手动记录的额度使用率")
                     }
+                    if active.provider == .warp {
+                        Link("在 Warp 打开用量", destination: URL(string: "warp://settings/billing_and_usage")!)
+                    }
                     if active.source == .manual {
-                        if active.provider == .warp {
-                            Link("在 Warp 打开用量", destination: URL(string: "warp://settings/billing_and_usage")!)
-                        }
+
                         if let reset = active.manualReset {
                             Label("记录的重置时间  " + lumaTime(reset), systemImage: "calendar.badge.clock")
                         }
@@ -151,7 +152,13 @@ struct AccountsHubView: View {
         .alert("移除这个账号？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { profile in
             Button("取消", role: .cancel) { removal = nil }
             Button("移除", role: .destructive) {
-                do { try book.delete(profile.id); QuotaBrowser.erase(profile.id) { error in if error != nil { errorText = "网页存储未能移除，请关闭仍在使用它的窗口。" } } } catch { errorText = error.localizedDescription }
+                Task {
+                    do {
+                        try await book.removeWithWebSession(profile.id) {
+                            try await QuotaBrowser.erase(profile.id)
+                        }
+                    } catch { errorText = "移除未完成。请关闭此账号的网页窗口后重试。" }
+                }
                 removal = nil
             }
         } message: { profile in Text("移除「" + profile.name + "」的计量、网页会话及专属钥匙串条目。" + (profile.source.usesLocalProfile ? "官方 CLI 的登录与历史保留在档案目录；若需退出登录，可先在该档案使用官方退出命令。" : "")) }
@@ -213,7 +220,15 @@ private struct AccountEditor: View {
                         Text("关闭").tag(Int?.none)
                         ForEach(AccountProfile.intervals, id: \.self) { Text("每 \($0) 分钟").tag(Optional($0)) }
                     }
-                    if !profile.source.usesLocalProfile { SecureField(isNew ? "API 密钥" : "替换密钥", text: $credential,
+                    #if !LUMA_STORE
+                    if [.geminiQuota, .antigravityQuota].contains(profile.source) {
+                        GoogleQuotaLoginButton(credential: $credential)
+                    }
+                    #endif
+                    if let label = ProviderUsage.scopeLabel(profile.source) {
+                        TextField(label, text: Binding(get: { profile.quotaScope ?? "" }, set: { profile.quotaScope = $0 }))
+                    }
+                    if !profile.source.usesLocalProfile && profile.source != .cursorWeb { SecureField(isNew ? (ProviderUsage.usesAccessToken(profile.source) ? "OAuth 访问令牌" : "API 密钥") : "更换凭据", text: $credential,
                                 prompt: Text(isNew ? "保存在本机钥匙串" : "留空沿用已有密钥")) }
                 }
                 TextField(thresholdLabel, text: $threshold, prompt: Text("可留空"))
@@ -254,12 +269,13 @@ private struct AccountEditor: View {
             }
         }.padding(20).frame(width: 510, height: 555)
         .onChange(of: profile.provider) { _, _ in profile.source = profile.provider.sources[0]; credential = ""; threshold = "" }
-        .onChange(of: profile.source) { _, _ in credential = ""; threshold = ""; profile.thresholdUnit = "USD"; profile.refreshMinutes = nil; profile.notifyOnThreshold = nil }
+        .onChange(of: profile.source) { _, _ in credential = ""; threshold = ""; profile.thresholdUnit = "USD"; profile.quotaScope = nil; profile.refreshMinutes = nil; profile.notifyOnThreshold = nil }
     }
 
     private var thresholdLabel: String {
         switch profile.source {
-        case .manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan: return "使用率提醒 (%)"
+        case .factoryPersonal: return "月度用量提醒 (FSC)"
+        case .manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits: return "使用率提醒 (%)"
         case .openAICost, .githubCredits: return "月费用提醒 (USD)"
         case .deepseek: return "低余额提醒"
         default: return "低余额提醒 (USD)"

@@ -71,7 +71,8 @@ struct AgentArtifactsView: View {
                 }.labelsHidden().fixedSize()
                 Toggle("只看可清理", isOn: $candidatesOnly).toggleStyle(.checkbox)
             }.disabled(busy)
-            if workspace != nil {
+            if let workspace, scanned {
+                ProjectSessionFootprintView(root: workspace, locations: artifacts.filter { $0.source != "home" }.map(\.relativePath)).id(workspace.path + artifacts.map(\.signature).joined())
                 Text("项目扫描只检查当前文件夹中有明确工具归属的位置。").font(.caption).foregroundStyle(LumaTheme.secondary)
             }
             if scanned && visible.isEmpty {

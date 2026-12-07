@@ -11,6 +11,8 @@ protocol ProtectionIPC {
     func status(_ reply: @escaping (Int32, UInt64, UInt64, UInt64, UInt64) -> Void)
     @objc(addEvidence:digest:reply:)
     func addEvidence(_ file: FileHandle, digest: Data, reply: @escaping (Bool) -> Void)
+    @objc(armSelfTest:digest:reply:)
+    func armSelfTest(_ file: FileHandle, digest: Data, reply: @escaping (Bool) -> Void)
     @objc(takeCandidateWhileEnabled:reply:)
     func takeCandidate(_ enabled:Bool, reply:@escaping (Data, UInt64, Bool) -> Void)
     @objc(clearWithReply:)
@@ -320,6 +322,72 @@ final class SystemProtection: NSObject, ObservableObject, @preconcurrency OSSyst
                 }
             } catch { ruleBusy = false; if !automatic { notice = "请选择当前用户拥有且可读取、未变化的本地 Mach-O 可执行文件（最多 128 MiB）。" } }
         }
+    }
+
+    /// Check an actual AUTH_EXEC decision using only a fresh copy of our signed, no-op helper.
+    func verifyEnforcement() {
+        guard embedded, active, !ruleBusy else { return }
+        ruleBusy = true
+        notice = "正在核对测试程序允许、阻止及恢复执行这三个步骤…"
+        Task {
+            defer { ruleBusy = false; refresh() }
+            let fm = FileManager.default
+            let folder = fm.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                defer { try? fm.removeItem(at: folder) }
+                let program = folder.appending(path: "LumaCheck")
+                let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/LumaProtectionCheck")
+                try fm.copyItem(at: helper, to: program)
+                let evidence = try ProtectionEvidence.open(program)
+                guard await Self.probe(program) == .allowed else { notice = "测试程序未能正常启动，无法验证拦截。"; return }
+                let armed: Bool = await withCheckedContinuation { continuation in
+                    connect { proxy, finish in
+                        proxy.armSelfTest(evidence.file, digest: evidence.digest) { accepted in
+                            Task { @MainActor in if finish() { continuation.resume(returning: accepted) } }
+                        }
+                    } fail: { continuation.resume(returning: false) }
+                }
+                guard armed, evidence.unchanged, await Self.probe(program) == .denied else {
+                    notice = "没有观察到本次临时规则阻止执行。"
+                    return
+                }
+                for _ in 0..<12 {
+                    try await Task.sleep(for: .milliseconds(500))
+                    if await Self.probe(program) == .allowed {
+                        notice = "实测通过。测试程序先正常退出，临时规则生效后被拒绝，规则到期后再次正常退出。"
+                        return
+                    }
+                }
+                notice = "已观察到阻止执行，尚未核实临时规则到期后的执行。"
+            } catch { notice = "系统拦截自检未完成，请核对扩展和已签名的测试程序。" }
+        }
+    }
+
+    private enum Probe { case allowed, denied, failed }
+    private static func probe(_ url: URL) async -> Probe {
+        await Task.detached(priority: .utility) {
+            let process = Process()
+            process.executableURL = url
+            process.environment = [:]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+                return process.terminationReason == .exit && process.terminationStatus == 0 ? .allowed : .failed
+            } catch {
+                var error: NSError? = error as NSError
+                for _ in 0..<4 {
+                    guard let current = error else { break }
+                    if current.domain == NSPOSIXErrorDomain && [Int(EPERM), Int(EACCES)].contains(current.code) { return .denied }
+                    if current.domain == NSCocoaErrorDomain && current.code == NSFileReadNoPermissionError { return .denied }
+                    error = current.userInfo[NSUnderlyingErrorKey] as? NSError
+                }
+                return .failed
+            }
+        }.value
     }
 
     func clearRules() {

@@ -24,6 +24,7 @@ struct SystemProtectionView: View {
                     if defense.enabled { Button("停用扩展") { confirmDeactivate = true } }
                     else { Button("请求启用扩展") { defense.requestChange(activate:true) } }
                     Button("刷新状态") { defense.refresh() }
+                    if defense.active { Button("实测执行拦截") { defense.verifyEnforcement() }.disabled(defense.ruleBusy) }
                 }.disabled(defense.operation)
                 if defense.active || defense.monitoring {
                     Toggle("持续检查我启动的未签名和临时签名程序",isOn:Binding(get:{defense.monitoring},set:{defense.setMonitoring($0)}))

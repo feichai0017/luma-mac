@@ -42,6 +42,7 @@ struct AgentConnectView: View {
                     Picker("客户端",selection:$client) { ForEach(ConnectClient.allCases,id:\.self) { Text($0.rawValue) } }.frame(maxWidth:190)
                 }
                 if section == 0 {
+                    DisclosureGroup("发现和登记 MCP 服务与 Skills") { AgentToolCatalogView(client: client) }
                     Text("客户端通过标准输入输出连接栖光，可查询磁盘空间、Agent 清单、产物和用量。").foregroundStyle(LumaTheme.secondary)
                 } else {
                     Text(client == .codex ? "选择兼容 Responses API 的端点，API Key 从指定环境变量读取。" : client == .claude ? "选择 Anthropic Messages 端点。请在启动客户端的环境中设置 ANTHROPIC_API_KEY。" : "选择兼容 OpenAI Chat Completions 的端点，密钥从指定环境变量读取。").foregroundStyle(LumaTheme.secondary)

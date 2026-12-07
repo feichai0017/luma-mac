@@ -29,3 +29,5 @@ Google Drive v3 的版本检查与更新是两次请求；服务器未提供 ETa
 [Google Drive 回收与恢复](https://developers.google.com/workspace/drive/api/guides/delete) · [Microsoft Graph 回收](https://learn.microsoft.com/en-us/graph/api/driveitem-delete?view=graph-rest-1.0) · [Microsoft Graph 恢复及支持范围](https://learn.microsoft.com/en-us/graph/api/driveitem-restore?view=graph-rest-1.0) · [Dropbox 路由与数据结构](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone) · [Dropbox 修订恢复](https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints/files/restore)
 
 [Google 桌面 OAuth](https://developers.google.com/identity/protocols/oauth2/native-app) · [Microsoft 授权码与 PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) · [Dropbox OAuth](https://developers.dropbox.com/oauth-guide)
+
+使用一次性测试账号运行 `bash Scripts/verify-live-cloud.sh google`、`onedrive` 或 `dropbox` 可验收真实往返。令牌由终端隐藏输入。程序按随机名称创建一个空文件，仅对新建对象的 ID 执行身份复核、回收、恢复与元数据对比，之后把样本留在原位。OneDrive 要求支持应用内恢复的个人测试盘。

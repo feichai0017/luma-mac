@@ -31,6 +31,15 @@ struct GatewayPlan: Codable, Identifiable, Equatable {
     let id: UUID
     var name: String
     var routes: [GatewayTrack:GatewayChoice]
+
+    @discardableResult mutating func assignCompatibleRoutes(to account: GatewayIdentity) -> [GatewayTrack] {
+        var changed = [GatewayTrack]()
+        for track in GatewayTrack.allCases where account.provider.paths.contains(track.path) && routes[track]?.identity != account.id {
+            routes[track] = GatewayChoice(identity:account.id,model:nil)
+            changed.append(track)
+        }
+        return changed
+    }
 }
 
 struct GatewayConfiguration: Codable, Equatable {
@@ -39,6 +48,7 @@ struct GatewayConfiguration: Codable, Equatable {
     var active: UUID?
     var port: UInt16 = 8766
     var resume = false
+    var streamUsage: Bool?
     var activePlan: GatewayPlan? { plans.first { $0.id == active } }
 }
 
@@ -59,6 +69,7 @@ struct GatewayRoute {
     let provider: LocalGatewayProvider
     let key: String
     let model: String?
+    var streamUsage = false
 }
 
 /// Each request takes one immutable route after local authentication. Replacing
@@ -164,6 +175,9 @@ final class GatewayRoutes: @unchecked Sendable {
         if next.active == nil { next.resume = false }
         try persist(next)
     }
+    func setStreamUsage(_ enabled: Bool) throws {
+        var next = state; next.streamUsage = enabled; try persist(next)
+    }
     func settings(port: UInt16, resume: Bool) throws {
         guard port >= 1024 && port != 11434 else { throw GatewayPoolError("请选择 1024–65535 之间的端口，并保留 Ollama 使用的 11434。") }
         var next = state; next.port = port; next.resume = resume; try persist(next)
@@ -181,7 +195,7 @@ final class GatewayRoutes: @unchecked Sendable {
                 guard let secret = try vault.read(node.id, interactive:interactive), LocalGatewayHeader.acceptsKey(secret) else { throw GatewayPoolError("无法读取方案所需的钥匙串凭证。") }
                 keys[node.id] = secret; key = secret
             }
-            result[track] = .init(identity:node.id,provider:node.provider,key:key,model:choice.model)
+            result[track] = .init(identity:node.id,provider:node.provider,key:key,model:choice.model,streamUsage:state.streamUsage == true)
         }
         return result
     }

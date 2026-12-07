@@ -39,7 +39,26 @@ def verify_archive(asset, version, require_notarization):
         contents = app / "Contents"
         binaries = [contents / "MacOS/Luma"]
         if tuple(map(int, version.split("."))) >= (0, 4, 1):
-            if any(contents.rglob("*.app")):
+            nested = set()
+            for item in contents.rglob("*.app"):
+                target = item.resolve(strict=True)
+                if not target.is_relative_to(contents.resolve()):
+                    fail("An update helper points outside the application")
+                relative = target.relative_to(contents.resolve()).as_posix()
+                if item.is_symlink() and (item.relative_to(contents).as_posix(), relative) != (
+                    "Frameworks/Sparkle.framework/Updater.app", "Frameworks/Sparkle.framework/Versions/B/Updater.app"
+                ):
+                    fail("Unexpected updater application alias")
+                nested.add(relative)
+            if tuple(map(int, version.split("."))) >= (0, 5, 0):
+                allowed = {"Helpers/LumaVendorUpdater.app", "Frameworks/Sparkle.framework/Versions/B/Updater.app"}
+                if nested != allowed:
+                    fail(f"Unexpected update helper bundle set: {sorted(nested)}")
+                binaries += [contents / "Helpers/puremac", contents / "Helpers/LumaVendorUpdater.app/Contents/MacOS/LumaVendorUpdater"]
+                for name in ["Sparkle-LICENSE.txt", "PureMac-CLI-LICENSE.txt"]:
+                    if not (contents / "Resources" / name).is_file():
+                        fail(f"Missing bundled license: {name}")
+            elif nested:
                 fail("The in-window toolbox release contains a nested application")
             project = Path(__file__).resolve().parents[1]
             resources = contents / "Resources"

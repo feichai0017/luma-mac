@@ -32,6 +32,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             AccountMonitor.shared.start()
             LocalGatewayModel.shared.restoreIfEnabled()
             SystemProtection.shared.restoreMonitoring()
+            MacHealthMonitor.shared.restore()
         }
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item = statusItem
@@ -49,7 +50,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.appearance = NSAppearance(named: .darkAqua)
         let panel = MenuPanel(engine: engine, telemetry: telemetry,
                               openWindow: { [weak self] in self?.showMainWindow() },
-                              quit: { NSApp.terminate(nil) })
+                              quit: { NSApp.terminate(nil) }, openHealth: { [weak self] in self?.showTool("health") })
         let controller = NSHostingController(rootView: panel)
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController = controller

@@ -86,7 +86,16 @@ struct GatewayPlanEditor:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             Text("路由方案").font(.title2.bold())
+            Text("同一账号可用于它支持的多条路由。OpenAI 账号可供 Codex 和 OpenCode 共用，Claude Code 使用 Messages 路由。").font(.callout).foregroundStyle(.secondary)
             TextField("方案名称，例如工作账号",text:$plan.name)
+            Menu("把账号用于所有兼容路由") {
+                ForEach(model.state.identities) { account in
+                    let clients = GatewayTrack.allCases.filter { account.provider.paths.contains($0.path) }.map(\.label).joined(separator:" / ")
+                    Button(account.name + " · " + clients) {
+                        for track in plan.assignCompatibleRoutes(to:account) { names[track] = "" }
+                    }
+                }
+            }.disabled(model.state.identities.isEmpty)
             ForEach(GatewayTrack.allCases) { track in
                 VStack(alignment:.leading,spacing:6) {
                     Text(track.label).font(.headline)
