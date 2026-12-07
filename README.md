@@ -20,19 +20,17 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 | 渠道 | 安装方式 |
 | --- | --- |
-| GitHub Releases | 在 [正式发布页](https://github.com/feichai0017/luma-mac/releases) 下载 Apple Silicon 压缩包，解压后将 `Luma.app` 移入「应用程序」。运行环境为 macOS 14 或更新版本。 |
-| Homebrew | 通过项目 tap 安装。源码 Formula 用本机 Xcode 编译，预编译 Cask 下载 GitHub Release 并校验 SHA-256。 |
-| Mac App Store | 仓库中的 [Store 版](Store/) 使用独立的沙盒工程，支持所选目录分析、账户用量、独立网页登录和云端回收。商店版仍待开发者签名、提交与 Apple 审核。 |
+| GitHub Releases | 在[最新发布页](https://github.com/feichai0017/luma-mac/releases/latest)下载 DMG。打开磁盘映像，将 `Luma.app` 拖到旁边的「应用程序」文件夹。支持 Apple Silicon、macOS 14 及以上。 |
+| Homebrew | 项目 Cask 会自动下载同一个 DMG，核对 SHA-256 并安装应用和 `luma-mac-cli`。 |
 
-在 Apple Silicon Mac 上安装完整 Xcode 16 或更新版本后，可用 Homebrew 从已发布的源码构建并打开栖光。
+首次通过 Homebrew 安装：
 
 ```sh
 brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
-brew install --build-from-source feichai0017/luma-mac/luma-mac-source
-luma-mac
+brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.5.0 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.5.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

@@ -1,8 +1,8 @@
 cask "luma-mac" do
   version "0.5.0"
-  sha256 "54d6926d31e8939f5b35d102ab19d7388c998c587a2b2642642ffd5ed117dc32"
+  sha256 "3e6225f54a2357bc028a37f5fd023d7c544d663da1261b7cccbc432ee8e8ad9f"
 
-  url "https://github.com/feichai0017/luma-mac/releases/download/v#{version}/Luma-#{version}-macOS-arm64.zip"
+  url "https://github.com/feichai0017/luma-mac/releases/download/v#{version}/Luma-#{version}-macOS-arm64.dmg"
   name "Luma"
   name "栖光"
   desc "Mac maintenance, storage cleanup, and local AI usage monitor"

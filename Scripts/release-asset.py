@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify one exact GitHub release ZIP, optionally recording it in the Homebrew tap."""
+"""Verify a release artifact and optionally record it in the Homebrew tap."""
 import argparse
 import hashlib
 import os
@@ -92,20 +92,31 @@ def verify_archive(asset, version, require_notarization):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--update-cask", action="store_true", help="write the verified version and SHA-256 into the tap")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update-cask", action="store_true", help="write the verified URL, version and SHA-256 into the tap")
+    mode.add_argument("--verify-only", action="store_true", help="verify the artifact without comparing it to the tap")
     parser.add_argument("--require-notarization", action="store_true", help="also require a stapled ticket and Gatekeeper acceptance")
     args = parser.parse_args()
     asset = args.archive.resolve(strict=True)
-    match = re.fullmatch(r"Luma-(\d+\.\d+\.\d+)-macOS-arm64\.zip", asset.name)
+    match = re.fullmatch(r"Luma-(\d+\.\d+\.\d+)-macOS-arm64\.(zip|dmg)", asset.name)
     if not match:
-        fail("Expected Luma-X.Y.Z-macOS-arm64.zip")
-    version = match.group(1)
-    verify_archive(asset, version, args.require_notarization)
+        fail("Expected Luma-X.Y.Z-macOS-arm64.dmg or .zip")
+    version, extension = match.groups()
+    if extension == "zip":
+        verify_archive(asset, version, args.require_notarization)
+    else:
+        verify = [str(Path(__file__).with_name("build-dmg.sh")), "--verify", str(asset)]
+        if args.require_notarization:
+            verify.append("--require-notarization")
+        subprocess.run(["/bin/bash", *verify], check=True)
     digest = hashlib.sha256()
     with asset.open("rb") as source:
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
     sha = digest.hexdigest()
+    if args.verify_only:
+        print(f"{sha}  {asset.name}")
+        return
 
     cask = Path(__file__).resolve().parents[1] / "Casks/luma-mac.rb"
     original = cask.read_text()
@@ -113,13 +124,14 @@ def main():
     for stanza, regex, replacement in [
         ("version", r'^  version "[^"]+"$', f'  version "{version}"'),
         ("sha256", r'^  sha256 "[0-9a-f]{64}"$', f'  sha256 "{sha}"'),
+        ("url", r'^  url "[^"]+"$', '  url "https://github.com/feichai0017/luma-mac/releases/download/v#{version}/Luma-#{version}-macOS-arm64.' + extension + '"'),
     ]:
         updated, count = re.subn(regex, replacement, updated, flags=re.MULTILINE)
         if count != 1:
             fail(f"Cannot identify a single {stanza} stanza in {cask.name}")
     if updated != original:
         if not args.update_cask:
-            fail("Cask version or SHA-256 does not match this archive")
+            fail("Cask version, URL or SHA-256 does not match this artifact")
         with tempfile.NamedTemporaryFile("w", dir=cask.parent, delete=False) as draft:
             draft.write(updated)
             temporary = Path(draft.name)

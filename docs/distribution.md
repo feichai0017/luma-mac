@@ -1,10 +1,10 @@
 # 下载、Homebrew 和发布
 
-GitHub Releases 和 Homebrew 使用同一个应用 ZIP。当前 Cask 面向 macOS 14 及以上版本的 Apple Silicon Mac。
+GitHub Releases 和 Homebrew Cask 使用同一个 DMG，适用于 macOS 14 及以上版本的 Apple Silicon Mac。
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/feichai0017/luma-mac/releases) 下载对应版本的 `Luma-X.Y.Z-macOS-arm64.zip`，在 Finder 解压后将 `Luma.app` 移入「应用程序」。也可以通过这个仓库的自有 Homebrew tap 安装。
+从[最新 GitHub Release](https://github.com/feichai0017/luma-mac/releases/latest) 下载 `Luma-X.Y.Z-macOS-arm64.dmg`，双击打开，拖动 `Luma.app` 到旁边的「应用程序」文件夹，再推出磁盘映像。Homebrew 可以自动完成下载、SHA-256 核验和安装。在终端运行以下两行即可。
 
 ```sh
 brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
@@ -15,16 +15,18 @@ brew install --cask feichai0017/luma-mac/luma-mac
 
 Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持 `toolbox`、`agent` 和 `mcp` 子命令，可直接用于终端或 MCP 客户端。
 
-0.5.0 的桌面 ZIP 采用临时签名，首次打开经网络下载的应用时，macOS Gatekeeper 可能阻止运行。Homebrew 部署应用后，macOS 仍会按相同策略检查它。需要 Developer ID 发行签名的用户可等待带有 Apple 公证的版本，或从源码构建供本机使用。送审 Homebrew 官方 Cask 目录还需通过其 Gatekeeper 验收。[Homebrew 官方收录条件](https://docs.brew.sh/Acceptable-Casks) · [Apple 的 macOS 软件分发与公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+0.5.0 的 DMG 封装了此前同版本 ZIP 中的应用，已经安装这个版本的用户无需重装。应用采用临时签名。macOS Gatekeeper 可能阻止首次打开经网络下载的应用，Homebrew 安装同样受此检查。已安装完整 Xcode 的用户也可在本机从源码构建。[Apple 的 macOS 软件分发与公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 ## 发布一个版本
 
-1. 更新包的版本号，执行 `bash Scripts/build-public.sh` 生成公开构建。用 release notes 注明支持的 macOS、架构和签名状态。若发布 Developer ID 版本，请先完成下节的签名、公证和装订，再使用最终 ZIP。
-2. 在 macOS 上运行校验工具，用准备上传的同一份文件生成 Cask 的版本与 SHA-256。用源码仓库中的版本号替换示例值。
+1. 更新应用版本，运行 `bash Scripts/build-public.sh` 生成应用 ZIP。发行说明中注明支持的 macOS、架构和签名状态。如果使用 Developer ID，先完成应用签名、公证和装订。
+2. 用生成的 ZIP 打包 DMG。构建会核验原应用、挂载磁盘映像并检查其内容。在下面命令中替换实际版本号。DMG 生成一次，后续核验、上传和 Cask 均使用这一份文件。
 
    ```sh
    version=0.5.0
-   asset="dist/Luma-${version}-macOS-arm64.zip"
+   archive="dist/Luma-${version}-macOS-arm64.zip"
+   asset="dist/Luma-${version}-macOS-arm64.dmg"
+   bash Scripts/build-dmg.sh "$archive" "$asset"
    python3 Scripts/release-asset.py --update-cask "$asset"
    python3 Scripts/release-asset.py "$asset"
    ```
@@ -35,7 +37,7 @@ Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持
    bash Scripts/publish-release.sh "$asset" /path/to/release-notes.md
    ```
 
-发布脚本核对远程标签的 Cask，上传已经验证的 ZIP 与 `SHA256SUMS`，再下载公开资产按字节比对。发布完成后保留该标签及资产；签名、更正和重新打包都会改变校验值，应使用新版本号。GitHub CLI 在上传资产后发布 Release，仓库管理员可按需开启不可变发行设置。[GitHub CLI 的 Release 创建流程](https://cli.github.com/manual/gh_release_create)
+发布脚本核对远程标签的 Cask，上传已经验证的 DMG 与 `SHA256SUMS`，再下载两个公开文件逐字节比对。0.5.0 的 DMG 是在原发行之后追加的，原标签、ZIP 和其 `SHA256SUMS` 仍然保留。该版本新映像的校验文件为 `Luma-0.5.0-macOS-arm64.dmg.sha256`。[GitHub CLI 的 Release 创建流程](https://cli.github.com/manual/gh_release_create)
 
 ## Developer ID 发行
 
@@ -49,7 +51,7 @@ Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持
 python3 Scripts/release-asset.py --require-notarization --update-cask "$asset"
 ```
 
-上述流程用于 GitHub 和自有 Homebrew tap 的桌面版。提交 Mac App Store 使用商店专用构建、沙盒、App Store 分发证书和 App Store Connect 审核。[Apple Developer ID](https://developer.apple.com/developer-id/) · [Mac App Store](https://developer.apple.com/macos/distribution/)
+上述流程用于 GitHub 和自有 Homebrew tap 的桌面版。[Apple Developer ID](https://developer.apple.com/developer-id/)
 
 ## 用 Homebrew 从源码安装
 
