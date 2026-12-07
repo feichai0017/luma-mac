@@ -2,7 +2,8 @@ class LumaMacSource < Formula
   desc "Build the Luma macOS maintenance and local AI usage monitor from source"
   homepage "https://github.com/feichai0017/luma-mac"
   url "https://github.com/feichai0017/luma-mac.git",
-      tag: "v0.3.0"
+      tag:      "v0.3.0",
+      revision: "a47830a6191e85df62e548e3124f4cb7729d8546"
   license "MIT"
 
   depends_on xcode: ["16.0", :build]
