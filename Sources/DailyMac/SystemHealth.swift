@@ -13,6 +13,7 @@ import UserNotifications
     @Published var message: String?
     private var timer: Task<Void,Never>?
     private let bluetooth = ToolProcess()
+    private var baseline: SystemHealthProbe.PowerSample?
     private var previous = Set<String>()
     func restore() { if enabled { schedule() } }
     func setEnabled(_ value: Bool) {
@@ -58,12 +59,28 @@ import UserNotifications
                 next.append(.init(id:"storage",text:"启动卷空间偏低，还可使用 \(lumaBytes(disk.availableBytes))",icon:"internaldrive"))
             }
         } else { notes.append("启动卷容量不可用") }
+        for volume in MenuVolume.mounted() where volume.totalBytes > 0 && volume.availableBytes < 10_000_000_000 && Double(volume.availableBytes) / Double(volume.totalBytes) < 0.05 {
+            next.append(.init(id: "volume-" + volume.id, text: volume.name + " 仅剩 " + lumaBytes(volume.availableBytes), icon: "externaldrive"))
+        }
+        if let level = SystemHealthProbe.pressureLevel() {
+            notes.append("系统内存压力 · " + (level == 1 ? "正常" : level == 2 ? "较高" : "严重"))
+            if level != 1 { next.append(.init(id: "memory", text: "系统报告内存压力升高", icon: "memorychip")) }
+        }
         if let power = MenuTelemetry.internalBattery() {
+            let sample = SystemHealthProbe.PowerSample(percentage: power.percentage, at: Date().timeIntervalSince1970)
+            if power.discharging {
+                if let baseline, SystemHealthProbe.fastDischarge(since: baseline, now: sample) {
+                    let minutes = Int((sample.at - baseline.at) / 60)
+                    next.append(.init(id: "discharge", text: "过去 " + String(minutes) + " 分钟电量下降 " + String(baseline.percentage - sample.percentage) + "%", icon: "battery.25percent"))
+                }
+                if baseline == nil || sample.at - (baseline?.at ?? 0) >= 900 || sample.percentage > (baseline?.percentage ?? 0) { baseline = sample }
+            } else { baseline = nil }
             notes.append("Mac 电池 \(power.percentage)% · " + (power.discharging ? "电池供电" : "接入电源"))
             if power.discharging && power.percentage <= 15 {
                 next.append(.init(id:"power",text:"Mac 电池剩余 \(power.percentage)%",icon:"battery.25percent"))
             }
         }
+        else { baseline = nil }
         let thermal = ProcessInfo.processInfo.thermalState
         notes.append("系统散热压力 · " + ([.nominal:"正常", .fair:"轻微", .serious:"较高", .critical:"极高"][thermal] ?? "未知"))
         if thermal == .critical || thermal == .serious { next.append(.init(id:"thermal",text:"系统报告较高散热压力",icon:"thermometer.high")) }

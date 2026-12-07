@@ -20,6 +20,11 @@ struct GatewayIdentity: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let provider: LocalGatewayProvider
+    var endpoint: GatewayCustomEndpoint?
+    var origin: String { endpoint?.base ?? provider.host }
+    func supports(_ track: GatewayTrack) -> Bool {
+        provider == .custom ? endpoint?.tracks.contains(track) == true : provider.paths.contains(track.path)
+    }
 }
 
 struct GatewayChoice: Codable, Equatable {
@@ -27,14 +32,39 @@ struct GatewayChoice: Codable, Equatable {
     let model: String?
 }
 
+struct GatewayProviderTemplate: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var identity: UUID
+    var model: String?
+    var library: [GatewayTemplateModel]?
+}
+
+struct GatewayTemplateModel: Codable, Equatable, Identifiable {
+    var id: String
+    var rate: GatewayTariff?
+}
+
+struct GatewayTemplateLink: Codable, Equatable {
+    let template: UUID
+    var accountOverride: UUID?
+    var modelOverride: String?
+    var useTemplateRates: Bool?
+
+    func choice(from value: GatewayProviderTemplate) -> GatewayChoice {
+        .init(identity: accountOverride ?? value.identity, model: modelOverride ?? value.model)
+    }
+}
+
 struct GatewayPlan: Codable, Identifiable, Equatable {
     let id: UUID
     var name: String
     var routes: [GatewayTrack:GatewayChoice]
+    var links: [GatewayTrack:GatewayTemplateLink]?
 
     @discardableResult mutating func assignCompatibleRoutes(to account: GatewayIdentity) -> [GatewayTrack] {
         var changed = [GatewayTrack]()
-        for track in GatewayTrack.allCases where account.provider.paths.contains(track.path) && routes[track]?.identity != account.id {
+        for track in GatewayTrack.allCases where account.supports(track) && routes[track]?.identity != account.id {
             routes[track] = GatewayChoice(identity:account.id,model:nil)
             changed.append(track)
         }
@@ -44,6 +74,9 @@ struct GatewayPlan: Codable, Identifiable, Equatable {
 
 struct GatewayConfiguration: Codable, Equatable {
     var identities: [GatewayIdentity] = []
+    var providerTemplates: [GatewayProviderTemplate]?
+    var templates: [GatewayProviderTemplate] { providerTemplates ?? [] }
+
     var plans: [GatewayPlan] = []
     var active: UUID?
     var port: UInt16 = 8766
@@ -70,6 +103,8 @@ struct GatewayRoute {
     let key: String
     let model: String?
     var streamUsage = false
+    var endpoint: GatewayCustomEndpoint?
+    var rates: [GatewayTariff] = []
 }
 
 /// Each request takes one immutable route after local authentication. Replacing
@@ -115,12 +150,16 @@ final class GatewayRoutes: @unchecked Sendable {
         return value
     }
 
-    @discardableResult func add(name: String, provider: LocalGatewayProvider, secret: String) throws -> GatewayIdentity {
+    @discardableResult func add(name: String, provider: LocalGatewayProvider, secret: String, endpoint: GatewayCustomEndpoint? = nil) throws -> GatewayIdentity {
         let name = try label(name)
         guard state.identities.count < 64 else { throw GatewayPoolError("最多可以保存 64 个账号。") }
         guard provider == .ollama ? secret.isEmpty : LocalGatewayHeader.acceptsKey(secret) else { throw GatewayPoolError("请输入该账号的有效 API 密钥。") }
         guard !state.identities.contains(where: { $0.provider == provider && $0.name == name }) else { throw GatewayPoolError("该服务中已存在同名账号。") }
-        let identity = GatewayIdentity(id:UUID(),name:name,provider:provider)
+        if provider == .custom {
+            guard let endpoint else { throw GatewayPoolError("请填写自定义 API 基址。") }
+            try endpoint.validate()
+        } else if endpoint != nil { throw GatewayPoolError("内置服务使用预设端点。") }
+        let identity = GatewayIdentity(id:UUID(),name:name,provider:provider,endpoint:endpoint)
         var next = state; next.identities.append(identity)
         if provider != .ollama { try vault.insert(secret,id:identity.id) }
         do { try persist(next) } catch {
@@ -132,6 +171,7 @@ final class GatewayRoutes: @unchecked Sendable {
 
     func removeIdentity(_ id: UUID) throws {
         guard state.identities.contains(where: { $0.id == id }) else { return }
+        guard !state.templates.contains(where: { $0.identity == id }) else { throw GatewayPoolError("先在使用该账号的上游模板中更换账号。") }
         guard !state.plans.contains(where: { $0.routes.values.contains { $0.identity == id } }) else { throw GatewayPoolError("先在使用该账号的方案中移除它。") }
         var next = state; next.identities.removeAll { $0.id == id }
         try vault.remove(id)
@@ -142,18 +182,25 @@ final class GatewayRoutes: @unchecked Sendable {
         let name = try label(plan.name)
         guard !plan.routes.isEmpty else { throw GatewayPoolError("请至少选择一种协议和对应账号。") }
         for (track, choice) in plan.routes {
-            guard let identity = state.identities.first(where: { $0.id == choice.identity }), identity.provider.paths.contains(track.path) else {
+            guard let identity = state.identities.first(where: { $0.id == choice.identity }), identity.supports(track) else {
                 throw GatewayPoolError("所选账号不支持该协议。")
             }
-            if let model = choice.model {
-                guard model.range(of:"^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$",options:.regularExpression) == model.startIndex..<model.endIndex else { throw GatewayPoolError("模型 ID 格式无效。") }
-            }
+            if let model = choice.model { try validateModel(model) }
         }
-        return .init(id:plan.id,name:name,routes:plan.routes)
+        return .init(id:plan.id,name:name,routes:plan.routes,links:plan.links)
+    }
+
+    func preparedEdit(_ candidate: GatewayPlan) throws -> GatewayPlan {
+        var plan = try validated(candidate)
+        if let old = state.plans.first(where: { $0.id == plan.id }) {
+            // Editing a concrete route explicitly detaches just that lane.
+            plan.links = old.links?.filter { old.routes[$0.key] == plan.routes[$0.key] }
+        }
+        return plan
     }
 
     func save(_ candidate: GatewayPlan) throws {
-        let plan = try validated(candidate)
+        let plan = try preparedEdit(candidate)
         var next = state
         if let i = next.plans.firstIndex(where: { $0.id == plan.id }) { next.plans[i] = plan }
         else {
@@ -163,6 +210,98 @@ final class GatewayRoutes: @unchecked Sendable {
         guard !next.plans.contains(where: { $0.id != plan.id && $0.name == plan.name }) else { throw GatewayPoolError("方案名称已存在。") }
         if next.active == nil { next.active = plan.id }
         try persist(next)
+    }
+
+    // Stage the complete configuration and check the active plan's keys before
+    // committing, so template edits cannot split the live and persisted routes.
+    func saveTemplate(_ value: GatewayProviderTemplate, beforeCommit: (GatewayConfiguration) throws -> Void = { _ in }) throws {
+        var template = value
+        template.name = try label(value.name)
+        guard state.identities.contains(where: { $0.id == template.identity }) else { throw GatewayPoolError("请选择已保存的上游账号。") }
+        if let name = template.model { try validateModel(name) }
+        let library = template.library ?? []
+        guard library.count <= 128, Set(library.map(\.id)).count == library.count else { throw GatewayPoolError("模型库最多 128 项，每个模型 ID 应唯一。") }
+        for item in library {
+            try validateModel(item.id)
+            if let rate = item.rate {
+                guard rate.model == item.id else { throw GatewayPoolError("费率与模型 ID 不一致。") }
+                _ = try rate.validated()
+            }
+        }
+        var next = state
+        var templates = next.templates
+        guard !templates.contains(where: { $0.id != template.id && $0.name == template.name }) else { throw GatewayPoolError("模板名称已存在。") }
+        if let index = templates.firstIndex(where: { $0.id == template.id }) { templates[index] = template }
+        else {
+            guard templates.count < 64 else { throw GatewayPoolError("最多可保存 64 个上游模板。") }
+            templates.append(template)
+        }
+        next.providerTemplates = templates
+        for index in next.plans.indices {
+            var plan = next.plans[index]
+            for (track, link) in plan.links ?? [:] where link.template == template.id {
+                plan.routes[track] = link.choice(from: template)
+            }
+            if plan != next.plans[index] { next.plans[index] = try validated(plan) }
+        }
+        try commitTemplates(next, beforeCommit)
+    }
+
+    func distribute(_ id: UUID, to planID: UUID, links: [GatewayTrack: GatewayTemplateLink],
+                    beforeCommit: (GatewayConfiguration) throws -> Void = { _ in }) throws {
+        guard let template = state.templates.first(where: { $0.id == id }),
+              !links.isEmpty, links.values.allSatisfy({ $0.template == id }) else { throw GatewayPoolError("请核对模板和所选客户端。") }
+        var next = state
+        var plan: GatewayPlan
+        let index = next.plans.firstIndex { $0.id == planID }
+        if let index { plan = next.plans[index] }
+        else {
+            guard planID == template.id, next.plans.count < 64 else { throw GatewayPoolError("指定的方案不存在或数量已达上限。") }
+            plan = GatewayPlan(id: planID, name: template.name, routes: [:])
+            guard !next.plans.contains(where: { $0.name == plan.name }) else { throw GatewayPoolError("已有同名方案，请从列表中选择它。") }
+        }
+        var associations = plan.links ?? [:]
+        for (track, link) in links {
+            plan.routes[track] = link.choice(from: template)
+            associations[track] = link
+        }
+        plan.links = associations
+        plan = try validated(plan)
+        if let index { next.plans[index] = plan } else { next.plans.append(plan) }
+        if next.active == nil { next.active = plan.id }
+        try commitTemplates(next, beforeCommit)
+    }
+
+    func unlinkTemplate(_ id: UUID, plan: UUID, track: GatewayTrack, beforeCommit: (GatewayConfiguration) throws -> Void = { _ in }) throws {
+        var next = state
+        guard let index = next.plans.firstIndex(where: { $0.id == plan }), next.plans[index].links?[track]?.template == id else { return }
+        next.plans[index].links?.removeValue(forKey: track)
+        try commitTemplates(next, beforeCommit)
+    }
+
+    func removeTemplate(_ id: UUID, beforeCommit: (GatewayConfiguration) throws -> Void = { _ in }) throws {
+        var next = state
+        next.providerTemplates = next.templates.filter { $0.id != id }
+        for index in next.plans.indices {
+            next.plans[index].links = next.plans[index].links?.filter { $0.value.template != id }
+        }
+        try commitTemplates(next, beforeCommit)
+    }
+
+    private func commitTemplates(_ next: GatewayConfiguration, _ beforeCommit: (GatewayConfiguration) throws -> Void) throws {
+        guard next != state else { return }
+        if let plan = next.activePlan {
+            let used = Set((plan.links ?? [:]).values.map(\.template))
+            if plan != state.activePlan || next.templates.filter({ used.contains($0.id) }) != state.templates.filter({ used.contains($0.id) }) {
+                try beforeCommit(next)
+            }
+        }
+        try persist(next)
+    }
+
+    private func validateModel(_ model: String) throws {
+        guard model.range(of: "^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$", options: .regularExpression) == model.startIndex..<model.endIndex
+        else { throw GatewayPoolError("模型 ID 格式无效。") }
     }
 
     func activate(_ id: UUID) throws {
@@ -183,7 +322,7 @@ final class GatewayRoutes: @unchecked Sendable {
         var next = state; next.port = port; next.resume = resume; try persist(next)
     }
 
-    func snapshot(_ candidate: GatewayPlan, interactive: Bool) throws -> [GatewayTrack:GatewayRoute] {
+    func snapshot(_ candidate: GatewayPlan, interactive: Bool, configuration: GatewayConfiguration? = nil) throws -> [GatewayTrack:GatewayRoute] {
         let plan = try validated(candidate)
         var result: [GatewayTrack:GatewayRoute] = [:], keys: [UUID:String] = [:]
         for (track,choice) in plan.routes {
@@ -195,7 +334,19 @@ final class GatewayRoutes: @unchecked Sendable {
                 guard let secret = try vault.read(node.id, interactive:interactive), LocalGatewayHeader.acceptsKey(secret) else { throw GatewayPoolError("无法读取方案所需的钥匙串凭证。") }
                 keys[node.id] = secret; key = secret
             }
-            result[track] = .init(identity:node.id,provider:node.provider,key:key,model:choice.model,streamUsage:state.streamUsage == true)
+            if let address = node.endpoint, let url = URLComponents(string: address.base),
+               ["127.0.0.1", "[::1]", "::1", "localhost"].contains(url.host ?? ""), url.port == Int(state.port) {
+                throw GatewayPoolError("上游不能指向栖光网关自身。")
+            }
+            var rates: [GatewayTariff] = []
+            if let link = plan.links?[track],
+               let template = (configuration ?? state).templates.first(where: { $0.id == link.template }),
+               link.useTemplateRates ?? (template.identity == node.id) {
+                rates = (template.library ?? []).compactMap(\.rate).map {
+                    GatewayTariff(provider: node.provider, model: $0.model, input: $0.input, cached: $0.cached, output: $0.output, cacheWrite: $0.cacheWrite)
+                }
+            }
+            result[track] = .init(identity:node.id,provider:node.provider,key:key,model:choice.model,streamUsage:state.streamUsage == true,endpoint:node.endpoint,rates:rates)
         }
         return result
     }

@@ -192,7 +192,8 @@ struct ProjectBuildReview {
         }, partial: partial)
     }
 
-    func recycle(_ report: ProjectBuildReport, ids: Set<String>, sink: (NSURL) throws -> Void = AgentArtifactScanner.trashReference) -> [AgentArtifactReceipt] {
+    func recycle(_ report: ProjectBuildReport, ids: Set<String>, journal: AgentCleanupJournal = .standard,
+                 sink: ((NSURL) throws -> Void)? = nil) -> [AgentArtifactReceipt] {
         report.items.filter { ids.contains($0.id) }.map { row in
             func receipt(_ text: String, _ moved: Bool = false) -> AgentArtifactReceipt { .init(id: row.id, message: text, moved: moved) }
             let target = report.root.appendingPathComponent(row.relative)
@@ -219,8 +220,16 @@ struct ProjectBuildReview {
                 guard fstat(fd, &st) == 0, CareStamp(st) == row.stamp, st.st_nlink == 1 else {
                     result = receipt("文件身份已变化"); return
                 }
-                do { try sink(cfRef as NSURL); result = receipt("已移入废纸篓", true) }
-                catch { result = receipt(error.localizedDescription) }
+                do {
+                    if let sink {
+                        try sink(cfRef as NSURL)
+                        result = receipt("已移入废纸篓", true)
+                    } else {
+                        let message = try AgentArtifactScanner.recordMove(cfRef as NSURL, at: target, label: "项目归档 · " + report.root.lastPathComponent,
+                                                                          bytes: row.allocated, journal: journal)
+                        result = receipt(message, true)
+                    }
+                } catch { result = receipt(error.localizedDescription) }
             }
             return failure.map { receipt($0.localizedDescription) } ?? result
         }

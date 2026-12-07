@@ -6,6 +6,8 @@ struct CallActivityView: View {
     @State private var result: CallActivityReport?
     @State private var filter = "全部"
     @State private var refresh = 0
+    @State private var days = 7
+    @State private var source = "全部客户端"
     @State private var busy = false
     @State private var error = ""
     @State private var unused = false
@@ -14,7 +16,7 @@ struct CallActivityView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
             HStack {
-                Label("工具调用 · 最近 7 天",systemImage:"hammer").font(.title3.bold())
+                Label("工具调用",systemImage:"hammer").font(.title3.bold())
                 Spacer()
                 Button("纳入项目配置") {
                     let panel = NSOpenPanel()
@@ -23,11 +25,20 @@ struct CallActivityView: View {
                 }.disabled(busy)
                 Button(busy ? "统计中…" : result == nil ? "从本机统计" : "刷新") { refresh += 1 }.disabled(busy)
             }
+            HStack {
+                Picker("时间范围", selection: $days) {
+                    ForEach([7, 30, 90, 0], id: \.self) { days in Text(days == 0 ? "全部" : "\(days) 天").tag(days) }
+                }.pickerStyle(.segmented).frame(maxWidth: 270)
+                Picker("来源", selection: $source) {
+                    ForEach(["全部客户端", "Codex", "Claude Code", "OpenCode"], id: \.self) { Text($0) }
+                }.labelsHidden().frame(width: 145)
+            }.onChange(of: days) { _,_ in result = nil; refresh += 1 }
+             .onChange(of: source) { _,_ in result = nil; refresh += 1; if source != "全部客户端" { client = source } }
             if let result {
                 Chart(result.daily,id:\.date) { day in
                     BarMark(x:.value("日期",day.date,unit:.day),y:.value("调用",day.calls))
                         .foregroundStyle(LumaTheme.mint.gradient).cornerRadius(3)
-                }.frame(height:110).chartXAxis { AxisMarks(values:.stride(by:.day)) { AxisValueLabel(format:.dateTime.day()) } }
+                }.frame(height:110).chartXAxis { AxisMarks(values: .automatic(desiredCount: 6)) { AxisValueLabel(format: .dateTime.month().day()) } }
                 Picker("调用类型",selection:$filter) { ForEach(["全部","MCP","Skill","工具"],id:\.self) { Text($0) } }
                     .pickerStyle(.segmented).frame(maxWidth:310)
                 let rows = result.ranking.filter { filter == "全部" || $0.kind == filter }
@@ -44,10 +55,10 @@ struct CallActivityView: View {
                 DisclosureGroup("按客户端核对 MCP 与 Skills", isExpanded: $unused) {
                     VStack(alignment: .leading, spacing: 7) {
                         Picker("客户端", selection: $client) {
-                            ForEach(result.clientCoverage) { coverage in Text(coverage.client).tag(coverage.client) }
+                            ForEach(result.clientCoverage.filter { source == "全部客户端" || $0.client == source }) { coverage in Text(coverage.client).tag(coverage.client) }
                         }.pickerStyle(.segmented)
                         if let coverage = result.clientCoverage.first(where: { $0.client == client }) {
-                            Text("最近七天 · \(coverage.logs) 份日志 · \(coverage.sqliteRows) 行数据库记录 · \(coverage.events) 次可识别调用")
+                            Text("此范围 · \(coverage.logs) 份日志 · \(coverage.sqliteRows) 行数据库记录 · \(coverage.events) 次可识别调用")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if let project { Text("纳入此项目的登记项 · " + project.path).font(.caption).textSelection(.enabled) }
@@ -67,14 +78,14 @@ struct CallActivityView: View {
                     }.padding(.top, 6)
                 }
             } else {
-                Text(busy ? "正在本机统计工具调用…" : error.isEmpty ? "按来源查看工具、MCP 和 Skill 调用次数，以及本周的调用趋势。" : error)
+                Text(busy ? "正在本机统计工具调用…" : error.isEmpty ? "按来源查看工具、MCP 和 Skill 调用次数，以及所选时段的调用趋势。" : error)
                     .foregroundStyle(LumaTheme.secondary)
             }
         }.padding(18).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:16))
         .task(id:refresh) {
             guard refresh > 0 else { return }; busy = true; error = ""
-            let directory = project
-            let worker = Task.detached(priority:.utility) { try CallActivity.report(project:directory) }
+            let directory = project, duration = days, selectedSource = source == "全部客户端" ? nil : source
+            let worker = Task.detached(priority:.utility) { try CallActivity.report(project:directory, days:duration, source:selectedSource) }
             do {
                 let report = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
                 try Task.checkCancellation(); result = report

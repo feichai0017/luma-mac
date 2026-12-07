@@ -35,9 +35,10 @@ import SwiftUI
         state = pool.state
     }
 
-    func add(name:String,provider:LocalGatewayProvider,secret:String) throws {
-        try pool.add(name:name,provider:provider,secret:secret)
+    @discardableResult func add(name:String,provider:LocalGatewayProvider,secret:String,endpoint:GatewayCustomEndpoint? = nil) throws -> GatewayIdentity {
+        let account = try pool.add(name:name,provider:provider,secret:secret,endpoint:endpoint)
         state = pool.state
+        return account
     }
     func removeIdentity(_ id:UUID) throws {
         try pool.removeIdentity(id); state = pool.state
@@ -46,10 +47,34 @@ import SwiftUI
     func save(_ plan:GatewayPlan) throws {
         // Validate/resolve the entire staged plan first. A locked or missing
         // credential must leave both the running routes and persisted plan intact.
-        let replacement = server != nil && state.active == plan.id ? try pool.snapshot(plan,interactive:true) : nil
+        let replacement = server != nil && state.active == plan.id ? try pool.snapshot(pool.preparedEdit(plan),interactive:true) : nil
         try pool.save(plan)
         if let replacement { routes?.replace(replacement) }
         state = pool.state; issue = nil
+    }
+    func saveTemplate(_ value: GatewayProviderTemplate) throws {
+        try changeTemplates { prepare in try pool.saveTemplate(value, beforeCommit: prepare) }
+    }
+
+    func distribute(_ id: UUID, to plan: UUID, links: [GatewayTrack: GatewayTemplateLink]) throws {
+        try changeTemplates { prepare in try pool.distribute(id, to: plan, links: links, beforeCommit: prepare) }
+    }
+
+    private func changeTemplates(_ change: ((GatewayConfiguration) throws -> Void) throws -> Void) throws {
+        var replacement: [GatewayTrack:GatewayRoute]?
+        try change { next in
+            if self.server != nil, let plan = next.activePlan { replacement = try self.pool.snapshot(plan, interactive: true, configuration: next) }
+        }
+        if let replacement { routes?.replace(replacement) }
+        state = pool.state
+        issue = nil
+    }
+
+    func unlinkTemplate(_ id: UUID, plan: UUID, track: GatewayTrack) throws {
+        try changeTemplates { prepare in try pool.unlinkTemplate(id, plan: plan, track: track, beforeCommit: prepare) }
+    }
+    func removeTemplate(_ id: UUID) throws {
+        try changeTemplates { prepare in try pool.removeTemplate(id, beforeCommit: prepare) }
     }
     func select(_ plan:GatewayPlan) throws {
         let replacement = server == nil ? nil : try pool.snapshot(plan,interactive:true)
@@ -210,6 +235,8 @@ struct LocalGatewayView: View {
                 }.font(.caption).padding(.top,6)
             }
             Divider()
+            GatewayTemplatesView(model: model)
+            CCSwitchImportView(model: model)
             HStack { Text("路由方案").font(.headline); Spacer()
                 Button("新建方案") { edit = GatewayPlan(id:UUID(),name:"",routes:[:]) }.disabled(model.state.identities.isEmpty) }
             Text("每个方案可分别为三个客户端选择账号和模型。切换后，新请求立即使用新方案，正在传输的响应继续由原账号完成。").font(.callout).foregroundStyle(LumaTheme.secondary)

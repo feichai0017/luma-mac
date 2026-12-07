@@ -2,12 +2,15 @@ import SwiftUI
 import AppKit
 
 enum LumaPage: String, CaseIterable, Identifiable {
-    case overview, storage, agents, care, tools, sessions, accounts, artifacts, connect
-    static let mac: [Self] = [.overview, .storage, .care, .tools]
-    static let studio: [Self] = [.agents, .sessions, .artifacts, .accounts, .connect]
+    case overview, storage, agents, care, tools, sessions, accounts, artifacts, connect, growth, recovery, projectCosts
+    static let mac: [Self] = [.overview, .storage, .growth, .recovery, .care, .tools]
+    static let studio: [Self] = [.agents, .projectCosts, .sessions, .artifacts, .accounts, .connect]
     var id: Self { self }
     var item: (String, String, KeyEquivalent, String) {
         switch self {
+        case .growth: return ("空间增长排行", "chart.line.uptrend.xyaxis", "g", "项目 文件 增长 历史 磁盘 变化")
+        case .recovery: return ("清理恢复", "arrow.uturn.backward.circle", "r", "撤销 放回 废纸篓 收据 恢复记录")
+        case .projectCosts: return ("项目成本", "chart.bar.doc.horizontal", "p", "费用 AI 成本 预算 仓库 开销 budget")
         case .overview: return ("总览", "square.grid.2x2", "1", "首页 日常 Mac")
         case .storage: return ("空间清理", "internaldrive", "2", "磁盘 缓存 storage")
         case .agents: return ("用量分析", "chart.xyaxis.line", "3", "token 费用 AI Usage 模型 趋势 DeepSeek Harness")
@@ -22,7 +25,16 @@ enum LumaPage: String, CaseIterable, Identifiable {
     var label: String { item.0 }
     var icon: String { item.1 }
     var shortcut: KeyEquivalent { item.2 }
-    var accent: Color { Self.studio.contains(self) ? LumaTheme.mint : LumaTheme.lavender }
+    var modifiers: EventModifiers { [.growth, .recovery, .projectCosts].contains(self) ? [.command, .shift] : .command }
+    var shortcutLabel: String { (modifiers.contains(.shift) ? "⇧⌘" : "⌘") + String(shortcut.character).uppercased() }
+    var accent: Color {
+        switch self {
+        case .growth: return LumaTheme.mint
+        case .recovery: return LumaTheme.lavender
+        case .projectCosts: return LumaTheme.warm
+        default: return Self.studio.contains(self) ? LumaTheme.mint : LumaTheme.lavender
+        }
+    }
 
 }
 
@@ -59,6 +71,8 @@ struct RootView: View {
                 ZStack {
                     if page == .tools {
                         ToolLibrary(navigation: toolNavigation)
+                    } else if page == .recovery {
+                        AgentCleanupHistoryView().padding(.horizontal, 24)
                     } else {
                         scrollingWorkspace
                     }
@@ -74,6 +88,9 @@ struct RootView: View {
         }
         .environment(\.locale,Locale(identifier:"zh_CN"))
         .foregroundStyle(LumaTheme.text).preferredColorScheme(.dark).tint(LumaTheme.lavender)
+        .onReceive(NotificationCenter.default.publisher(for:.lumaOpenPage)) { event in
+            if let id = event.object as? String, let destination = LumaPage(rawValue: id) { go(destination) }
+        }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenUsage)) { _ in go(.agents) }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenTool)) { notice in
             if let route = notice.object as? String, toolNavigation.open(route) { go(.tools) }
@@ -139,7 +156,9 @@ struct RootView: View {
                     }
                 case .connect: AgentConnectView()
                 case .care: CareCenterView()
-                case .tools: EmptyView()
+                case .growth: GrowthRankingView()
+                case .projectCosts: ProjectCostView(ledger: previewLedger ?? .shared)
+                case .recovery, .tools: EmptyView()
                 }
             }
             .frame(maxWidth: 1120, alignment: .leading)
@@ -165,7 +184,8 @@ struct RootView: View {
                 Text("栖光").font(.system(size: 12,weight: .medium)).foregroundStyle(LumaTheme.secondary).padding(.top, 4)
             }
             .padding(.leading, 18).padding(.top, 27).padding(.bottom, 20)
-            VStack(alignment:.leading,spacing:2) {
+            ScrollView {
+              VStack(alignment:.leading,spacing:2) {
                 ForEach([LumaPage.mac,LumaPage.studio],id:\.self) { group in
                     Text(group == LumaPage.mac ? "我的 Mac" : "AI 工作区")
                         .font(.system(size:10,weight:.semibold)).foregroundStyle(LumaTheme.secondary)
@@ -174,8 +194,9 @@ struct RootView: View {
                         sidebarButton(item)
                     }
                 }
-            }.padding(.horizontal, 12)
-            Spacer()
+              }.padding(.horizontal, 12)
+            }.scrollIndicators(.hidden)
+            Spacer(minLength: 0)
             Rectangle().fill(LumaTheme.line).frame(height: 1).padding(.horizontal,16)
             HStack(spacing: 10) {
                 Image(systemName:"laptopcomputer").font(.system(size:20)).foregroundStyle(LumaTheme.secondary)
@@ -206,7 +227,7 @@ struct RootView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if current {
-                    Text("⌘" + String(item.shortcut.character)).font(.system(size: 10, design: .monospaced))
+                    Text(item.shortcutLabel).font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(item.accent.opacity(0.8)).accessibilityHidden(true)
                 }
             }
@@ -226,10 +247,10 @@ struct RootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceRowStyle())
-        .keyboardShortcut(item.shortcut, modifiers: .command)
+        .keyboardShortcut(item.shortcut, modifiers: item.modifiers)
         .accessibilityIdentifier("workspace." + item.rawValue)
         .accessibilityAddTraits(current ? .isSelected : [])
-        .help(item.label + "  ⌘" + String(item.shortcut.character))
+        .help(item.label + "  " + item.shortcutLabel)
     }
 
     private var topBar: some View {

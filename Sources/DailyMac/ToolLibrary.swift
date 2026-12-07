@@ -31,10 +31,11 @@ extension MacTool {
         .init("apps","完整卸载","archivebox","应用","核对应用包与关联文件"),
         .init("vendor","原厂应用更新","arrow.triangle.2.circlepath","应用","核对受支持厂商的更新来源"),
         .init("updates","Homebrew 更新","arrow.down.circle","应用","检查 Homebrew 管理的应用更新"),
+        .init("privacy-review","隐私与文稿版本","doc.badge.clock","维护","检查旧版本、已知 Wi-Fi 与最近项目"),
         .init("privacy","应用权限","hand.raised","应用","查看已安装应用声明的权限，在系统设置中管理授权"),
         .init("performance","性能与启动项","waveform.path.ecg","维护","查看进程、后台项目及本地快照"),
         .init("protection","系统防护状态","lock.shield","维护","查看 FileVault、SIP 和防火墙"),
-        .init("settings","定期清理","calendar.badge.clock","维护","设置检查间隔和自动清理条件"),
+        .init("settings","工具箱设置","slider.horizontal.3","维护","调整语言、外观、定期扫描和自动清理条件"),
         .init("apple","Apple 资源","desktopcomputer","存储","检查系统素材和本地设备备份"),
         .init("large","大型与旧文件","doc.text.magnifyingglass","存储","按大小或时间审阅文件"),
         .init("ai","AI 应用缓存","sparkles","开发","检查本地模型工具的缓存和日志"),
@@ -221,6 +222,7 @@ struct ToolLibrary: View {
                     case "remote": RemoteDriveView()
                     case "vendor": VendorUpdatesView()
                     case "health": SystemHealthView()
+                    case "privacy-review": PrivacyReviewDeskView()
                     case "privacy": AppPrivacyView()
                     case "malware": MalwareCheckView()
                     case "inbox": MailReviewView()

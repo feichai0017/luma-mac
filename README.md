@@ -4,17 +4,29 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 栖光是面向 macOS 的开源日常管家。单击菜单栏的四角星即可查看 CPU、内存、可用磁盘、电量、网络和 Agent 用量，也可以直接扫描空间。关闭主窗口后四角星继续可用。在面板右下角点「退出栖光」可退出进程，左下角可选择登录时启动。
 
+## 项目工作区
+
+| 在总览打开 | 日常用法 |
+| --- | --- |
+| 空间增长排行 ⇧⌘G | 添加项目目录，或开启 Agent 观察。首次采样建立基线，随后可按近 7 天、30 天的磁盘占用变化找出增长最快的项目或工具。点开一项可看样本时间和趋势。 |
+| 清理恢复 ⇧⌘R | 在「Agent 产物」里选择缓存或构建归档并移至废纸篓后，可在此核对路径并放回。原位置已占用时会保留两份文件。清空废纸篓后无法恢复。 |
+| 项目成本 ⇧⌘P | 按 Git 工作树或记录的目录汇总 Codex、Claude Code、OpenCode 的账本金额、API 费率估算和未定价记录。可按项目设月预算和提醒阈值。 |
+
+<img src="docs/growth.jpg" alt="空间增长排行示例，展示观察目录、磁盘增长量及逐日曲线，数据为合成样本" width="900">
+
 <img src="docs/agent-studio.jpg" alt="栖光原生 AI 工作区，展示合成样本的七天用量趋势与模型排行" width="950">
+
+在[项目成本示例](docs/project-cost.jpg)中可以看到，同一仓库的三种客户端记录如何计入月预算。
 
 ## AI 工作区
 
 | 页面 | 可以做什么 |
 | --- | --- |
-| 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计近 7 天的 MCP、Skill 和工具频次。 |
-| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读，按正文、工具参数或错误查找，并查看日志能确认的会话状态。 |
+| 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计所选时段内可读取的 MCP、Skill 和工具频次。 |
+| 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读，按正文、工具参数或错误查找、定位到命中页、按项目分组、固定会话或导出 Markdown。 |
 | 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。跨项目视图按会话路径与文件身份关联产物，并对共享空间去重。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
-| 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。Cursor、Gemini CLI、Antigravity、Kiro、Warp、OpenCode Go 与 Factory Droid 也可连接各自的账号数据源。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
-| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。账号池可为三种协议分别选账号和模型。在菜单栏切换方案，已接入网关的客户端在下一次请求使用新方案，正在生成的回复继续使用原方案。已安装 LiteLLM Proxy 时可使用跨协议连接。可安装、更新或回滚本机 CPA，查看服务端报告的节点计量，并为三个客户端登记或移除 MCP 与 Skills。 |
+| 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。Cursor、Gemini CLI、Antigravity、Kiro、Warp、OpenCode Go 与 Factory Droid 也可连接各自的账号数据源。API 凭证保存在本机钥匙串，可将常用账户分别固定到菜单栏并查看额度和告警。 |
+| Agent 接入 | 为 Codex、Claude Code 和 OpenCode 生成 MCP 或模型配置，保存端点并按配置启动。账号池可为三种协议分别选账号和模型，也可导入选定的 cc-switch 上游配置。在菜单栏切换方案，已接入网关的客户端在下一次请求使用新方案，正在生成的回复继续使用原方案。已安装 LiteLLM Proxy 时可使用跨协议连接。可安装、更新或回滚本机 CPA，查看服务端报告的节点计量，并为三个客户端登记或移除 MCP 与 Skills。 |
 
 ## 安装
 
@@ -30,7 +42,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.5.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.6.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

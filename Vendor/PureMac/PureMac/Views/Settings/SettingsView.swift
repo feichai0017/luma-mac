@@ -145,6 +145,10 @@ struct GeneralSettingsView: View {
     @AppStorage("settings.general.animateInterface") private var animateInterface = true
     @AppStorage("settings.general.menuBarMonitor") private var menuBarMonitor = false
     @AppStorage(Haptics.soundEffectsKey) private var soundEffects = true
+#if SWIFT_PACKAGE
+    @AppStorage(ToolboxLanguage.key) private var toolboxLanguage = "zh-Hans"
+    @AppStorage("luma.toolbox.appearance") private var toolboxAppearance = "dark"
+#endif
     @AppStorage(AppLanguage.preferenceKey) private var appLanguageRaw = AppLanguage.current.rawValue
     private var languageNeedsRelaunch: Bool { appState.settingsNeedLanguageRestart }
     @Environment(\.interfaceMotionEnabled) private var motionEnabled
@@ -152,7 +156,17 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
-#if !SWIFT_PACKAGE
+#if SWIFT_PACKAGE
+                Picker("Appearance", selection: $toolboxAppearance) {
+                    Text("Dark").tag("dark")
+                    Text("Light").tag("light")
+                }.pickerStyle(.segmented)
+                Picker("Language", selection: $toolboxLanguage) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(LocalizedStringKey(language.displayName)).tag(language.rawValue)
+                    }
+                }.accessibilityIdentifier("toolbox.language")
+#else
                 Picker("Appearance", selection: $theme.appearance) {
                     ForEach(AppearanceMode.allCases) { appearance in
                         Label(LocalizedStringKey(appearance.label), systemImage: appearance.icon)

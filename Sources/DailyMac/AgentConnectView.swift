@@ -26,6 +26,7 @@ struct AgentConnectView: View {
             }.pickerStyle(.segmented).labelsHidden()
             if section == 4 {
                 CPAConnectorView()
+                GatewayPeerTunnelView()
                 DisclosureGroup("Claude Desktop 第三方网关") { ClaudeDesktopSetupView() }
             }
             else if section == 3 { LiteLLMConnectorView() }
@@ -33,6 +34,7 @@ struct AgentConnectView: View {
                 VStack(alignment:.leading,spacing:14) {
                     LocalGatewayView()
                     GatewayQuickStartView()
+                    GatewayPeerTunnelView()
                 }
             }
             else {

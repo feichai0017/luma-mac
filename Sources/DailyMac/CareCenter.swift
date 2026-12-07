@@ -24,7 +24,7 @@ final class CareOrganizer: ObservableObject {
         work = Task {
             let worker = Task.detached(priority:.utility) {
                 try CareFiles.scan(directory,maxFiles:thorough ? Int.max : CareFiles.fileLimit,
-                                   hashBudget:thorough ? Int64.max : CareFiles.comparisonBudget)
+                                   hashBudget:thorough ? Int64.max : CareFiles.comparisonBudget, includeDownloads: true)
             }
             do {
                 let result = try await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
@@ -67,7 +67,16 @@ final class CareOrganizer: ObservableObject {
 }
 
 private enum CareSegment: String, CaseIterable { case files = "文件整理", apps = "应用管理" }
-private enum CareFilter: String, CaseIterable { case duplicates = "重复文件", large = "大文件", old = "旧文件" }
+private enum CareFilter: String, CaseIterable { case duplicates = "重复文件", large = "大文件", old = "旧文件", downloads = "下载与安装包"
+    var hint: String {
+        switch self {
+        case .duplicates: return "内容逐字节相同，每组保留一份"
+        case .large: return "单个文件达到 100 MB"
+        case .old: return "最近 180 天没有修改"
+        case .downloads: return "按下载来源标记和安装包扩展名识别"
+        }
+    }
+}
 
 struct CareCenterView: View {
     @StateObject private var organizer = CareOrganizer()
@@ -151,7 +160,7 @@ struct CareCenterView: View {
                 HStack {
                     Picker("文件类型",selection:$filter) {
                         ForEach(CareFilter.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:290)
+                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:405)
                     Spacer()
                     Text("已检查 " + String(report.filesChecked) + " 个文件").font(.caption).foregroundStyle(LumaTheme.secondary)
                 }
@@ -194,10 +203,15 @@ struct CareCenterView: View {
 
     @ViewBuilder
     private func fileResults(_ report: CareCatalog) -> some View {
-        let files = filter == .large ? report.large : (filter == .old ? report.old : report.duplicates.flatMap(\.copies))
+        let files: [CareFile] = switch filter {
+        case .large: report.large
+        case .old: report.old
+        case .downloads: report.downloads
+        case .duplicates: report.duplicates.flatMap(\.copies)
+        }
         let selected = files.filter { organizer.selected.contains($0.url) }
         HStack {
-            Text(filter == .duplicates ? "内容逐字节相同，每组保留一份" : (filter == .large ? "单个文件达到 100 MB" : "最近 180 天没有修改"))
+            Text(filter.hint)
                 .font(.callout).foregroundStyle(LumaTheme.secondary)
             Spacer()
             Button(organizer.moving ? "移动中…" : "移至废纸篓（" + String(selected.count) + "）") { trashReview = selected }
@@ -343,6 +357,7 @@ private struct CareFileRow: View {
                 Text(file.url.deletingLastPathComponent().path).font(.caption).foregroundStyle(LumaTheme.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
+            if let source = file.downloadSource { Text(source).font(.caption2).foregroundStyle(LumaTheme.mint) }
             if showDate { Text(file.modified.formatted(date:.numeric,time:.omitted)).font(.caption).foregroundStyle(LumaTheme.secondary) }
             Text(lumaBytes(file.stamp.size)).font(.caption.monospacedDigit())
             Button {NSWorkspace.shared.activateFileViewerSelecting([file.url])} label:{Image(systemName:"arrow.up.right.square")}.buttonStyle(.plain).help("在 Finder 中查看")

@@ -2,6 +2,10 @@ import Foundation
 
 @main struct SystemHealthSmoke {
     static func main() throws {
+        let initial = SystemHealthProbe.PowerSample(percentage: 80, at: 100)
+        precondition(SystemHealthProbe.fastDischarge(since: initial, now: .init(percentage: 74, at: 700)))
+        precondition(!SystemHealthProbe.fastDischarge(since: initial, now: .init(percentage: 79, at: 700)))
+        precondition(!SystemHealthProbe.fastDischarge(since: initial, now: .init(percentage: 40, at: 7000)))
         let samples = #"{"SPBluetoothDataType":[{"device_connected":[{"Pods":{"device_batteryLevelLeft":"19%","device_batteryLevelRight":"0%","device_batteryLevelCase":"110%"}},{"Keyboard":{"device_batteryLevelMain":"62%"}}],"device_not_connected":[{"Forgotten":{"device_batteryLevelMain":"7%"}}]}]}"#
         let devices = SystemHealthProbe.devices(Data(samples.utf8))!
         precondition(devices.count == 3 && Set(devices.map(\.percentage)) == [0,19,62])

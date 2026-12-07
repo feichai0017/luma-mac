@@ -12,6 +12,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var uninstallCandidate: URL?
     private let telemetry = MenuTelemetry()
     private let popover = NSPopover()
+    private var pinnedAccounts: AccountStatusItems?
     private var item: NSStatusItem?
     private var window: NSWindow?
     private let checkLifecycle: Bool
@@ -33,6 +34,11 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             LocalGatewayModel.shared.restoreIfEnabled()
             SystemProtection.shared.restoreMonitoring()
             MacHealthMonitor.shared.restore()
+            GrowthMonitor.shared.start()
+            pinnedAccounts = AccountStatusItems(book: .shared) { [weak self] in
+                self?.showMainWindow()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenPage, object: LumaPage.accounts.rawValue) }
+            }
         }
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item = statusItem

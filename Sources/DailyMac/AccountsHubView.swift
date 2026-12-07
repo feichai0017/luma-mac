@@ -85,6 +85,9 @@ struct AccountsHubView: View {
                     }
                     Button("在独立窗口打开此账号的官方用量页") { portal = active }
                     #if !LUMA_STORE
+                    Toggle("在 Mac 菜单栏单独显示此账号", isOn: Binding(get: { active.pinnedToMenu == true }, set: { pinned in
+                        do { try book.pinToMenu(active.id, pinned: pinned) } catch { errorText = error.localizedDescription }
+                    }))
                     if active.source.usesLocalProfile { QuotaProfileControls(profile:active) }
                     #endif
                     if let percent = active.manualPercent {

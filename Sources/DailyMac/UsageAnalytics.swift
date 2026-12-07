@@ -101,6 +101,8 @@ struct UsageObservation: Sendable {
     let model: String
     let provider: String
     let amounts: UsageAmounts
+    var cwd: String? = nil
+    var pricingProvider: String? = nil
 }
 
 struct UsageFileStamp: Equatable {
@@ -164,32 +166,8 @@ actor UsageLedger {
         var coverage: [UsageCoverage] = []
         for item in UsageAnalyticsSource.allCases where source == nil || source == item {
             try Task.checkCancellation()
-            var info = UsageCoverage(source: item)
-            var unique: [String: UsageObservation] = [:]
-            func include(_ event: UsageObservation) {
-                guard event.at >= since, event.at <= now else { return }
-                // Claude streams partial copies; retain the largest metered response, then the latest.
-                if let previous = unique[event.id],
-                   (previous.amounts.total, previous.at) >= (event.amounts.total, event.at) { return }
-                unique[event.id] = event
-            }
-            if item == .opencode {
-                let database = OpenCodeDatabase.url(home: home, environment: environment)
-                try openCode.read(database, info: &info).events.forEach(include)
-            } else {
-                let root = item == .codex ? configured("CODEX_HOME", or: ".codex") : configured("CLAUDE_CONFIG_DIR", or: ".claude")
-                let files = try logs.files(source: item, root: root, since: since, now: now, info: &info)
-                var budget = Self.byteBudget
-                let readDeadline = DispatchTime.now().uptimeNanoseconds + 2_500_000_000
-                for file in files {
-                    guard DispatchTime.now().uptimeNanoseconds < readDeadline else { info.limited = true; break }
-                    try Task.checkCancellation()
-                    let data = try logs.read(file, source: item, budget: &budget, info: &info)
-                    for event in data.events { include(event) }
-                }
-                logs.prune(source: item, files: Set(files.map(\.path)))
-            }
-            for (i, event) in unique.values.enumerated() {
+            let (events, info) = try observations(source: item, since: since, now: now)
+            for (i, event) in events.enumerated() {
                 if i % 512 == 0 { try Task.checkCancellation() }
                 // The boundaries are local midnights, including 23- and 25-hour days.
                 var left = 0
@@ -224,6 +202,38 @@ actor UsageLedger {
                                     omittedModelRows: max(0, ordered.count - limit))
     }
 
+    func observations(source item: UsageAnalyticsSource, since: Date, now: Date) throws -> ([UsageObservation], UsageCoverage) {
+        var info = UsageCoverage(source: item)
+        var unique: [String: UsageObservation] = [:]
+        var conflictingPaths = Set<String>()
+        func include(_ event: UsageObservation) {
+            guard event.at >= since, event.at <= now else { return }
+            // Claude streams partial copies; retain the largest metered response, then the latest.
+            guard let previous = unique[event.id] else { unique[event.id] = event; return }
+            if let a = previous.cwd, let b = event.cwd, a != b { conflictingPaths.insert(event.id) }
+            var best = (previous.amounts.total, previous.at) >= (event.amounts.total, event.at) ? previous : event
+            best.cwd = conflictingPaths.contains(event.id) ? nil : (event.cwd ?? previous.cwd)
+            unique[event.id] = best
+        }
+        if item == .opencode {
+            let database = OpenCodeDatabase.url(home: home, environment: environment)
+            try openCode.read(database, info: &info).events.forEach(include)
+        } else {
+            let root = item == .codex ? configured("CODEX_HOME", or: ".codex") : configured("CLAUDE_CONFIG_DIR", or: ".claude")
+            let files = try logs.files(source: item, root: root, since: since, now: now, info: &info)
+            var budget = Self.byteBudget
+            let readDeadline = DispatchTime.now().uptimeNanoseconds + 2_500_000_000
+            for file in files {
+                guard DispatchTime.now().uptimeNanoseconds < readDeadline else { info.limited = true; break }
+                try Task.checkCancellation()
+                let data = try logs.read(file, source: item, budget: &budget, info: &info)
+                for event in data.events { include(event) }
+            }
+            logs.prune(source: item, files: Set(files.map(\.path)))
+        }
+        return (Array(unique.values), info)
+    }
+
     private func configured(_ variable: String, or relative: String) -> URL {
         if let path = environment[variable], path.hasPrefix("/") { return URL(fileURLWithPath: path) }
         return home.appendingPathComponent(relative)
@@ -235,4 +245,37 @@ func usageLabel(_ label: String?, fallback: String) -> String {
     guard let label, !label.isEmpty, label.utf8.count <= 150,
           !label.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return fallback }
     return label
+}
+
+// Stored only on internal observations. Aggregate usage exports never include session paths.
+func usageDirectory(_ path: String?) -> String? {
+    guard let path, path.hasPrefix("/"), path.utf8.count < 4096,
+          !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+    return path
+}
+
+struct UsageProjectResolver {
+    var cache: [String: String] = [:]
+    var limited = false
+    private var resolutionNanos: UInt64 = 0
+
+    mutating func path(_ directory: String?) -> String? {
+        guard let directory else { return nil }
+        if let known = cache[directory] { return known }
+        guard cache.count < 2048, resolutionNanos < 1_000_000_000 else { limited = true; return nil }
+        let started = DispatchTime.now().uptimeNanoseconds
+        defer { resolutionNanos += DispatchTime.now().uptimeNanoseconds - started }
+        let cwd = URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath()
+        var ancestor = cwd
+        while ancestor.path != "/" {
+            // .git can be a repository directory or a linked working-tree marker file.
+            if FileManager.default.fileExists(atPath: ancestor.appendingPathComponent(".git").path) {
+                cache[directory] = ancestor.path
+                return ancestor.path
+            }
+            ancestor.deleteLastPathComponent()
+        }
+        cache[directory] = cwd.path
+        return cwd.path
+    }
 }

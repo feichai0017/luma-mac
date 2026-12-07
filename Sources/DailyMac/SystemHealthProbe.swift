@@ -8,6 +8,21 @@ struct HealthIssue: Identifiable {
 }
 
 enum SystemHealthProbe {
+    struct PowerSample { let percentage: Int; let at: TimeInterval }
+    static func fastDischarge(since first: PowerSample, now last: PowerSample) -> Bool {
+        let seconds = last.at - first.at
+        let loss = first.percentage - last.percentage
+        return (300...1800).contains(seconds) && loss >= 4 && Double(loss) * 3600 / seconds >= 20
+    }
+
+    static func pressureLevel() -> Int32? {
+        var state: Int32 = 0
+        var size = MemoryLayout.size(ofValue: state)
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &state, &size, nil, 0) == 0,
+              [1, 2, 4].contains(state) else { return nil }
+        return state
+    }
+
     struct Device { let name: String; let component: String; let percentage: Int }
     static func devices(_ data: Data) -> [Device]? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String:Any], let adapters = object["SPBluetoothDataType"] as? [[String:Any]] else { return nil }

@@ -36,6 +36,7 @@ struct AgentArtifactsView: View {
                         .font(.callout).foregroundStyle(LumaTheme.secondary)
                 }
                 Spacer()
+                AgentCleanupHistoryButton { refresh() }.disabled(busy)
                 if busy { ProgressView().controlSize(.small) }
                 Button { refresh() } label: { Label("扫描", systemImage: "arrow.clockwise") }
                     .buttonStyle(LumaButton(primary: true)).disabled(busy)

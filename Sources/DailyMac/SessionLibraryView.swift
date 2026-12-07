@@ -2,6 +2,9 @@ import AppKit
 import SwiftUI
 
 struct SessionLibraryView: View {
+    @ObservedObject private var pins = SessionPins.shared
+    @ObservedObject private var route = SessionRoute.shared
+    @State private var recent: SessionTarget?
     @State private var index: SessionIndex?
     @State private var query = ""
     @State private var filter = "全部"
@@ -10,7 +13,13 @@ struct SessionLibraryView: View {
     @State private var selection: LocalSession?
     @State private var copiedID: String?
     @State private var sessionProvider = 0
-    @State private var contentMatches: Set<String>?
+    @State private var hits: [String: SessionHit] = [:]
+    @State private var sensitive = false
+    @State private var paths: [String: String] = [:]
+    @State private var projectFilter = "*"
+    @State private var grouped = false
+    @State private var projectRequest = 0
+    @State private var readingProjects = false
     @State private var searchingBody = false
     @State private var searchNote = ""
     @State private var searchTask: Task<Void,Never>?
@@ -20,8 +29,12 @@ struct SessionLibraryView: View {
     @State private var checking = false
     private var matches: [LocalSession] {
         (index?.rows ?? []).filter {
-            (filter == "全部" || $0.source.rawValue == filter) && (query.isEmpty || contentMatches?.contains($0.id) == true || [$0.uuid.uuidString, $0.project, $0.source.rawValue].contains { $0.localizedCaseInsensitiveContains(query) })
-        }
+            let path = paths[$0.id] ?? "?"
+            let fields = [$0.uuid.uuidString, $0.project, $0.source.rawValue, paths[$0.id] ?? ""]
+            let needle = SessionNeedle(text: query, sensitive: sensitive)
+            return (filter == "全部" || $0.source.rawValue == filter) && (projectFilter == "*" || path == projectFilter)
+                && (query.isEmpty || hits[$0.id] != nil || fields.contains { needle.range(in: $0) != nil })
+        }.sorted { pins.ids.contains($0.id) && !pins.ids.contains($1.id) }
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
@@ -42,7 +55,14 @@ struct SessionLibraryView: View {
             }
             if let index {
                 HStack {
+                    Button(readingProjects ? "正在读取项目…" : "读取项目目录") { projectRequest += 1 }
+                        .disabled(readingProjects).help("读取每份日志开头记录的工作目录")
+                    SessionProjectTools(projects: Array(Set(index.rows.map { paths[$0.id] ?? "?" })).sorted(),
+                                        filter: $projectFilter, group: $grouped)
+                }
+                HStack {
                     Picker("检索字段", selection: $scope) { ForEach(SessionSearchScope.allCases, id: \.self) { Text($0.rawValue) } }.frame(maxWidth: 170)
+                    Toggle("区分大小写", isOn: $sensitive).toggleStyle(.checkbox)
                     Button(searchingBody ? "取消搜索" : "搜索会话记录") {
                         if searchingBody { searchTask?.cancel(); searchingBody = false }
                         else { searchContent(index.rows) }
@@ -57,24 +77,32 @@ struct SessionLibraryView: View {
                 Text("当前匹配 \(matches.count) 个会话" + (index.limited ? " · 达到索引上限" : "") + (index.inaccessible ? " · 部分目录不可读" : ""))
                     .font(.caption).foregroundStyle(LumaTheme.secondary)
                 LazyVStack(alignment:.leading,spacing:0) {
-                    ForEach(matches) { row in
+                    ForEach(SessionGroup.group(matches, project: { paths[$0.id] ?? "?" }, grouped: grouped)) { section in
+                        if grouped { Text(SessionProjectTools.label(section.project)).font(.subheadline.weight(.semibold)).padding(.vertical, 6) }
+                        ForEach(section.rows) { row in
                         HStack(spacing:12) {
                             Image(systemName:row.archived ? "archivebox" : "text.bubble").foregroundStyle(LumaTheme.mint)
                             VStack(alignment:.leading,spacing:4) {
                                 Text(row.source.rawValue + (row.archived ? " · 归档" : "")).font(.headline)
-                                Text(row.project.isEmpty ? row.uuid.uuidString.lowercased() : row.project).lineLimit(1).truncationMode(.middle).font(.caption.monospaced()).foregroundStyle(LumaTheme.secondary)
+                                Text(paths[row.id].map(SessionProjectTools.label) ?? (row.project.isEmpty ? row.uuid.uuidString.lowercased() : row.project)).lineLimit(1).truncationMode(.middle).font(.caption.monospaced()).foregroundStyle(LumaTheme.secondary)
                             }
                             Spacer()
                             if let phase = phases[row.id] { Text(phase).font(.caption).foregroundStyle(LumaTheme.secondary) }
                             Text(lumaTime(row.modified)).font(.caption).foregroundStyle(LumaTheme.secondary)
-                            Button("预览") { selection = row }
+                            SessionPinButton(id: row.id)
+                            Button(hits[row.id] == nil ? "预览" : "查看命中") { selection = row }
                             Button(copiedID == row.id ? "已复制" : "复制恢复命令") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(row.command,forType:.string)
                                 copiedID = row.id
                             }
                         }.padding(.vertical,9)
+                        if let hit = hits[row.id] {
+                            Button { selection = row } label: { SessionSearchSnippet(hit: hit).font(.caption).lineLimit(2) }
+                                .buttonStyle(.plain).padding(.bottom, 6)
+                        }
                         Divider()
+                        }
                     }
                 }
             }
@@ -83,11 +111,28 @@ struct SessionLibraryView: View {
         .onChange(of:query) { _,_ in resetSearch() }
         .onChange(of:scope) { _,_ in resetSearch() }
         .onChange(of:filter) { _,_ in resetSearch() }
+        .onChange(of:sensitive) { _,_ in resetSearch() }
+        .onChange(of:projectFilter) { _,_ in resetSearch() }
+        .task(id: projectRequest) {
+            guard projectRequest > 0, let index else { return }
+            readingProjects = true
+            let worker = Task.detached(priority: .utility) {
+                var result: [String: String] = [:], resolver = UsageProjectResolver()
+                for row in index.rows {
+                    try Task.checkCancellation()
+                    let recorded = try? SessionLibrary.recordedDirectory(row)
+                    result[row.id] = resolver.path(recorded) ?? recorded ?? ""
+                }
+                return result
+            }
+            let result = try? await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled { paths = result ?? [:]; readingProjects = false }
+        }
         .onChange(of:sessionProvider) { _,_ in resetSearch() }
         .padding(20).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:18))
         .task(id:scanKey) {
             guard scanKey > 0 else { return }
-            resetSearch(); phases = [:]; activityKey = 0; checking = false; loading = true
+            resetSearch(); paths = [:]; projectFilter = "*"; projectRequest = 0; readingProjects = false; phases = [:]; activityKey = 0; checking = false; loading = true
             let worker = Task.detached(priority:.utility) { SessionLibrary.scan() }
             let result = await withTaskCancellationHandler(operation:{ await worker.value },onCancel:{worker.cancel()})
             if !Task.isCancelled { index = result; loading = false }
@@ -104,41 +149,44 @@ struct SessionLibraryView: View {
             let values = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             if !Task.isCancelled { phases = values; checking = false }
         }
-        .sheet(item:$selection) { SessionTranscript(row:$0, initialScope:scope) }
+        .task(id: route.target?.id) {
+            if let target = route.target {
+                recent = target
+                route.target = nil
+            }
+        }
+        .sheet(item: $recent) { target in
+            switch target {
+            case .local(let row): SessionTranscript(row: row, initialScope: .conversation)
+            case .openCode(let row): OpenCodeSessionPreview(row: row, initialField: .conversation)
+            }
+        }
+        .sheet(item:$selection) { row in SessionTranscript(row:row, initialScope:scope, hit:hits[row.id]) }
     }
     private func resetSearch() {
-        searchTask?.cancel(); searchingBody = false; contentMatches = nil; searchNote = ""
+        searchTask?.cancel(); searchingBody = false; hits = [:]; searchNote = ""
     }
     private func searchContent(_ rows: [LocalSession]) {
-        let needle = query, field = scope
-        let candidates = Array(rows.filter { filter == "全部" || $0.source.rawValue == filter })
+        let needle = SessionNeedle(text: query, sensitive: sensitive), field = scope
+        let candidates = rows.filter {
+            (filter == "全部" || $0.source.rawValue == filter) && (projectFilter == "*" || (paths[$0.id] ?? "?") == projectFilter)
+        }.map(SessionTarget.local)
         searchingBody = true; searchNote = "正在本机搜索…"
         searchTask = Task {
-            let worker = Task.detached(priority:.utility) { () -> (Set<String>,Int,Int) in
-                var hits = Set<String>(), checked = 0, omitted = 0
-                for row in candidates {
-                    if Task.isCancelled { break }
-                    var next: SessionLibrary.Cursor? = .init()
-                    while let cursor = next, !Task.isCancelled {
-                        guard let page = try? SessionLibrary.page(row,from:cursor,scope:field) else { omitted += 1; break }
-                        omitted += page.omitted
-                        if page.messages.contains(where:{ $0.localizedCaseInsensitiveContains(needle) }) { hits.insert(row.id); break }
-                        next = page.next
-                    }
-                    checked += 1
-                }
-                return (hits,checked,omitted)
-            }
-            let result = await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
-            guard !Task.isCancelled else { return }
-            contentMatches = result.0; searchingBody = false; searchNote = "已检查 " + String(result.1) + " 个会话，字段匹配 " + String(result.0.count) + " 个；跳过超长记录或不可读项 " + String(result.2) + " 项。"
+            let worker = Task.detached(priority: .utility) { try SessionFind.search(candidates, needle: needle, scope: field) }
+            let result = try? await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let result else { return }
+            hits = result.hits
+            searchingBody = false
+            searchNote = "已检查 \(result.checked) 个会话，匹配 \(result.hits.count) 个；略过 \(result.omitted) 项。"
         }
     }
 }
 private struct SessionTranscript: View {
     let row: LocalSession
     let initialScope: SessionSearchScope
-    @State private var scope = SessionSearchScope.conversation
+    let hit: SessionHit?
+    @State private var scope: SessionSearchScope
     @State private var activity = "未知"
     @Environment(\.dismiss) var dismiss
     @State private var messages: [String]?
@@ -149,8 +197,13 @@ private struct SessionTranscript: View {
     @State private var next: SessionLibrary.Cursor?
     @State private var skipped = 0
     @State private var directory: URL?
-    @State private var resumeStatus = ""
-    @State private var launching = false
+    init(row: LocalSession, initialScope: SessionSearchScope, hit: SessionHit? = nil) {
+        self.row = row; self.initialScope = initialScope; self.hit = hit
+        _scope = State(initialValue: initialScope)
+        _timeline = State(initialValue: hit != nil || initialScope != .conversation)
+        _cursors = State(initialValue: hit?.localCursors ?? [.init()])
+        _current = State(initialValue: hit?.page ?? 0)
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack { Text(row.source.rawValue + " · 会话预览").font(.title2.bold()); Spacer(); Button("完成") { dismiss() }.keyboardShortcut(.cancelAction) }
@@ -173,27 +226,13 @@ private struct SessionTranscript: View {
             if failed { Text("无法打开该会话，请重新读取目录。") }
             else if let messages {
                 if messages.isEmpty { Text("这部分记录中没有匹配的记录。") }
-                ScrollView { VStack(alignment:.leading,spacing:12) { ForEach(messages.indices,id:\.self) { Text(verbatim:messages[$0]).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading); Divider() } } }
+                SessionPageText(messages: messages, hit: timeline && current == hit?.page && scope == initialScope ? hit : nil)
             } else { ProgressView() }
             Spacer()
             Divider()
-            HStack {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(directory?.path ?? "默认终端目录").font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                    if !resumeStatus.isEmpty { Text(resumeStatus).font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                Button("在终端恢复") {
-                    launching = true
-                    Task {
-                        let status = await SessionTerminal.launch(row:row,directory:directory)
-                        resumeStatus = status ? "恢复命令已交给终端。" : "终端未接受命令，可返回列表复制恢复命令。"
-                        launching = false
-                    }
-                }.buttonStyle(LumaButton(primary:true)).disabled(launching || messages == nil)
-            }
+            Text(directory?.path ?? "默认终端目录").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+            SessionActionsView(target: .local(row), directory: directory, ready: messages != nil)
         }.padding(24).frame(width:650,height:480)
-        .onAppear { scope = initialScope; timeline = initialScope != .conversation }
         .onChange(of:scope) { _,field in current = 0; cursors = [.init()]; if field != .conversation { timeline = true } }
         .task(id:row.id + scope.rawValue + (timeline ? "-page-\(current)" : "-preview")) {
             let from = timeline ? cursors[current] : nil, field = scope

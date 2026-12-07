@@ -3,16 +3,27 @@ import SwiftUI
 
 /// SwiftUI resolves its labels with the host view's locale. Foundation's dynamic
 /// strings (scan results, confirmations and picker prompts) need the same table.
-private enum ToolboxLanguage {
-    static let locale = Locale(identifier: "zh-Hans")
-    static let bundle = Bundle.main.url(forResource: "zh-Hans", withExtension: "lproj")
-        .flatMap(Bundle.init(url:)) ?? .main
+enum ToolboxLanguage {
+    static let key = "luma.toolbox.language"
+    static func localization(for setting: String) -> String {
+        let languages = AppLanguage.allCases.filter { $0 != .system }.map(\.rawValue)
+        if setting == AppLanguage.system.rawValue {
+            return Bundle.preferredLocalizations(from: languages, forPreferences: Locale.preferredLanguages).first ?? "en"
+        }
+        return languages.contains(setting) ? setting : "zh-Hans"
+    }
+    static let bundles: [String: Bundle] = Dictionary(uniqueKeysWithValues: AppLanguage.allCases.compactMap { language in
+        guard let url = Bundle.main.url(forResource: language.rawValue, withExtension: "lproj"),
+              let bundle = Bundle(url: url) else { return nil }
+        return (language.rawValue, bundle)
+    })
 }
 
 extension String {
     init(localized key: String.LocalizationValue) {
-        self.init(localized: key, table: nil, bundle: ToolboxLanguage.bundle,
-                  locale: ToolboxLanguage.locale, comment: nil)
+        let language = ToolboxLanguage.localization(for: UserDefaults.standard.string(forKey: ToolboxLanguage.key) ?? "zh-Hans")
+        self.init(localized: key, table: nil, bundle: ToolboxLanguage.bundles[language] ?? .main,
+                  locale: Locale(identifier: language), comment: nil)
     }
 }
 
@@ -68,6 +79,8 @@ public final class PureMacToolSession {
 
 @MainActor
 public struct PureMacToolView: View {
+    @AppStorage(ToolboxLanguage.key) private var language = "zh-Hans"
+    @AppStorage("luma.toolbox.appearance") private var appearance = "dark"
     private let route: String
     private let onNavigate: (String) -> Void
 
@@ -78,9 +91,16 @@ public struct PureMacToolView: View {
 
     public var body: some View {
         let session = PureMacToolSession.shared
+        let lang = ToolboxLanguage.localization(for: language)
+        let scheme: ColorScheme = appearance == "light" ? .light : .dark
         MainWindow(session: session, route: route, onNavigate: onNavigate)
             .environmentObject(session.appState)
             .environmentObject(ThemeManager.shared)
+            .environment(\.locale, Locale(identifier: lang))
+            .environment(\.layoutDirection, ["ar", "fa"].contains(lang) ? .rightToLeft : .leftToRight)
+            .environment(\.colorScheme, scheme)
+            .foregroundStyle(scheme == .light ? Color.black.opacity(0.88) : Color.white.opacity(0.96))
+            .background(scheme == .light ? Color(white: 0.97) : Tint.toolBackground)
             .modifier(InterfaceMotion())
             .tint(Tint.accent)
             .onAppear { session.enter(route) }

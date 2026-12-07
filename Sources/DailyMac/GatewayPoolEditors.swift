@@ -7,6 +7,9 @@ struct GatewayIdentityEditor: View {
     @State private var name = ""
     @State private var provider = LocalGatewayProvider.openAI
     @State private var secret = ""
+    @State private var customBase = ""
+    @State private var formats: Set<GatewayTrack> = [.chat]
+    @State private var bearerForMessages = false
     @State private var code = ""
     @State private var oauth:GatewayPKCE?
     @State private var exchanging = false
@@ -18,7 +21,16 @@ struct GatewayIdentityEditor: View {
             Text("添加服务账号").font(.title2.bold())
             TextField("账号名称",text:$name)
             Picker("上游",selection:$provider) { ForEach(LocalGatewayProvider.allCases) { Text($0.rawValue).tag($0) } }
-            Text(provider.host).font(.caption.monospaced()).foregroundStyle(.secondary)
+            if provider == .custom {
+                TextField("API 基址，例如 https://api.example.com/v1", text: $customBase)
+                Text("选择上游原生支持的协议").font(.caption).foregroundStyle(.secondary)
+                ForEach(GatewayTrack.allCases) { track in
+                    Toggle(track.label, isOn: Binding(get: { formats.contains(track) }, set: {
+                        if $0 { formats.insert(track) } else { formats.remove(track) }
+                    })).toggleStyle(.checkbox)
+                }
+                if formats.contains(.messages) { Toggle("Messages 使用 Bearer 认证", isOn: $bearerForMessages) }
+            } else { Text(provider.host).font(.caption.monospaced()).foregroundStyle(.secondary) }
             if provider != .ollama {
                 if let oauth {
                     SecureField("OpenRouter 一次性授权码",text:$code)
@@ -58,7 +70,8 @@ struct GatewayIdentityEditor: View {
                 if oauth == nil {
                     Button("保存账号") {
                         do {
-                            try model.add(name:name,provider:provider,secret:provider == .ollama ? "" : secret.trimmingCharacters(in:.whitespacesAndNewlines))
+                            try model.add(name:name,provider:provider,secret:provider == .ollama ? "" : secret.trimmingCharacters(in:.whitespacesAndNewlines),
+                                          endpoint: provider == .custom ? GatewayCustomEndpoint(base: customBase.trimmingCharacters(in: .whitespacesAndNewlines), tracks: formats, bearerForMessages: bearerForMessages) : nil)
                             clear(); dismiss()
                         } catch { issue = error.localizedDescription }
                     }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (provider != .ollama && secret.isEmpty))
@@ -90,7 +103,7 @@ struct GatewayPlanEditor:View {
             TextField("方案名称，例如工作账号",text:$plan.name)
             Menu("把账号用于所有兼容路由") {
                 ForEach(model.state.identities) { account in
-                    let clients = GatewayTrack.allCases.filter { account.provider.paths.contains($0.path) }.map(\.label).joined(separator:" / ")
+                    let clients = GatewayTrack.allCases.filter { account.supports($0) }.map(\.label).joined(separator:" / ")
                     Button(account.name + " · " + clients) {
                         for track in plan.assignCompatibleRoutes(to:account) { names[track] = "" }
                     }
@@ -99,11 +112,14 @@ struct GatewayPlanEditor:View {
             ForEach(GatewayTrack.allCases) { track in
                 VStack(alignment:.leading,spacing:6) {
                     Text(track.label).font(.headline)
+                    if let link = plan.links?[track], let template = model.state.templates.first(where: { $0.id == link.template }) {
+                        Text("继承「" + template.name + "」。在此修改账号或模型将解除这个客户端的关联。").font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("服务账号",selection:Binding(get:{plan.routes[track]?.identity},set:{id in
                         plan.routes[track] = id.map { GatewayChoice(identity:$0,model:nil) }
                     })) {
                         Text("关闭此路由").tag(nil as UUID?)
-                        ForEach(model.state.identities.filter { $0.provider.paths.contains(track.path) }) { node in
+                        ForEach(model.state.identities.filter { $0.supports(track) }) { node in
                             Text(node.name + " · " + node.provider.rawValue).tag(Optional(node.id))
                         }
                     }.labelsHidden()

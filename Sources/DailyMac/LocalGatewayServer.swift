@@ -238,7 +238,7 @@ final class LocalGatewayServer: @unchecked Sendable {
             identity = route.identity
             var body = Data(buffer[boundary.upperBound...])
             while body.count < header.length { body.append(try await receive(conn)) }
-            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride:route.model,streamUsage:route.streamUsage)
+            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride:route.model,streamUsage:route.streamUsage,custom:route.endpoint)
             model = LocalGatewayHeader.modelCategory(in:request.httpBody ?? body)
             if let track = GatewayTrack(path:header.path), header.path == track.path {
                 struct PricingOptions: Decodable { let service_tier: String? }

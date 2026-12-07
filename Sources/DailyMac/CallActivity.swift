@@ -27,7 +27,7 @@ struct CallActivityReport: Encodable {
     let limited: Bool
     let noObservedClaudeSkills: [String]
     let inspectedOpenCodeRows, omittedRankingRows, omittedSkillRows: Int
-    let days = 7
+    let days: Int
 }
 
 enum CallActivity {
@@ -54,13 +54,15 @@ enum CallActivity {
             (65...90).contains(c) || (97...122).contains(c) || (48...57).contains(c) || [45,46,47,58,95].contains(c)
         }
     }
-    static func report(home:URL = FileManager.default.homeDirectoryForCurrentUser, now:Date = Date(), calendar:Calendar = .current, detailLimit: Int = .max, project: URL? = nil) throws -> CallActivityReport {
+    static func report(home:URL = FileManager.default.homeDirectoryForCurrentUser, now:Date = Date(), calendar:Calendar = .current, detailLimit: Int = .max, project: URL? = nil, days: Int = 7, source: String? = nil) throws -> CallActivityReport {
         let start = calendar.startOfDay(for:now)
-        let since = calendar.date(byAdding:.day,value:-6,to:start) ?? start
+        guard [0, 7, 30, 90].contains(days),
+              source.map({ ["Codex", "Claude Code", "OpenCode"].contains($0) }) ?? true else { throw POSIXError(.EINVAL) }
+        let since = days == 0 ? Date.distantPast : calendar.date(byAdding: .day, value: 1 - days, to: start) ?? start
         var bucket = Bucket(since:since,now:now,calendar:calendar)
         let index = SessionLibrary.scan(home:home)
         bucket.limited = index.limited || index.inaccessible
-        let rows = index.rows.filter { $0.modified >= since }
+        let rows = index.rows.filter { $0.modified >= since && (source == nil || $0.source.rawValue == source) }
         bucket.limited = bucket.limited || rows.count > 80
         let plain = ISO8601DateFormatter(), fraction = ISO8601DateFormatter()
         fraction.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
@@ -109,7 +111,7 @@ enum CallActivity {
             } catch is CancellationError { throw CancellationError() }
               catch { bucket.limited = true }
         }
-        try openCode(home:home,bucket:&bucket)
+        if source == nil || source == "OpenCode" { try openCode(home:home,bucket:&bucket) }
         let catalog = configured(home: home, project: project, limited: &bucket.limited)
         let skills = catalog.filter { $0.source == "Claude Code" && $0.kind == "Skill" }.map(\.name)
         var ranking: [CallActivityReport.Ranking] = []
@@ -122,7 +124,7 @@ enum CallActivity {
             if lhs.calls == rhs.calls { return lhs.id < rhs.id }
             return lhs.calls > rhs.calls
         }
-        let days = (0..<7).compactMap { calendar.date(byAdding:.day,value:$0,to:since) }
+        let dates = days == 0 ? bucket.daily.keys.sorted() : (0..<days).compactMap { calendar.date(byAdding:.day,value:$0,to:since) }
         let unobserved = skills.filter { !observed.contains($0) }.sorted()
         let cap = max(0, detailLimit)
         let coverage: [CallActivityReport.Coverage] = ["Codex", "Claude Code", "OpenCode"].map { client in
@@ -153,10 +155,10 @@ enum CallActivity {
             let count: Int? = value ?? (unknown ? nil : 0)
             return .init(source: entry.source, kind: entry.kind, name: entry.name, observed: count)
         }.sorted { ($0.source, $0.kind, $0.name) < ($1.source, $1.kind, $1.name) }
-        return .init(clientCoverage: coverage, installed: Array(installs.prefix(cap)), omittedInstallations: max(0, installs.count - cap), ranking:Array(ranking.prefix(cap)),daily:days.map { .init(date:$0,calls:bucket.daily[$0] ?? 0) },inspectedLogs:bucket.files,inspectedBytes:bucket.bytes,
+        return .init(clientCoverage: coverage, installed: Array(installs.prefix(cap)), omittedInstallations: max(0, installs.count - cap), ranking:Array(ranking.prefix(cap)),daily:dates.map { .init(date:$0,calls:bucket.daily[$0] ?? 0) },inspectedLogs:bucket.files,inspectedBytes:bucket.bytes,
                      limited:bucket.limited,noObservedClaudeSkills:Array(unobserved.prefix(cap)),
                      inspectedOpenCodeRows:bucket.openCodeRows, omittedRankingRows:max(0, ranking.count - cap),
-                     omittedSkillRows:max(0, unobserved.count - cap))
+                     omittedSkillRows:max(0, unobserved.count - cap), days: days)
     }
 
     private static func configured(home: URL, project: URL?, limited: inout Bool) -> Set<Key> {

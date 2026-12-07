@@ -56,6 +56,79 @@ private actor FixtureCalls {
         let b = try pool.add(name:"个人 Claude",provider:.anthropic,secret:"fixture-Claude-B")
         let or = try pool.add(name:"个人 OpenRouter",provider:.openRouter,secret:"fixture-OR")
         func choice(_ identity:GatewayIdentity,_ model:String? = nil) -> GatewayChoice { .init(identity:identity.id,model:model) }
+        var template = GatewayProviderTemplate(name: "Shared", identity: old.id, model: "default-1")
+        try pool.saveTemplate(template)
+        let inherited = GatewayTemplateLink(template: template.id)
+        let overrides = GatewayTemplateLink(template: template.id, accountOverride: a.id, modelOverride: "claude-fixed")
+        let distributed: [GatewayTrack:GatewayTemplateLink] = [.responses: inherited, .chat: inherited, .messages: overrides]
+        try pool.distribute(template.id, to: template.id, links: distributed)
+        let firstDistribution = pool.state
+        try pool.distribute(template.id, to: template.id, links: distributed) { _ in fatalError("repeated distribute resolved new credentials") }
+        precondition(pool.state == firstDistribution && pool.state.plans.count == 1)
+        guard let served = pool.state.activePlan else { fatalError("Template failed to create routes") }
+        let initialRoutes = try pool.snapshot(served, interactive: false)
+        precondition(initialRoutes[.responses]?.key == "fixture-A" && initialRoutes[.messages]?.model == "claude-fixed")
+        template.identity = new.id; template.model = "default-2"
+        do {
+            try pool.saveTemplate(template) { _ in throw GatewayPoolError("fixture locked") }
+            fatalError("partial live edit")
+        } catch {}
+        precondition(pool.state == firstDistribution)
+        try pool.saveTemplate(template)
+        let refreshed = GatewayPool(defaults: isolated, vault: vault)
+        let after = try refreshed.snapshot(refreshed.state.activePlan!, interactive: false)
+        precondition(after[.responses]?.key == "fixture-B" && after[.chat]?.model == "default-2" && after[.messages]?.key == "fixture-Claude-A")
+        do { try pool.distribute(template.id, to: template.id, links: [.messages: inherited]); fatalError("incompatible distribution accepted") } catch {}
+        try pool.unlinkTemplate(template.id, plan: template.id, track: .chat)
+        template.model = "v3"
+        try pool.saveTemplate(template)
+        precondition(pool.state.activePlan?.routes[.chat]?.model == "default-2" && pool.state.activePlan?.routes[.responses]?.model == "v3")
+        var independent = pool.state.activePlan!
+        independent.routes[.responses] = choice(new, "manual")
+        try pool.save(independent)
+        precondition(pool.state.activePlan?.links?[.responses] == nil && pool.state.activePlan?.links?[.messages] != nil)
+        let retainedRoutes = pool.state.activePlan?.routes
+        try pool.removeTemplate(template.id)
+        precondition(pool.state.templates.isEmpty && pool.state.activePlan?.links?.isEmpty == true && pool.state.activePlan?.routes == retainedRoutes)
+        try pool.removePlan(template.id)
+        print("PASS shared upstream template across 3 clients; idempotence, account/model overrides, atomic updates, incompatible protocols, unlink and removal")
+        let customEndpoint = GatewayCustomEndpoint(base: "https://fixture.invalid/supplier/v1", tracks: Set(GatewayTrack.allCases))
+        for bad in ["http://fixture.invalid/v1", "https://name:secret@fixture.invalid/v1", "https://fixture.invalid/v1?key=private", "https://fixture.invalid/../v1"] {
+            do { try GatewayCustomEndpoint(base: bad, tracks: [.chat]).validate(); fatalError("unacceptable endpoint") } catch {}
+        }
+        let separate = try pool.add(name: "Custom fixture", provider: .custom, secret: "fixture-separate", endpoint: customEndpoint)
+        let price = GatewayTariff(provider: nil, model: "fixture-x", input: 2, cached: 1, output: 4, cacheWrite: 3)
+        var customTemplate = GatewayProviderTemplate(name: "Shared endpoint", identity: separate.id, model: "fixture-x",
+                                                    library: [.init(id: "fixture-x", rate: price)])
+        try pool.saveTemplate(customTemplate)
+        let choices = Dictionary(uniqueKeysWithValues: GatewayTrack.allCases.map { ($0, GatewayTemplateLink(template: customTemplate.id)) })
+        try pool.distribute(customTemplate.id, to: customTemplate.id, links: choices)
+        let templateRoutes = try pool.snapshot(pool.state.activePlan!, interactive: false)
+        for (track, route) in templateRoutes {
+            let body = Data(#"{"model":"fixture"}"#.utf8)
+            let header = LocalGatewayHeader(length: body.count, path: track.path, beta: nil, betaQuery: false)
+            let request = try header.upstream(provider: route.provider, key: route.key, body: body, modelOverride: route.model, custom: route.endpoint)
+            precondition(request.url?.absoluteString == "https://fixture.invalid/supplier" + track.path)
+            precondition(request.value(forHTTPHeaderField: track == .messages ? "x-api-key" : "Authorization") == (track == .messages ? "fixture-separate" : "Bearer fixture-separate"))
+            precondition(route.rates.first?.input == 2 && route.rates.first?.provider == .custom)
+        }
+        var bearerEndpoint = customEndpoint
+        bearerEndpoint.bearerForMessages = true
+        let header = LocalGatewayHeader(length: 2, path: GatewayTrack.messages.path, beta: nil, betaQuery: false)
+        let tokenAuth = try header.upstream(provider: .custom, key: "fixture-token", body: Data("{}".utf8), custom: bearerEndpoint)
+        precondition(tokenAuth.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" && tokenAuth.value(forHTTPHeaderField: "x-api-key") == nil)
+        customTemplate.library = [.init(id: "fixture-x", rate: nil)]
+        var switchedPrices = false
+        try pool.saveTemplate(customTemplate) { next in
+            switchedPrices = true
+            let future = try pool.snapshot(next.activePlan!, interactive: false, configuration: next)
+            precondition(future.values.allSatisfy { $0.rates.isEmpty })
+        }
+        precondition(switchedPrices && templateRoutes[.messages]?.rates.first?.input == 2)
+        try pool.removeTemplate(customTemplate.id)
+        try pool.removePlan(customTemplate.id)
+        try pool.removeIdentity(separate.id)
+        print("PASS custom endpoint path and protocol, dedicated credentials, model library and live template pricing updates")
         let work = GatewayPlan(id:UUID(),name:"工作",routes:[.responses:choice(old,"gpt-work"),.messages:choice(a),.chat:choice(old)])
         let personal = GatewayPlan(id:UUID(),name:"个人",routes:[.responses:choice(new,"gpt-home"),.messages:choice(b,"claude-home"),.chat:choice(or,"test/fixture")])
         try pool.save(work); try pool.save(personal)

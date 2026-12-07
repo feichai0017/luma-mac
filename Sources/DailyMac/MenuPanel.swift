@@ -9,6 +9,7 @@ struct MenuPanel: View {
     let quit: () -> Void
     var openHealth: (() -> Void)? = nil
     @ObservedObject private var health = MacHealthMonitor.shared
+    @State private var contentHeight: CGFloat = 570
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var agents: [LocalAgentUsage] {
@@ -16,7 +17,8 @@ struct MenuPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 LumaEmblem().frame(width: 24, height: 26)
                 Text("栖光").font(.system(size: 19, weight: .semibold))
@@ -91,6 +93,8 @@ struct MenuPanel: View {
                         Label("Agent 用量",systemImage:"arrow.up.right.square").font(.system(size:13,weight:.semibold))
                     }.buttonStyle(.plain).help("打开 AI 工作区")
                     Spacer()
+                    Button("项目成本") { showPage(.projectCosts) }
+                        .buttonStyle(.plain).foregroundStyle(LumaTheme.warm)
                     Text(engine.isLoadingUsage ? "正在读取…" : "本机记录").font(.caption2)
                         .foregroundStyle(LumaTheme.secondary)
                 }
@@ -111,6 +115,8 @@ struct MenuPanel: View {
             }
             .padding(.horizontal, 2)
 
+            SessionRecentMenu { showPage(.sessions) }
+            GrowthMenuSummary(open: { showPage(.growth) })
             AccountMenuSummaryView()
             if engine.isScanning {
                 ProgressView(value: engine.progress).progressViewStyle(.linear)
@@ -147,7 +153,13 @@ struct MenuPanel: View {
                 Text(error).font(.caption2).foregroundStyle(LumaTheme.warm).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(17).frame(width: 346)
+          .padding(17).frame(width: 346)
+          .background(GeometryReader { geo in
+              Color.clear.preference(key: PanelHeight.self, value: geo.size.height)
+          })
+        }
+        .onPreferenceChange(PanelHeight.self) { if $0 > 0 { contentHeight = $0 } }
+        .frame(width: 346, height: min(contentHeight, max(300, (NSScreen.main?.visibleFrame.height ?? 800) - 50)))
         .foregroundStyle(LumaTheme.text).background(LumaTheme.base)
         .preferredColorScheme(.dark)
     }
@@ -155,6 +167,11 @@ struct MenuPanel: View {
     private var diskFree: Double {
         guard telemetry.disk.totalBytes > 0 else { return 0 }
         return Double(telemetry.disk.availableBytes) / Double(telemetry.disk.totalBytes)
+    }
+
+    private func showPage(_ page: LumaPage) {
+        openWindow()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenPage, object: page.rawValue) }
     }
 
     private var loginLabel: String {
@@ -211,4 +228,9 @@ private struct MeterFill: View {
             }
         }.frame(height: 4)
     }
+}
+
+private struct PanelHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

@@ -87,15 +87,34 @@ enum SessionLibrary {
     }
 
     static func directory(_ row: LocalSession, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> URL? {
-        let (handle,_) = try opened(row, home:home)
-        guard let prefix = try handle.read(upToCount: 256 * 1024) else { return nil }
-        for line in prefix.split(separator:10).prefix(40) {
-            guard let obj = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String:Any] else { continue }
-            let raw = (obj["cwd"] as? String) ?? ((obj["payload"] as? [String:Any])?["cwd"] as? String)
-            if let raw, raw.hasPrefix("/"), !raw.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
-                let url = URL(fileURLWithPath:raw,isDirectory:true)
-                if (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true { return url }
+        guard let path = try recordedDirectory(row, home: home) else { return nil }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        return (try? directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? directory : nil
+    }
+
+    static func recordedDirectory(_ row: LocalSession, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> String? {
+        let (handle, _) = try opened(row, home: home)
+        defer { try? handle.close() }
+        var remaining = 256 * 1024, inspected = 0, buffer = Data()
+        while remaining > 0 && inspected < 40 {
+            try Task.checkCancellation()
+            let chunk = try handle.read(upToCount: min(remaining, 8192)) ?? Data()
+            remaining -= chunk.count
+            buffer.append(chunk)
+            while inspected < 40 {
+                let newline = buffer.firstIndex(of: 10)
+                guard newline != nil || (chunk.isEmpty && !buffer.isEmpty) else { break }
+                let end = newline ?? buffer.endIndex
+                let line = buffer[buffer.startIndex..<end]
+                inspected += 1
+                if let obj = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] {
+                    let raw = (obj["cwd"] as? String) ?? ((obj["payload"] as? [String: Any])?["cwd"] as? String)
+                    if let raw, raw.hasPrefix("/"), raw.utf8.count < 4096,
+                       !raw.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) { return raw }
+                }
+                buffer.removeSubrange(buffer.startIndex..<(newline.map { buffer.index(after: $0) } ?? end))
             }
+            if chunk.isEmpty { break }
         }
         return nil
     }
@@ -120,7 +139,10 @@ enum SessionLibrary {
     }
 
     private static func message(from data: Data, source: LocalSession.Source) -> String? {
-        guard let object = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { return nil }
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return message(in: object, source: source)
+    }
+    private static func message(in object: [String: Any], source: LocalSession.Source) -> String? {
         let body: [String:Any]
         if source == .codex, object["type"] as? String == "response_item",
            let payload = object["payload"] as? [String:Any], payload["type"] as? String == "message" { body = payload }
@@ -142,9 +164,8 @@ enum SessionLibrary {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    private static func record(_ line: Data, source: LocalSession.Source, scope: SessionSearchScope) -> String? {
-        if scope == .conversation { return message(from: line, source: source) }
-        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return nil }
+    private static func record(_ object: [String: Any], source: LocalSession.Source, scope: SessionSearchScope) -> String? {
+        if scope == .conversation { return message(in: object, source: source) }
         if source == .codex {
             guard let body = object["payload"] as? [String: Any], let type = body["type"] as? String else { return nil }
             if scope == .arguments, object["type"] as? String == "response_item",
@@ -240,9 +261,13 @@ enum SessionLibrary {
                 else if !skipping { line.removeAll(); skipping = true; page.omitted += 1 }
                 let complete = end != nil || offset == UInt64(size)
                 if complete {
-                    if !skipping, let message = record(line, source: row.source, scope: scope) {
-                        displayed += message.utf8.count
-                        page.messages.append(message)
+                    if !skipping && !line.isEmpty {
+                        if let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] {
+                            if let message = record(object, source: row.source, scope: scope) {
+                                displayed += message.utf8.count
+                                page.messages.append(message)
+                            }
+                        } else { page.omitted += 1 }
                     }
                     line.removeAll(keepingCapacity:true); skipping = false
                 }

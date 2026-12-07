@@ -1,7 +1,10 @@
 import AppKit
 import SwiftUI
 
-extension Notification.Name { static let lumaOpenUsage = Notification.Name("org.lumaworkbench.openUsage") }
+extension Notification.Name {
+    static let lumaOpenUsage = Notification.Name("org.lumaworkbench.openUsage")
+    static let lumaOpenPage = Notification.Name("org.lumaworkbench.openPage")
+}
 
 struct StudioHeader: View {
     let openArtifacts: () -> Void
@@ -43,37 +46,64 @@ struct StudioHeader: View {
 struct StudioShortcuts: View {
     let go: (LumaPage) -> Void
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text("AI 工作区").font(.headline)
-            HStack(spacing:10) {
-                shortcut(.agents,"Token 与费用",LumaTheme.lavender)
-                shortcut(.artifacts,"缓存与中间文件",LumaTheme.mint)
-                shortcut(.accounts,"余额与限额",LumaTheme.warm)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("项目工作台").font(.headline)
+            HStack(spacing: 12) {
+                ProjectShortcut(page: .growth, hint: "追踪文件与项目占用", open: go)
+                ProjectShortcut(page: .recovery, hint: "查看收据并放回文件", open: go)
+                ProjectShortcut(page: .projectCosts, hint: "核对 AI 开销与预算", open: go)
             }
         }
     }
-    private func shortcut(_ page:LumaPage,_ hint:String,_ color:Color) -> some View {
-        Button { go(page) } label: {
-            HStack(spacing:10) {
-                Image(systemName:page.icon).font(.system(size:16,weight:.medium))
-                    .foregroundStyle(color).frame(width:35,height:35)
-                    .background(color.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
-                VStack(alignment:.leading,spacing:4) {
-                    Text(page.label).font(.system(size:14,weight:.semibold))
-                    Text(hint).font(.caption).foregroundStyle(LumaTheme.secondary)
-                }
-                Spacer(minLength:0)
-                Image(systemName:"arrow.up.right").font(.caption2.weight(.medium)).foregroundStyle(color.opacity(0.8))
+}
+
+private struct ProjectShortcut: View {
+    let page: LumaPage
+    let hint: String
+    let open: (LumaPage) -> Void
+    @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tint = page.accent
+        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        Button { open(page) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: page.icon)
+                        .font(.system(size: 21, weight: .medium))
+                        .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
+                        .symbolEffect(.bounce, options: .nonRepeating, value: hover && !reduceMotion)
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(tint.opacity(hover ? 1 : 0.65))
+                        .offset(x: hover && !reduceMotion ? 2 : 0, y: hover && !reduceMotion ? -2 : 0)
+                }.padding(.bottom, 8)
+                Text(page.label).font(.system(size: 16, weight: .semibold))
+                Text(hint).font(.caption).foregroundStyle(LumaTheme.secondary)
             }
-            .padding(12).frame(maxWidth:.infinity)
+            .padding(15).frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
-                shape.fill(LumaTheme.panel)
-                shape.fill(LinearGradient(colors:[color.opacity(0.07),.clear],
-                                          startPoint:.topLeading,endPoint:.bottomTrailing))
-                shape.strokeBorder(LumaTheme.line,lineWidth:0.8)
+                shape.fill(LinearGradient(colors: [tint.opacity(0.16), LumaTheme.panel],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                GeometryReader { bounds in
+                    ZStack {
+                        ForEach(0..<3) { index in
+                            Circle().stroke(tint.opacity(hover ? 0.17 : 0.09), lineWidth: 1)
+                                .frame(width: CGFloat(56 + index * 25), height: CGFloat(56 + index * 25))
+                        }
+                    }
+                    .position(x: bounds.size.width - 18, y: 4)
+                    .scaleEffect(hover && !reduceMotion ? 1.12 : 1, anchor: .topTrailing)
+                }.clipShape(shape).accessibilityHidden(true)
             }
-        }.buttonStyle(WorkspaceRowStyle())
+            .overlay(shape.strokeBorder(tint.opacity(hover ? 0.55 : 0.22), lineWidth: 0.8))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .offset(y: hover && !reduceMotion ? -2 : 0)
+        .onHover { hover = $0 }
+        .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.13), value: hover)
         .accessibilityIdentifier("overview.shortcut." + page.rawValue)
     }
 }
@@ -102,7 +132,7 @@ enum WorkspaceDestination: Identifiable {
     }
     var context: String {
         switch self {
-        case .page(let page): return "⌘ " + String(page.shortcut.character)
+        case .page(let page): return page.shortcutLabel
         case .tool(let tool): return "工具箱 · " + tool.category
         }
     }

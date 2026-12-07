@@ -7,10 +7,12 @@ enum LocalGatewayProvider: String, CaseIterable, Identifiable, Codable {
     case deepseek = "DeepSeek"
     case ollama = "Ollama"
     case openRouter = "OpenRouter"
+    case custom = "自定义 API"
     var id: Self { self }
 
     var paths: [String] {
         switch self {
+        case .custom: return ["/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/v1/chat/completions"]
         case .openAI: return ["/v1/responses", "/v1/chat/completions"]
         case .anthropic: return ["/v1/messages", "/v1/messages/count_tokens"]
         case .deepseek, .ollama, .openRouter: return ["/v1/chat/completions"]
@@ -19,12 +21,41 @@ enum LocalGatewayProvider: String, CaseIterable, Identifiable, Codable {
 
     var host: String {
         switch self {
+        case .custom: return ""
         case .openAI: return "api.openai.com"
         case .anthropic: return "api.anthropic.com"
         case .deepseek: return "api.deepseek.com"
         case .ollama: return "127.0.0.1:11434"
         case .openRouter: return "openrouter.ai"
         }
+    }
+}
+
+struct GatewayCustomEndpoint: Codable, Equatable {
+    var base: String
+    var tracks: Set<GatewayTrack>
+    var bearerForMessages: Bool?
+
+    func validate() throws {
+        guard !tracks.isEmpty, base.utf8.count <= 2048, let parts = URLComponents(string: base),
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil, parts.query == nil,
+              parts.fragment == nil, parts.port.map({ (1...65535).contains($0) }) ?? true,
+              !base.contains("\\"), !base.contains("%"), !base.contains(where: { $0.isWhitespace }),
+              !parts.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              parts.scheme == "https" || (parts.scheme == "http" && ["127.0.0.1", "[::1]", "::1"].contains(host)) else {
+            throw GatewayPoolError("请使用 HTTPS API 基址或本机回环 HTTP 地址，并选择上游支持的协议。")
+        }
+    }
+    func url(path: String, beta: Bool) throws -> URL {
+        try validate()
+        guard let track = GatewayTrack(path: path), tracks.contains(track),
+              var parts = URLComponents(string: base) else { throw LocalGatewayError(503) }
+        // The supplied base already includes the API prefix (for example /v1).
+        let stem = parts.path.hasSuffix("/") ? String(parts.path.dropLast()) : parts.path
+        parts.path = stem + String(path.dropFirst(3))
+        if beta { parts.queryItems = [URLQueryItem(name: "beta", value: "true")] }
+        guard let url = parts.url else { throw LocalGatewayError(400) }
+        return url
     }
 }
 
@@ -111,7 +142,7 @@ struct LocalGatewayHeader {
         return difference == 0
     }
 
-    func upstream(provider: LocalGatewayProvider, key: String, body: Data, modelOverride: String? = nil, streamUsage: Bool = false) throws -> URLRequest {
+    func upstream(provider: LocalGatewayProvider, key: String, body: Data, modelOverride: String? = nil, streamUsage: Bool = false, custom: GatewayCustomEndpoint? = nil) throws -> URLRequest {
         guard provider.paths.contains(path), body.count == length else { throw LocalGatewayError(400) }
         let remotePath: String
         switch provider {
@@ -119,7 +150,13 @@ struct LocalGatewayHeader {
         case .openRouter: remotePath = "/api" + path
         default: remotePath = path
         }
-        let url = URL(string: (provider == .ollama ? "http://" : "https://") + provider.host + remotePath + (betaQuery ? "?beta=true" : ""))!
+        let url: URL
+        if provider == .custom {
+            guard let custom else { throw LocalGatewayError(503) }
+            url = try custom.url(path: path, beta: betaQuery)
+        } else {
+            url = URL(string: (provider == .ollama ? "http://" : "https://") + provider.host + remotePath + (betaQuery ? "?beta=true" : ""))!
+        }
         var request = URLRequest(url: url, timeoutInterval: 180)
         request.httpMethod = "POST"
         if let modelOverride {
@@ -137,14 +174,13 @@ struct LocalGatewayHeader {
             }
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        switch provider {
-        case .openAI, .deepseek, .openRouter: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        case .anthropic:
-            request.setValue(key, forHTTPHeaderField: "x-api-key")
+        if provider == .anthropic || (provider == .custom && GatewayTrack(path: path) == .messages) {
+            if provider == .custom && custom?.bearerForMessages == true {
+                request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            } else { request.setValue(key, forHTTPHeaderField: "x-api-key") }
             if let beta { request.setValue(beta, forHTTPHeaderField: "anthropic-beta") }
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        case .ollama: break
-        }
+        } else if provider != .ollama { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         return request
     }
 

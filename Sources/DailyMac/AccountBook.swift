@@ -60,6 +60,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     var quotaScope: String?
     var plan: String = ""
     var manualPercent: Decimal?
+    var pinnedToMenu: Bool?
     var manualReset: Date?
     var manualObserved: Date?
     var threshold: Decimal?
@@ -166,6 +167,13 @@ struct AccountBookState: Codable {
         guard let data = try? JSONEncoder().encode(new) else { throw AccountFailure.persistence }
         defaults.set(data, forKey: Self.storageKey)
         state = new
+    }
+
+    func pinToMenu(_ id: UUID, pinned: Bool) throws {
+        guard let index = state.profiles.firstIndex(where: { $0.id == id }) else { throw AccountFailure.input }
+        var new = state
+        new.profiles[index].pinnedToMenu = pinned
+        try persist(new)
     }
 
     func activate(_ id: UUID) throws {

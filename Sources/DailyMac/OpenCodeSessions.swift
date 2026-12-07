@@ -9,6 +9,7 @@ struct OpenCodeSession: Sendable, Identifiable {
     let archived: Bool
 
     var command: String {
+        if directory.isEmpty { return "opencode --session " + id }
         let quoted = "'" + directory.replacingOccurrences(of: "'", with: "'\\''") + "'"
         return "cd -- \(quoted) && opencode --session \(id)"
     }
@@ -43,8 +44,8 @@ enum OpenCodeSessions {
                 guard status == SQLITE_ROW else { throw OpenCodeDatabase.ReadError.unavailable }
                 seen += 1
                 if seen > 500 { index.limited = true; break }
-                guard let id = text(cursor, 0), validID(id), let directory = text(cursor, 2), directory.hasPrefix("/"),
-                      directory.utf8.count <= 4096, !directory.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { continue }
+                guard let id = text(cursor, 0), validID(id) else { continue }
+                let directory = usageDirectory(text(cursor, 2)) ?? ""
                 let time = sqlite3_column_int64(cursor, 3)
                 guard time > 0 else { continue }
                 let title = String((text(cursor, 1) ?? "").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
@@ -134,14 +135,7 @@ enum OpenCodeSessions {
         var more = false
     }
 
-    static func page(id:String, number:Int, home:URL = FileManager.default.homeDirectoryForCurrentUser,
-                     environment:[String:String] = ProcessInfo.processInfo.environment, field: Field = .conversation) throws -> TextPage {
-        guard validID(id), (0...1_000_000).contains(number) else { throw OpenCodeDatabase.ReadError.incompatible }
-        let db = try OpenCodeDatabase(OpenCodeDatabase.url(home:home,environment:environment))
-        let query: String
-        switch field {
-        case .conversation:
-            query = """
+    private static let conversationQuery = """
             SELECT json_extract(m.data,'$.role'), json_extract(p.data,'$.text')
             FROM part p JOIN message m ON p.message_id=m.id AND m.session_id=p.session_id
             WHERE p.session_id=?1 AND
@@ -151,8 +145,51 @@ enum OpenCodeSessions {
                     THEN json_extract(p.data,'$.type')='text' AND json_type(p.data,'$.text')='text'
                         AND COALESCE(json_extract(p.data,'$.synthetic'),0)=0
                         AND COALESCE(json_extract(p.data,'$.ignored'),0)=0 ELSE 0 END
-            ORDER BY p.time_created,p.id LIMIT 17 OFFSET ?2
+            ORDER BY p.time_created,p.id
             """
+
+    // Hold one read transaction while emitting bounded pages, including long transcripts.
+    static func streamConversation(id: String, database: OpenCodeDatabase,
+                                   consume: ([String]) throws -> Bool) throws -> Bool {
+        guard validID(id) else { throw OpenCodeDatabase.ReadError.incompatible }
+        return try database.statement(conversationQuery) { cursor in
+            guard sqlite3_bind_text(cursor,1,id,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK else {
+                throw OpenCodeDatabase.ReadError.unavailable
+            }
+            var page: [String] = []
+            var bytes = 0
+            while true {
+                try Task.checkCancellation()
+                let status = sqlite3_step(cursor)
+                if status == SQLITE_DONE {
+                    return page.isEmpty ? true : try consume(page)
+                }
+                if status == SQLITE_INTERRUPT {
+                    try Task.checkCancellation()
+                    if !page.isEmpty { _ = try consume(page) }
+                    return false
+                }
+                guard status == SQLITE_ROW, let role = text(cursor,0), let body = text(cursor,1) else {
+                    throw OpenCodeDatabase.ReadError.unavailable
+                }
+                page.append((role == "user" ? "你　" : "OpenCode　") + body)
+                bytes += body.utf8.count
+                if page.count >= 16 || bytes >= 128 * 1024 {
+                    guard try consume(page) else { return false }
+                    page.removeAll(keepingCapacity: true); bytes = 0
+                }
+            }
+        }
+    }
+
+    static func page(id:String, number:Int, home:URL = FileManager.default.homeDirectoryForCurrentUser,
+                     environment:[String:String] = ProcessInfo.processInfo.environment, field: Field = .conversation) throws -> TextPage {
+        guard validID(id), (0...1_000_000).contains(number) else { throw OpenCodeDatabase.ReadError.incompatible }
+        let db = try OpenCodeDatabase(OpenCodeDatabase.url(home:home,environment:environment))
+        let query: String
+        switch field {
+        case .conversation:
+            query = conversationQuery + " LIMIT 17 OFFSET ?2"
         case .arguments, .errors:
             let condition = field == .arguments ? "json_type(p.data,'$.state.input') IN ('object','array','text')" : "json_extract(p.data,'$.state.status')='error' AND json_type(p.data,'$.state.error') IS NOT NULL"
             let value = field == .arguments ? "json_extract(p.data,'$.state.input')" : "json_extract(p.data,'$.state.error')"

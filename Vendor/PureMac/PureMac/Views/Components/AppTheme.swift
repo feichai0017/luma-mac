@@ -60,7 +60,9 @@ final class ThemeManager: ObservableObject {
 enum Tint {
 #if SWIFT_PACKAGE
     static let accent = Color(red: 0.796, green: 0.715, blue: 1.0)
-    static let toolBackground = Color(red: 0.125, green: 0.119, blue: 0.164)
+    static let toolBackground = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? NSColor(white: 0.97, alpha: 1) : NSColor(red: 0.125, green: 0.119, blue: 0.164, alpha: 1)
+    })
 #else
     static let accent = Color(nsColor: .controlAccentColor)
     static let toolBackground = Color(nsColor: .windowBackgroundColor)

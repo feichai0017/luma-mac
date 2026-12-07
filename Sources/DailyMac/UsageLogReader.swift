@@ -111,7 +111,7 @@ final class UsageLogReader {
             guard !line.isEmpty, offset == 0 || index > 0 else { continue }
             guard line.count <= 1_048_576 else { dataset.limited = true; continue }
             if source == .codex {
-                guard line.range(of: Self.turnMark) != nil || line.range(of: Self.tokenMark) != nil else { continue }
+                guard line.range(of: Self.turnMark) != nil || line.range(of: Self.tokenMark) != nil || line.range(of: Self.sessionMark) != nil else { continue }
                 if let event = codex(line, state: &state, unverified: &dataset.unverified) { dataset.events.append(event) }
             } else if line.range(of: Self.usageMark) != nil, let event = claude(line, unverified: &dataset.unverified) {
                 dataset.events.append(event)
@@ -124,12 +124,16 @@ final class UsageLogReader {
         return dataset
     }
 
+    private static let sessionMark = Data(#""session_meta""#.utf8)
     private static let turnMark = Data("\"turn_context\"".utf8)
     private static let tokenMark = Data("\"last_token_usage\"".utf8)
     private static let usageMark = Data("\"usage\"".utf8)
     private struct TurnState {
         var id: String?
         var model: String?
+        var cwd: String?
+        var sessionDirectory: String?
+        var pricingProvider: String?
         var lastIn: Int64 = 0
         var lastOut: Int64 = 0
     }
@@ -142,11 +146,11 @@ final class UsageLogReader {
         struct Message: Decodable { let id, model: String?; let usage: Counters? }
         struct Payload: Decodable {
             struct Info: Decodable { let last_token_usage, total_token_usage: Counters? }
-            let type, turn_id, model: String?
+            let type, turn_id, model, cwd, model_provider: String?
             let info: Info?
         }
         let type: String
-        let timestamp, requestId: String?
+        let timestamp, requestId, cwd: String?
         let isApiErrorMessage: Bool?
         let message: Message?
         let payload: Payload?
@@ -160,7 +164,14 @@ final class UsageLogReader {
 
     private func codex(_ line: Data, state: inout TurnState, unverified: inout Int) -> UsageObservation? {
         guard let row = try? decoder.decode(Row.self, from: line), let p = row.payload else { return nil }
+        if row.type == "session_meta" {
+            state.sessionDirectory = usageDirectory(p.cwd)
+            state.cwd = state.sessionDirectory
+            state.pricingProvider = p.model_provider
+            return nil
+        }
         if row.type == "turn_context" {
+            state.cwd = p.cwd == nil ? state.sessionDirectory : usageDirectory(p.cwd)
             state.id = p.turn_id.flatMap { $0.isEmpty || $0.utf8.count > 256 ? nil : $0 }
             state.model = p.model
             return nil
@@ -179,7 +190,7 @@ final class UsageLogReader {
               let id = state.id, let at = date(row.timestamp) else { unverified += 1; return nil }
         let amounts = UsageAmounts(uncachedInput: last.input_tokens - read, cacheRead: read, output: last.output_tokens, events: 1)
         return UsageObservation(id: "\(id)/\(totals.input_tokens)/\(totals.output_tokens)", at: at,
-                                model: usageLabel(state.model, fallback: "Unknown"), provider: "Codex", amounts: amounts)
+                                model: usageLabel(state.model, fallback: "Unknown"), provider: "Codex", amounts: amounts, cwd: state.cwd, pricingProvider: state.pricingProvider)
     }
 
     private func claude(_ line: Data, unverified: inout Int) -> UsageObservation? {
@@ -192,6 +203,6 @@ final class UsageLogReader {
         let amounts = UsageAmounts(uncachedInput: u.input_tokens, cacheRead: read, cacheWrite: write, output: u.output_tokens, events: 1)
         guard amounts.total > 0 else { return nil }
         return UsageObservation(id: id, at: at, model: usageLabel(message.model, fallback: "Unknown"),
-                                provider: "Claude Code", amounts: amounts)
+                                provider: "Claude Code", amounts: amounts, cwd: usageDirectory(row.cwd))
     }
 }

@@ -24,20 +24,26 @@ final class UsageOpenCodeReader {
         guard let database = try? OpenCodeDatabase(url) else { info.unavailable = true; return UsageDataset() }
         defer { withExtendedLifetime(database) {} }
         let db = database.handle
-        // The fixed projection never returns prompts, message parts, session paths or titles.
+        // Read metering fields and a working directory; never select conversation text.
         // OpenCode Session.getUsage stores output net of reasoning and input net of cache.
-        let sql = """
-            SELECT id, time_created,
-              CASE WHEN length(CAST(data AS BLOB)) <= 1048576 AND json_valid(data)
-                   THEN json_extract(data, '$.role', '$.providerID', '$.modelID',
+        let projection = """
+            SELECT m.id, m.time_created,
+              CASE WHEN length(CAST(m.data AS BLOB)) <= 1048576 AND json_valid(m.data)
+                   THEN json_extract(m.data, '$.role', '$.providerID', '$.modelID',
                      '$.tokens.input', '$.tokens.output', '$.tokens.reasoning',
                      '$.tokens.cache.read', '$.tokens.cache.write', '$.cost')
               END
-            FROM message ORDER BY rowid DESC LIMIT \(Self.rows + 1)
             """
+        let localPath = "CASE WHEN length(CAST(m.data AS BLOB)) <= 1048576 AND json_valid(m.data) THEN json_extract(m.data, '$.path.cwd') END"
+        let limit = "ORDER BY m.rowid DESC LIMIT \(Self.rows + 1)"
+        let withSession = "\(projection), COALESCE(\(localPath),s.directory) FROM message AS m LEFT JOIN session AS s ON s.id=m.session_id \(limit)"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            info.unavailable = true; return UsageDataset()
+        if sqlite3_prepare_v2(db, withSession, -1, &stmt, nil) != SQLITE_OK {
+            // Legacy ledgers may have only a message table.
+            let legacy = "\(projection), \(localPath) FROM message AS m \(limit)"
+            guard sqlite3_prepare_v2(db, legacy, -1, &stmt, nil) == SQLITE_OK else {
+                info.unavailable = true; return UsageDataset()
+            }
         }
         defer { sqlite3_finalize(stmt) }
         var result = UsageDataset()
@@ -54,7 +60,10 @@ final class UsageOpenCodeReader {
                     let bytes = Data(bytes: blob, count: length)
                     if let fields = try? JSONSerialization.jsonObject(with: bytes) as? [Any],
                        fields.count == 9, fields[0] as? String == "assistant" {
-                        if let event = Self.event(fields, dateMillis: sqlite3_column_int64(stmt, 1), id: String(cString: id)) {
+                        if var event = Self.event(fields, dateMillis: sqlite3_column_int64(stmt, 1), id: String(cString: id)) {
+                            if sqlite3_column_bytes(stmt, 3) < 4096, let directory = sqlite3_column_text(stmt, 3) {
+                                event.cwd = usageDirectory(String(cString: directory))
+                            }
                             result.events.append(event)
                         } else { result.unverified += 1 }
                     }

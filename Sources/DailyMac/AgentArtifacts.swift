@@ -197,11 +197,37 @@ struct AgentArtifactScanner {
     }
 
     static func trashReference(_ reference: NSURL) throws {
-        try (FileManager.default as AnyObject).trashAgentReference!(reference, resultingItem: nil)
+        _ = try trashDestination(reference)
     }
 
-    func recycle(_ selection: [AgentArtifact],
-                 recycler: (NSURL) throws -> Void = AgentArtifactScanner.trashReference) -> [AgentArtifactReceipt] {
+    static func trashDestination(_ reference: NSURL) throws -> URL? {
+        var destination: NSURL?
+        try (FileManager.default as AnyObject).trashAgentReference!(reference, resultingItem: &destination)
+        guard let destination else { return nil }
+        return CFURLCreateFilePathURL(nil, destination as CFURL, nil)?.takeRetainedValue() as URL?
+    }
+
+    static func recordMove(_ reference: NSURL, at target: URL, label: String, bytes: Int64,
+                           journal: AgentCleanupJournal) throws -> String {
+        let fm = FileManager.default
+        var trash = try? fm.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: target, create: false)
+        if trash == nil {
+            // An external volume may not have its trash directory until the
+            // first move. Remember its expected location for interrupted writes.
+            var homeNode = stat(), sourceNode = stat()
+            if stat(fm.homeDirectoryForCurrentUser.path, &homeNode) == 0, stat(target.path, &sourceNode) == 0 {
+                if homeNode.st_dev == sourceNode.st_dev { trash = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash") }
+                else if let volume = try? target.resourceValues(forKeys: [.volumeURLKey]).volume {
+                    trash = volume.appendingPathComponent(".Trashes/" + String(getuid()))
+                }
+            }
+        }
+        return try journal.move(reference: reference, original: target, label: label, bytes: bytes,
+                                trashRoot: trash, mover: trashDestination)
+    }
+
+    func recycle(_ selection: [AgentArtifact], journal: AgentCleanupJournal = .standard,
+                 recycler: ((NSURL) throws -> Void)? = nil) -> [AgentArtifactReceipt] {
         var seen = Set<String>()
         return selection.compactMap { selected in
             guard seen.insert(selected.id).inserted else { return nil }
@@ -229,8 +255,14 @@ struct AgentArtifactScanner {
             NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: target, options: .forMoving, error: &failure) { _ in
                 guard stillMatches() else { result = receipt("文件或应用状态已变化"); return }
                 do {
-                    try recycler(cfRef as NSURL)
-                    result = receipt("已移入废纸篓", true)
+                    if let recycler {
+                        try recycler(cfRef as NSURL)
+                        result = receipt("已移入废纸篓", true)
+                    } else {
+                        let message = try Self.recordMove(cfRef as NSURL, at: target, label: owner.name + " 缓存",
+                                                          bytes: selected.allocatedBytes, journal: journal)
+                        result = receipt(message, true)
+                    }
                 } catch { result = receipt(error.localizedDescription) }
             }
             return failure.map { receipt($0.localizedDescription) } ?? result

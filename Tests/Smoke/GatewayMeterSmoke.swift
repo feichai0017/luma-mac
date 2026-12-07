@@ -22,6 +22,13 @@ import Foundation
         precondition(abs((atRequestTime.estimatedUSD ?? 1) - 0.000193) < 1e-12 && rates.snapshot().isEmpty)
         var missing = meter(.openAI); missing.feed(payloadWithUsage)
         precondition(missing.finish(status:200,complete:true).estimatedUSD == nil)
+        let customRate = GatewayTariff(provider: .custom, model: "supplier-model", input: 2, cached: 1, output: 4, cacheWrite: 3)
+        var customMessages = GatewayMeter(route: .init(identity: id, provider: .custom, key: "fixture", model: nil, rates: [customRate]),
+                                          track: .messages, requested: "supplier-model", tariffs: [])
+        customMessages.feed(Data(#"{"model":"supplier-model","usage":{"input_tokens":10,"cache_read_input_tokens":6,"cache_creation_input_tokens":2,"output_tokens":3}}"#.utf8))
+        let customBill = customMessages.finish(status: 200, complete: true)
+        precondition(customBill.input == 18 && customBill.output == 3 && customBill.customTariff == customRate)
+        precondition(abs((customBill.estimatedUSD ?? 1) - 0.000044) < 1e-12)
         let account = GatewayIdentity(id:id,name:"shared",provider:.openAI)
         let messages = GatewayChoice(identity:UUID(),model:"claude-sonnet-4-6")
         var plan = GatewayPlan(id:UUID(),name:"Three clients",routes:[.messages:messages,.chat:GatewayChoice(identity:id,model:"gpt-4.1")])

@@ -158,6 +158,11 @@ import SQLite3
         precondition(measured("Claude Code","MCP","quiet") == 0 && measured("Claude Code","Skill","seen") == 1)
         precondition(measured("OpenCode","MCP","used") == 1 && measured("OpenCode","Skill","known") == 1 && measured("OpenCode","Skill","idle") == 0)
         precondition(usage.clientCoverage.count == 3 && usage.clientCoverage.allSatisfy { $0.events > 0 })
+        for days in [7, 30, 90, 0] {
+            let result = try CallActivity.report(home: home, now: Date().addingTimeInterval(5), project: root, days: days, source: "OpenCode")
+            precondition(result.days == days && result.ranking.allSatisfy { $0.source == "OpenCode" })
+            if days != 0 { precondition(result.daily.count == days) }
+        }
         print("PASS MCP register/revoke, local/official Skills, Skills.sh source identity and ambiguity checks, three-client observed/zero/unknown coverage, structured search, activity, project boundary and inode deduplication. Codex CLI validation: \(codexAvailable).")
     }
 }

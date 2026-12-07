@@ -57,6 +57,7 @@ struct MenuVolume: Identifiable {
     let id: String
     let name: String
     let availableBytes: Int64
+    let totalBytes: Int64
 
     static func mounted() -> [Self] {
         var table: UnsafeMutablePointer<statfs>?
@@ -73,7 +74,9 @@ struct MenuVolume: Identifiable {
             guard root.deletingLastPathComponent().path == "/Volumes", !root.lastPathComponent.hasPrefix(".") else { return nil }
             let (bytes, overflow) = volume.f_bavail.multipliedReportingOverflow(by: UInt64(volume.f_bsize))
             guard !overflow, let available = Int64(exactly: bytes) else { return nil }
-            return Self(id: path, name: root.lastPathComponent, availableBytes: available)
+            let (totalBytes, totalOverflow) = volume.f_blocks.multipliedReportingOverflow(by: UInt64(volume.f_bsize))
+            guard !totalOverflow, let total = Int64(exactly: totalBytes) else { return nil }
+            return Self(id: path, name: root.lastPathComponent, availableBytes: available, totalBytes: total)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }

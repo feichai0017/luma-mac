@@ -15,6 +15,7 @@ struct ProjectBuildReviewView: View {
             HStack {
                 Label("项目构建产物", systemImage: "shippingbox").font(.title3.weight(.semibold))
                 Spacer()
+                AgentCleanupHistoryButton { if let report { scan(report.root) } }.disabled(busy)
                 if busy { ProgressView().controlSize(.small) }
                 Button("选择项目") { choose() }.buttonStyle(LumaButton(primary: true)).disabled(busy)
                 if let report {

@@ -50,7 +50,7 @@ private struct GatewayTariffEditor: View {
             Text("单位为美元 / 百万 token。按上游返回的完整模型 ID 匹配，新费率应用于后续请求。").font(.callout).foregroundStyle(.secondary)
             Grid(alignment:.leading,horizontalSpacing:15,verticalSpacing:8) {
                 GridRow { Text("服务"); Picker("服务",selection:$provider) {
-                    ForEach(LocalGatewayProvider.allCases) { p in Text(p.rawValue).tag(Optional(p)) }
+                    ForEach(LocalGatewayProvider.allCases.filter { $0 != .custom }) { p in Text(p.rawValue).tag(Optional(p)) }
                     Text("托管 CPA").tag(nil as LocalGatewayProvider?)
                 }.labelsHidden().disabled(existing != nil) }
                 GridRow { Text("模型 ID"); TextField("例如 gpt-4.1-2025-04-14",text:$model).disabled(existing != nil) }

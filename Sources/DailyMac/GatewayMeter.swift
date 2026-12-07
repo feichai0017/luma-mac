@@ -37,7 +37,7 @@ struct GatewayMeter {
     private let tariffs: [String:GatewayTariff]
 
     init(route: GatewayRoute, track: GatewayTrack, requested: String, forwarded: String? = nil, requestedTier: String? = nil, tariffs: [GatewayTariff] = GatewayTariffBook.shared.snapshot()) {
-        self.tariffs = Dictionary(tariffs.filter { $0.provider == route.provider }.map { ($0.model,$0) },uniquingKeysWith:{ _,last in last })
+        self.tariffs = Dictionary((tariffs.filter { $0.provider == route.provider && $0.provider != .custom } + route.rates).map { ($0.model,$0) },uniquingKeysWith:{ _,last in last })
         receipt = .init(identity:route.identity, provider:route.provider, track:track, requested:requested)
         receipt.forwarded = forwarded == requested ? nil : forwarded
         standardTier = requestedTier.map { ["default","standard","auto"].contains($0) } ?? true
@@ -124,7 +124,7 @@ struct GatewayMeter {
         if let cached { receipt.cacheRead = cached }
         if let writes { receipt.cacheWrite = writes }
         if let input = count(usage["input_tokens"] ?? usage["prompt_tokens"]) {
-            receipt.input = receipt.provider == .anthropic ? input + (receipt.cacheRead ?? 0) + (receipt.cacheWrite ?? 0) : input
+            receipt.input = (receipt.provider == .anthropic || (receipt.provider == .custom && receipt.track == .messages)) ? input + (receipt.cacheRead ?? 0) + (receipt.cacheWrite ?? 0) : input
         }
         if let output = count(usage["output_tokens"] ?? usage["completion_tokens"]) { receipt.output = output }
         if receipt.provider == .openRouter, let cost = number(usage["cost"]) { receipt.reportedUSD = cost }
@@ -136,16 +136,8 @@ struct GatewayMeter {
         guard receipt.provider == .openAI, let model = receipt.model,
               let input = receipt.input, let output = receipt.output,
               let cached = receipt.cacheRead, cached <= input else { return nil }
-        let base = model.replacingOccurrences(of:#"-20\d{2}-\d{2}-\d{2}$"#,with:"",options:.regularExpression)
-        guard model == base || model == base + (base == "gpt-5-mini" ? "-2025-08-07" : "-2025-04-14") else { return nil }
-        let rates: (Double,Double,Double)
-        switch base {
-        case "gpt-4.1": rates = (2,0.5,8)
-        case "gpt-4.1-mini": rates = (0.4,0.1,1.6)
-        case "gpt-4.1-nano": rates = (0.1,0.025,0.4)
-        case "gpt-5-mini": rates = (0.25,0.025,2)
-        default: return nil
-        }
-        return (Double(input-cached)*rates.0 + Double(cached)*rates.1 + Double(output)*rates.2) / 1_000_000
+        return GatewayTariff.standardOpenAI(model: model)?.estimate(uncachedInput: Int64(input - cached),
+                                                                    cacheRead: Int64(cached), cacheWritten: 0,
+                                                                    outputTokens: Int64(output))
     }
 }

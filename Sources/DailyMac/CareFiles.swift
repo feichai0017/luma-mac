@@ -39,6 +39,7 @@ struct CareFile: Identifiable, Sendable {
     let url: URL
     let stamp: CareStamp
     var id: URL { url }
+    var downloadSource: String? = nil
     var modified: Date { Date(timeIntervalSince1970: Double(stamp.mtime)) }
 }
 
@@ -51,6 +52,7 @@ struct CareDuplicate: Identifiable, Sendable {
 struct CareCatalog: Sendable {
     let root: URL
     let rootStamp: CareStamp
+    var downloads: [CareFile] = []
     var large: [CareFile] = []
     var old: [CareFile] = []
     var duplicates: [CareDuplicate] = []
@@ -150,8 +152,26 @@ enum CareFiles {
         })
     }
 
+    // macOS quarantine metadata identifies the downloading application. Only keep the
+    // source name; the originating website and quarantine event ID are unnecessary.
+    static func downloadSource(_ path: URL) -> String? {
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        let count = buffer.withUnsafeMutableBytes { raw in
+            getxattr(path.path, "com.apple.quarantine", raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+        }
+        if count > 0, let value = String(bytes: buffer.prefix(count), encoding: .utf8) {
+            let parts = value.split(separator: ";", omittingEmptySubsequences: false)
+            if parts.count >= 3 {
+                let agents = ["Safari": "Safari", "Google Chrome": "Chrome", "com.google.Chrome": "Chrome",
+                              "Slack": "Slack", "com.tinyspeck.slackmacgap": "Slack", "com.apple.Safari": "Safari"]
+                if let name = agents[String(parts[2])] { return name }
+            }
+        }
+        return ["dmg", "xip", "pkg", "mpkg"].contains(path.pathExtension.lowercased()) ? "安装包 · 来源未标记" : nil
+    }
+
     static func scan(_ chosen: URL, now: Date = Date(), maxFiles: Int = fileLimit,
-                     hashBudget: Int64 = comparisonBudget, restrictRoot: Bool = true, locality:CareLocality = CareLocality()) throws -> CareCatalog {
+                     hashBudget: Int64 = comparisonBudget, restrictRoot: Bool = true, includeDownloads: Bool = false, locality:CareLocality = CareLocality()) throws -> CareCatalog {
         guard let root = canonical(chosen) else { throw CareFailure("文件夹位置不可用。") }
         try locality.requireLocal(root)
         guard (!restrictRoot || allowedRoot(root)), let rootStamp = CareStamp.read(root), rootStamp.isDirectory,
@@ -191,13 +211,18 @@ enum CareFiles {
                 walk.skipDescendants(); continue
             }
             guard stamp.isRegular, stamp.isOnline else { continue }
-            let file = CareFile(url:path, stamp:stamp)
+            var file = CareFile(url:path, stamp:stamp)
+            if includeDownloads, let source = downloadSource(path) {
+                file.downloadSource = source
+                catalog.downloads.append(file)
+            }
             catalog.filesChecked += 1
             if stamp.size >= largeLimit { catalog.large.append(file) }
             if file.modified < cutoff { catalog.old.append(file) }
             if stamp.size > 0 { bySize[stamp.size, default:[]].append(file) }
         }
         catalog.skipped = inaccessible
+        catalog.downloads.sort { $0.modified > $1.modified }
         catalog.large.sort { $0.stamp.size > $1.stamp.size }
         catalog.old.sort { $0.modified < $1.modified }
 
@@ -282,7 +307,7 @@ enum CareFiles {
 
     static func trash(catalog: CareCatalog, selected: [CareFile], preserve: [URL: CareFile], locality:CareLocality = CareLocality(),
                       sink: (URL) throws -> Void = { try FileManager.default.trashItem(at:$0,resultingItemURL:nil) }) -> CareTrashReport {
-        let allAuthorized = Dictionary((catalog.large + catalog.old + catalog.duplicates.flatMap(\.copies)).map { ($0.url,$0.stamp) }, uniquingKeysWith:{ first,_ in first })
+        let allAuthorized = Dictionary((catalog.large + catalog.old + catalog.downloads + catalog.duplicates.flatMap(\.copies)).map { ($0.url,$0.stamp) }, uniquingKeysWith:{ first,_ in first })
         let selectedURLs = Set(selected.map(\.url))
         var report = CareTrashReport()
         for file in selected {

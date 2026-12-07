@@ -22,6 +22,8 @@ struct VendorUpdatesView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
             SystemReleaseView()
+            SystemDiagnosticsView(kind: .updates)
+            SystemDiagnosticsView(kind: .appStore)
             Label("原厂应用更新",systemImage:"arrow.triangle.2.circlepath").font(.headline)
             Text("读取“应用程序”目录中已声明 HTTPS Sparkle 更新源的应用。选择检查后读取发布源，首次检查未登记的地址前可核对完整网址。")
                 .font(.subheadline).foregroundStyle(LumaTheme.secondary)

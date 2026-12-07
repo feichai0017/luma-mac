@@ -1,16 +1,29 @@
-# 栖光 0.5.0 功能对照
+# 栖光 0.6.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.5.0 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.6.0 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## 各产品覆盖到哪里
 
 | 对照对象 | 栖光桌面版可用的操作 | 部分支持或尚缺的操作 |
 | --- | --- | --- |
-| PureMac 桌面工具 | 主窗内包含固定版 24 个页面。桌面包另附 PureMac CLI 1.1.1 和交互终端；「原厂应用更新」可检查栖光自己的稳定发行版。 | 菜单栏、外观、语言和更新由栖光管理。独立终端工具可用方向键操作，文件操作沿用 PureMac 原有确认方式。[集成说明](Vendor/PureMac/LUMA-INTEGRATION.md) |
+| PureMac 桌面工具 | 主窗内包含固定版 24 个页面。桌面包另附 PureMac CLI 1.1.1 和交互终端；「原厂应用更新」可检查栖光自己的稳定发行版。 | 工具箱可切换上游的 15 种语言、跟随系统语言、浅色或深色外观。主窗口使用中文，菜单栏和更新由栖光管理。独立终端工具可用方向键操作，文件操作沿用 PureMac 原有确认方式。[集成说明](Vendor/PureMac/LUMA-INTEGRATION.md) |
 | CleanMyMac 整理与防护 | 本机空间分析、三家云盘的回收与恢复流程、ClamAV、浏览器记录清理、原厂 Sparkle 更新均有实际入口。 | 云盘真实回收需要具备恢复权限的测试账号。内核执行拦截需要获批并签名的 Endpoint Security 扩展。公开版仅有本机扫描、下载检查及 Gatekeeper 评估。[云盘范围](docs/cloud-trash.md) · [防护与实测](docs/system-protection.md) |
-| CleanMyMac 健康监控 | 菜单栏和「Mac 健康」显示空间、电池、可读取的蓝牙设备电量、热状态及未响应应用，支持可选后台检查与通知。 | 设备须向 macOS 报告电量。应用响应检测依赖辅助功能权限并重复采样。[健康监控实现](Sources/DailyMac/SystemHealth.swift) |
+| CleanMyMac 健康监控 | 菜单栏和「Mac 健康」显示空间、电池、可读取的蓝牙设备电量、热状态、内存压力、电池持续高耗电、挂载盘剩余空间及未响应应用，支持可选后台检查与通知。 | 设备须向 macOS 报告电量。应用响应检测依赖辅助功能权限并重复采样。[健康监控实现](Sources/DailyMac/SystemHealth.swift) |
 | AIUsage 账号与网关 | 多账号隔离配额、三客户端按请求切换、实际节点账本、CPA 官方包校验、升级、回滚和模型发现。Claude Desktop 可导出带模型排序、名称与 1M 选项的配置，备份旧配置并验证端点。 | 每个供应商及计划可返回的字段不同，Warp 第三方访问可能受限，缺少价格时保留空值。Desktop 导入和重启由官方应用完成。云端登录及订阅权限由所属账号决定。[账号数据源](docs/accounts.md) · [网关](docs/gateway-pool.md) · [Desktop](docs/claude-desktop-gateway.md) |
 | AIUsage 会话和工具 | 三客户端会话可按正文、工具参数、错误检索，从事件区分运行、等待和结束。工具目录支持项目级 MCP 和 Skill 的发现、审阅、登记及撤销。 | 缺少可识别信号的会话标为未知。MCP 在线登记支持 HTTPS Streamable HTTP。Skills.sh 可按词检索，支持的 GitHub 来源可固定提交、逐文件核验并登记。[来源与覆盖](docs/agent-artifacts.md) |
+
+### 0.6 桌面工具与对应范围
+
+| 操作 | 可以在栖光里完成 | 使用边界 |
+| --- | --- | --- |
+| 空间增长排行 | 观察最多 16 个不重叠项目及 15 种 Agent 的已知目录，对比近 7 或 30 天最早与最近的有效采样。每个范围按文件身份去重。 | 首日建立基线。漏采日期不插值。跳过文件或达到读取上限时保留覆盖说明。不同观察范围可能指向同一份数据。 |
+| 撤销清理 | 「Agent 产物」的可重建缓存及「项目中间产物」的已选归档使用持久收据，重开应用后仍可逐项放回原位。 | 当前文件、父目录或废纸篓对象发生变化时停止，已有同名文件保留。清空废纸篓后无法还原。0.6 以前的本机清理没有这类收据，仍通过 Finder 放回。其他工具的删除及云端回收沿用各自恢复方式。 |
+| 项目成本 | 按 Git 工作树或日志路径合并三客户端计量，显示账本金额、标准或自定义费率估算、未定价数。支持近 7 天、30 天、本月与月预算。 | 未提供工作目录的记录保留在「未归属项目」。套餐实付、第三方账单和日志之外的活动无法从 Token 推出。 |
+| 会话与调用 | 会话检索可跳转命中、突出显示文本，支持按项目分组、导出 Markdown、固定、从已安装的终端恢复。菜单栏可打开或恢复最近会话。 | 导出会注明遗漏或超过读取上限的记录。工具调用排行覆盖保留的会话样本。 |
+| 统一供应商 | 为三款已接入的 CLI 分发上游、协议、模型库与费率，可覆盖单个节点、解绑或删除。可选取 cc-switch v4 的 SQLite 数据库，预览并导入静态上游配置。从另一台 Mac 可显式启动受 SSH 保护的环回转发。 | 现存的非托管客户端需先接入。SSH 需要另一台 Mac 已启用远程登录并已验证其主机指纹。Claude Desktop 仍需官方导入和重启。 |
+| Mac 健康与隐私 | 可检查网络上下行与响应性，查找 macOS 或已安装商店应用的更新，审阅选定文稿在文件系统中保留的版本、已知 Wi-Fi 和最近项目。 | 网络质量测试由用户启动，会产生流量。文稿版本取决于应用与文件系统。商店应用更新清单需要 mas；也可打开系统更新页。 |
+
+**尚未达到的同等能力**包括 MacPaw 商业恶意软件情报与行为防护、公开包中的系统级执行拦截、AIUsage 对默认客户端现有登录的全局接管、全部历史会话的持续全文索引、所有第三方终端的恢复入口、Claude Science 虚拟登录，以及 Claude Desktop 的一键配置接管和精确回滚。云端回收与订阅配额的实现已有隔离测试，真实第三方账号仍需分别授权验收。PureMac 的对照固定在 3.4.0 的桌面工具与随包命令行版本。
 
 ### Mac App Store 构建
 
@@ -51,15 +64,15 @@
 
 ## AIUsage 与 Agent 功能
 
-| 功能 | 栖光 0.5 的可用范围 |
+| 功能 | 栖光 0.6 的可用范围 |
 | --- | --- |
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
 | 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
 | 模型仓库 | 按 Ollama 清单和 blob、Hugging Face 快照引用、LM Studio 模型目录盘点和去重。只有满足可复核条件的独占 LM Studio 模型提供清理预览，共享权重和未匹配引用分别展示。 |
 | 用量与费用 | Codex、Claude Code JSONL 和 OpenCode 的 SQLite 账本支持 7/30 天、每日堆叠、模型/提供商排行、缓存细分和来源覆盖量。OpenCode 报告已记录的 USD，缺少账单的请求保留缺失状态。Harness 累计单列。 |
-| 调用分析 | 手动统计近 7 天 Codex、Claude Code、OpenCode 的可见工具调用，按来源、日期和工具名汇总。可查看三个客户端各自的样本覆盖、明确调用计数，以及登记的 MCP 与 Skill 在当前样本中是否出现，无法确认的隐式使用标为未知。每次最多读取 80 个近期会话尾部；OpenCode 查询有时间和读取行数上限，部分结果会标记。 |
+| 调用分析 | 按 7、30、90 天或全部可读样本统计 Codex、Claude Code、OpenCode 的可见工具调用，按来源、日期和工具名汇总。可查看三个客户端各自的样本覆盖、明确调用计数，以及登记的 MCP 与 Skill 在当前样本中是否出现，无法确认的隐式使用标为未知。每次最多读取 80 个近期会话尾部；OpenCode 查询有时间和读取行数上限，部分结果会标记。 |
 | 会话库 | 三种来源均支持会话元数据、对话预览和恢复命令，能从头分页阅读或搜索已索引的正文、工具参数和报错。状态来自明确的日志事件，历史截断、来源未提供或证据不足时保留未知。 |
-| 账户与菜单栏 | 每个账号可独立刷新、计划刷新并设置阈值。新增 Cursor、Gemini CLI、Antigravity、Kiro、Warp、Factory Droid、OpenCode Go；Google 桌面 OAuth 可在钥匙串内续期。显示实际观测时间，失败保留上次有效值。[各来源所需授权](docs/accounts.md) |
+| 账户与菜单栏 | 每个账号可独立刷新、计划刷新、设置阈值或固定到菜单栏。新增 Cursor、Gemini CLI、Antigravity、Kiro、Warp、Factory Droid、OpenCode Go；Google 桌面 OAuth 可在钥匙串内续期。显示实际观测时间，失败保留上次有效值。[各来源所需授权](docs/accounts.md) |
 | 连接与网关 | 支持三个客户端的 MCP、API 端点预览、保存及启动。以账号和协议编排方案，固定令牌与端口，按请求切换，各账号身份在钥匙串单独保存。可从菜单栏切换。[账号池与快捷启动](docs/gateway-pool.md) 原生网关在环回地址上提供匹配上游协议的请求转发和流式传输，使用随机本地令牌。栖光可安装、升级、回滚托管 CLIProxyAPI，连接三个客户端并读取其专属管理队列中的实际节点。订阅登录和池内路由由 CPA 管理。安装可选的 LiteLLM Proxy 后可生成跨协议配置并启动；已使用真实 LiteLLM 和模拟上游验证 Anthropic Messages 到 OpenAI Chat Completions 的往返转换。 |
 | Agent 查询接口 | 本机读取器覆盖磁盘、产品、产物、Token/费用和工具调用。开启额度共享后，CLI 和 MCP 还可只读查询最近的匿名账号指标和时间。 |
 | 已知范围 | 本机网关绑定回环地址。第三方 Desktop 推理需组织授权及官方导入，Claude Science 使用厂商开放的登录与订阅权限。无法从供应商获得的项目、身份、金额或状态均保留缺失。第三方商业防护引擎与栖光的 ClamAV/Endpoint Security 检测范围不同。 |

@@ -24,6 +24,7 @@ enum ToolRouteCheck {
                               styleMask:[.titled,.closable,.resizable], backing:.buffered, defer:false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView:RootView(initialPage:.tools,engine:MacEngine(),
+            previewLedger:UsageLedger(home:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), environment:[:]),
             toolNavigation:navigation).preferredColorScheme(.dark))
         window.orderFront(nil)
         defer { window.close() }
@@ -100,6 +101,13 @@ enum ToolRouteCheck {
                   reading.responds(to:NSSelectorFromString("accessibilityValue")) else { return false }
             return (reading.value(forKey:"accessibilityValue") as? String)?.hasPrefix("已用空间") == true
         }) else { return fail("Choosing used space did not update the disk reading") }
+        for (page, target) in [("growth", "growth.addProject"), ("recovery", "recovery.refresh"), ("projectCosts", "projectCosts.refresh")] {
+            let shortcut = "overview.shortcut." + page
+            guard waitFor({ control(shortcut) != nil }), click(shortcut), waitFor({ control(target) != nil }),
+                  visibleWindows() == originalWindows, click("workspace.overview") else {
+                return fail("The overview could not open workspace " + page)
+            }
+        }
         window.makeKeyAndOrderFront(nil)
         guard click("workspace.search"), waitFor({ control("workspace.search.field") != nil }),
               let sheet = window.sheets.first,
@@ -112,7 +120,7 @@ enum ToolRouteCheck {
         guard waitFor({ control(match) != nil }), click(match), waitFor({
             window.sheets.isEmpty && navigation.route == route && control(choose) != nil
         }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
-        print("PASS: catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
+        print("PASS: three project shortcuts, catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
         return true
     }
 }

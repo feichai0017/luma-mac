@@ -69,3 +69,10 @@ Codex 使用本机 CLI 在独立的临时 `CODEX_HOME` 中解析合并后的 TOM
 - MiniMax Code 与 MMX 分别使用产品自己的配置目录。[MiniMax Code 安装文档](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/installation.md) · [MMX CLI](https://github.com/MiniMax-AI/cli)
 - Warp 的技能、工作流、配置和本地数据库使用不同的存储位置。[Warp file and folder locations](https://docs.warp.dev/terminal/settings/file-locations/)
 - Droid 的个人设置和项目定义都可以按来源定位。[Factory CLI settings](https://docs.factory.com/droid-cli/settings) · [Factory subagents](https://docs.factory.com/harness/subagents)
+
+
+## 放回 Agent 缓存与项目归档
+
+从「Agent 产物」或「项目构建产物」移到废纸篓的项目，可在「清理恢复」逐项放回。记录保存在本机，包含原路径、系统返回的废纸篓位置、时间和文件身份。退出后再次打开栖光，仍可找到这些记录。打开某项的详情可查看两个位置。
+
+放回要求原目录仍在且身份一致；原位置已有同名文件时，先在 Finder 核对。栖光使用系统的独占重命名防止覆盖同名项目。文件被移走、替换、废纸篓已清空或对应卷尚未挂载时，页面会显示原因。每项独立保存，成功放回的记录会更新状态。0.6.0 以前的操作缺少系统返回位置，可使用 Finder 的废纸篓放回。
