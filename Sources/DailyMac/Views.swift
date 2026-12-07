@@ -22,6 +22,7 @@ enum LumaPage: String, CaseIterable, Identifiable {
     var label: String { item.0 }
     var icon: String { item.1 }
     var shortcut: KeyEquivalent { item.2 }
+    var accent: Color { Self.studio.contains(self) ? LumaTheme.mint : LumaTheme.lavender }
 
 }
 
@@ -38,6 +39,7 @@ struct RootView: View {
     @State private var analyticsSection = 0
     @State private var artifactSection = 0
     @State private var searching = false
+    @State private var nextPageBelow = true
     @Namespace private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil,
@@ -54,11 +56,18 @@ struct RootView: View {
             Rectangle().fill(LumaTheme.line).frame(width: 1)
             VStack(spacing: 0) {
                 topBar
-                if page == .tools {
-                    ToolLibrary(navigation: toolNavigation)
-                } else {
-                    scrollingWorkspace
+                ZStack {
+                    if page == .tools {
+                        ToolLibrary(navigation: toolNavigation)
+                    } else {
+                        scrollingWorkspace
+                    }
                 }
+                .id(page)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: nextPageBelow ? 10 : -10)),
+                    removal: .opacity
+                ))
             }
             .frame(maxWidth: .infinity,maxHeight: .infinity)
             .background(LumaTheme.base)
@@ -133,8 +142,6 @@ struct RootView: View {
                 case .tools: EmptyView()
                 }
             }
-            .id(page)
-            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 5)))
             .frame(maxWidth: 1120, alignment: .leading)
             .padding(.horizontal, 30).padding(.top, 4).padding(.bottom, 25)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -145,8 +152,9 @@ struct RootView: View {
     private func go(_ next: LumaPage, scope: StorageScope = .all) {
         if next == .storage && storageScope != scope { selected.removeAll(); storageScope = scope }
         guard next != page else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { page = next }
-
+        let pages = LumaPage.mac + LumaPage.studio
+        nextPageBelow = (pages.firstIndex(of: next) ?? 0) > (pages.firstIndex(of: page) ?? 0)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { page = next }
     }
 
     private var sidebar: some View {
@@ -163,27 +171,7 @@ struct RootView: View {
                         .font(.system(size:10,weight:.semibold)).foregroundStyle(LumaTheme.secondary)
                         .padding(.leading,13).padding(.top,12).padding(.bottom,4)
                     ForEach(group) { item in
-                    Button {
-                        if item == .tools && page == .tools { toolNavigation.backToLibrary() }
-                        go(item)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: item.icon).font(.system(size: 15,weight: page==item ? .semibold : .regular)).frame(width: 19)
-                            Text(item.label).font(.system(size: 14,weight: page==item ? .semibold : .medium)).lineLimit(1).fixedSize(horizontal:true,vertical:false)
-                            Spacer(minLength: 0)
-                            if page == item { Circle().fill(LumaTheme.lavender).frame(width:5,height:5) }
-                        }
-                        .foregroundStyle(page==item ? LumaTheme.lavender : LumaTheme.secondary)
-                        .padding(.horizontal, 13).frame(height: 33)
-                        .background {
-                            if page == item {
-                                RoundedRectangle(cornerRadius:11,style:.continuous).fill(LumaTheme.lavender.opacity(0.115))
-                                    .matchedGeometryEffect(id:"current-page",in:navigation)
-                            }
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).keyboardShortcut(item.shortcut, modifiers: .command)
-                        .accessibilityIdentifier("workspace." + item.rawValue)
-                        .accessibilityAddTraits(page==item ? .isSelected : [])
+                        sidebarButton(item)
                     }
                 }
             }.padding(.horizontal, 12)
@@ -196,7 +184,52 @@ struct RootView: View {
                     Text("本地模式").font(.system(size:11)).foregroundStyle(LumaTheme.secondary)
                 }
             }.padding(.horizontal,22).padding(.vertical,19)
-        }.frame(maxHeight:.infinity).background(LumaTheme.side)
+        }
+        .frame(maxHeight:.infinity)
+        .background {
+            LinearGradient(colors:[LumaTheme.side,LumaTheme.side,LumaTheme.base],startPoint:.topLeading,endPoint:.bottomTrailing)
+        }
+    }
+
+    private func sidebarButton(_ item: LumaPage) -> some View {
+        let current = page == item
+        return Button {
+            if item == .tools && current { toolNavigation.backToLibrary() }
+            go(item)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 14, weight: current ? .semibold : .medium))
+                    .frame(width: 20)
+                Text(item.label)
+                    .font(.system(size: 13, weight: current ? .semibold : .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if current {
+                    Text("⌘" + String(item.shortcut.character)).font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(item.accent.opacity(0.8)).accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(current ? item.accent : LumaTheme.secondary)
+            .padding(.horizontal, 13).frame(height: 34)
+            .background {
+                if current {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [item.accent.opacity(0.20), item.accent.opacity(0.065)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(item.accent).frame(width: 3, height: 14)
+                        }
+                        .matchedGeometryEffect(id: "current-page", in: navigation)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceRowStyle())
+        .keyboardShortcut(item.shortcut, modifiers: .command)
+        .accessibilityIdentifier("workspace." + item.rawValue)
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .help(item.label + "  ⌘" + String(item.shortcut.character))
     }
 
     private var topBar: some View {
@@ -236,10 +269,18 @@ struct RootView: View {
             if previewLedger != nil { Text("示例数据").foregroundStyle(LumaTheme.secondary).font(.caption) }
             Spacer()
             Button { searching = true } label: {
-                HStack(spacing:8) { Image(systemName:"magnifyingglass"); Text("搜索功能"); Text("⌘ K").font(.caption.monospaced()) }
-                    .font(.caption).padding(.horizontal,10).frame(height:26)
-                    .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:7))
-            }.buttonStyle(.plain).keyboardShortcut("k",modifiers:.command).padding(.trailing,12).accessibilityIdentifier("workspace.search")
+                HStack(spacing:8) {
+                    Image(systemName:"magnifyingglass")
+                    Text("搜索功能")
+                    Text("⌘ K").font(.system(size:10,design:.monospaced))
+                        .padding(.horizontal,4).padding(.vertical,2)
+                        .background(.white.opacity(0.065),in:RoundedRectangle(cornerRadius:3))
+                }
+                .font(.caption).foregroundStyle(LumaTheme.secondary)
+                .padding(.horizontal,9).frame(height:28)
+                .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:8))
+                .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(LumaTheme.line,lineWidth:0.8) }
+            }.buttonStyle(WorkspaceRowStyle()).keyboardShortcut("k",modifiers:.command).padding(.trailing,12).accessibilityIdentifier("workspace.search")
             HStack(spacing:6) {
                 Image(systemName:"calendar").font(.system(size:11))
                 Text(Date.now.formatted(.dateTime.month().day().weekday().locale(Locale(identifier:"zh_CN"))))
@@ -250,8 +291,13 @@ struct RootView: View {
 
     private var overview: some View {
         VStack(alignment:.leading,spacing:20) {
-            OverviewHero(engine:engine,results:{go(.storage)})
-            DiskPanel(disk:engine.disk)
+            GeometryReader { geometry in
+                HStack(spacing: 14) {
+                    OverviewHero(engine: engine, results: { go(.storage) })
+                    DiskPanel(disk: engine.disk)
+                        .frame(width: min(246, max(191, geometry.size.width * 0.275)))
+                }
+            }.frame(height: 245)
             StudioShortcuts { go($0) }
             VStack(alignment:.leading,spacing:12) {
                 Text("最近检查").font(.system(size:17,weight:.semibold))
@@ -289,7 +335,7 @@ private struct OverviewHero: View {
     var body: some View {
         GeometryReader { g in
             let w=g.size.width, h=g.size.height
-            let artWidth = min(w * 0.72, h * 2.1)
+            let artWidth = min(w * 0.72, h * 1.55)
             ZStack(alignment:.leading) {
                 Color(red:0.137,green:0.111,blue:0.217)
                 if let art = Self.art {
@@ -312,7 +358,7 @@ private struct OverviewHero: View {
                     }.foregroundStyle(Color.white.opacity(0.82))
                     Spacer(minLength:10)
                     Text(engine.isScanning ? "正在检查空间" : engine.lastScan == nil ? "检查本机空间" : "空间检查完成")
-                        .font(.system(size:w < 760 ? 34 : 39,weight:.bold)).tracking(-1.6)
+                        .font(.system(size:w < 500 ? 29 : 34,weight:.bold)).tracking(-1.6)
                         .lineLimit(1).minimumScaleFactor(0.86).foregroundStyle(.white)
                     Text(engine.isScanning ? engine.phase : engine.lastScan == nil ? "查看应用缓存与开发工具占用了多少磁盘空间。" : "\(engine.items.contains(where: \.partial) ? "至少 " : "")\(lumaBytes(total)) 缓存占用，展开查看每个位置。")
                         .font(.system(size:13)).foregroundStyle(Color.white.opacity(0.76))
@@ -334,7 +380,7 @@ private struct OverviewHero: View {
                             }
                         }
                     }
-                }.frame(width:min(w*0.49,475),alignment:.leading).padding(.leading,28).padding(.vertical,24)
+                }.frame(width:min(w*0.49,370),alignment:.leading).padding(.leading,22).padding(.vertical,23)
             }
             .frame(width:w,height:h,alignment:.leading)
             .clipShape(RoundedRectangle(cornerRadius:21,style:.continuous))
@@ -347,7 +393,7 @@ private struct OverviewHero: View {
                 }
             }.animation(reduceMotion ? nil : .easeOut(duration:0.25),value:drift)
             .animation(reduceMotion ? nil : .easeInOut(duration:0.23),value:engine.isScanning)
-        }.frame(height:251)
+        }
     }
 }
 
@@ -367,30 +413,60 @@ private struct ScanSweep: View {
 
 struct DiskPanel: View {
     let disk: DiskSnapshot
+    @State private var showsAvailable = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let total=max(0,disk.totalBytes), free=max(0,min(total,disk.availableBytes)), used=total-free
-        let fraction=total>0 ? Double(used)/Double(total) : 0
-        VStack(alignment:.leading,spacing:13) {
-            HStack(alignment:.center) {
-                Label("本地磁盘",systemImage:"internaldrive").font(.system(size:15,weight:.semibold)).help("当前用户主目录所在磁盘")
+        let capacity = max(0, disk.totalBytes)
+        let free = min(capacity, max(0, disk.availableBytes))
+        let bytes = showsAvailable ? free : capacity - free
+        let fraction = capacity > 0 ? Double(bytes) / Double(capacity) : 0
+        let tint = showsAvailable ? LumaTheme.mint : LumaTheme.lavender
+
+        VStack(spacing: 9) {
+            HStack {
+                Label("本地磁盘", systemImage: "internaldrive").font(.system(size:14,weight:.semibold))
+                    .help("当前用户主目录所在磁盘")
                 Spacer()
-                Text(total > 0 ? "\(lumaBytes(total)) 容量" : "容量未提供").font(.system(size:12)).foregroundStyle(LumaTheme.secondary)
+                Text(capacity > 0 ? lumaBytes(capacity) : "—")
+                    .font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
             }
-            HStack(alignment:.firstTextBaseline,spacing:6) {
-                Text(total > 0 ? lumaBytes(free) : "—").font(.system(size:30,weight:.semibold,design:.rounded)).tracking(-1).monospacedDigit()
-                Text("可用").font(.system(size:13,weight:.medium)).foregroundStyle(LumaTheme.secondary)
-                Spacer()
-                Text(total > 0 ? "\(Int((fraction*100).rounded()))% 已用" : "用量未提供").font(.system(size:12,weight:.medium)).foregroundStyle(LumaTheme.secondary)
+            Spacer(minLength: 0)
+            ZStack {
+                Circle().stroke(.white.opacity(0.08), lineWidth: 7)
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(AngularGradient(colors:[tint.opacity(0.52), tint, tint.opacity(0.52)],center:.center),
+                            style:StrokeStyle(lineWidth:7,lineCap:.round))
+                    .rotationEffect(.degrees(-90))
+                Circle().strokeBorder(tint.opacity(0.12),style:StrokeStyle(lineWidth:2,dash:[1,5]))
+                    .padding(6)
+                Text(capacity > 0 ? fraction.formatted(.percent.precision(.fractionLength(0))) : "—")
+                    .font(.system(size:22,weight:.semibold,design:.rounded)).monospacedDigit()
+                    .contentTransition(reduceMotion ? .identity : .numericText())
             }
-            GeometryReader { g in
-                ZStack(alignment:.leading) {
-                    Capsule().fill(Color.white.opacity(0.09))
-                    Capsule().fill(LinearGradient(colors:[Color(red:0.43,green:0.42,blue:0.80),LumaTheme.lavender],startPoint:.leading,endPoint:.trailing))
-                        .frame(width:max(0,g.size.width*fraction))
-                }
-            }.frame(height:7).accessibilityHidden(true)
-        }.padding(.horizontal,20).padding(.vertical,17)
-            .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(LumaTheme.line,lineWidth:0.7))
+            .frame(width:82,height:82)
+            .accessibilityHidden(true)
+            Text(capacity > 0 ? lumaBytes(bytes) : "容量未提供")
+                .font(.system(size:24,weight:.semibold,design:.rounded)).monospacedDigit()
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .accessibilityIdentifier("overview.disk.value")
+                .accessibilityLabel((showsAvailable ? "可用空间" : "已用空间") + (capacity > 0 ? lumaBytes(bytes) : "未提供"))
+            Spacer(minLength: 0)
+            Picker("磁盘容量视图", selection: $showsAvailable) {
+                Text("可用空间").tag(true)
+                Text("已用空间").tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            .accessibilityIdentifier("overview.disk.mode")
+        }
+        .padding(16)
+        .background {
+            let card = RoundedRectangle(cornerRadius:19,style:.continuous)
+            card.fill(LumaTheme.panel)
+            card.fill(LinearGradient(colors:[tint.opacity(0.095), .clear, .clear],startPoint:.topTrailing,endPoint:.bottomLeading))
+            card.strokeBorder(LumaTheme.line,lineWidth:1)
+        }
+        .animation(reduceMotion ? nil : .smooth(duration:0.3), value:showsAvailable)
     }
 }

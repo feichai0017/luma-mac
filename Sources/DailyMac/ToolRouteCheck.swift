@@ -39,17 +39,20 @@ enum ToolRouteCheck {
             FileHandle.standardError.write(Data((reason + "\n").utf8))
             return false
         }
-        func control(_ identifier: String) -> AnyObject? {
-            var pending: [AnyObject] = [window]
+        func find(in roots: [AnyObject], matching predicate: (AnyObject) -> Bool) -> AnyObject? {
+            var pending = roots
             var visited = Set<ObjectIdentifier>()
             while let item = pending.popLast() {
                 guard visited.insert(ObjectIdentifier(item)).inserted else { continue }
-                if item.accessibilityIdentifier?() == identifier { return item }
+                if predicate(item) { return item }
                 if let children = item.accessibilityChildren?() as? [NSObject] {
                     pending.append(contentsOf:children)
                 }
             }
             return nil
+        }
+        func control(_ identifier: String) -> AnyObject? {
+            find(in: [window] + window.sheets) { $0.accessibilityIdentifier?() == identifier }
         }
         func click(_ identifier: String) -> Bool {
             control(identifier)?.accessibilityPerformPress?() == true
@@ -82,7 +85,34 @@ enum ToolRouteCheck {
         guard waitFor({ navigation.route == route && control(choose) != nil }), visibleWindows() == originalWindows else {
             return fail("The tool link did not reuse the existing window")
         }
-        print("PASS: pressed the catalog card and Back, found the real duplicate finder's folder picker, preserved filters, and reopened the tool link in the same window")
+        guard click("workspace.overview"), waitFor({ control("overview.disk.mode") != nil }),
+              let picker = control("overview.disk.mode") else {
+            return fail("The overview's disk controls did not appear")
+        }
+        let used = find(in:[picker]) { element in
+            element.accessibilityLabel?() == "已用空间" || element.accessibilityTitle?() == "已用空间"
+        }
+        guard let used else { return fail("The used-space segment is unavailable") }
+        // NSSegmentedControl can perform the selection while returning false for AXPress.
+        _ = used.accessibilityPerformPress?()
+        guard waitFor({
+            guard let reading = control("overview.disk.value") as? NSObject,
+                  reading.responds(to:NSSelectorFromString("accessibilityValue")) else { return false }
+            return (reading.value(forKey:"accessibilityValue") as? String)?.hasPrefix("已用空间") == true
+        }) else { return fail("Choosing used space did not update the disk reading") }
+        window.makeKeyAndOrderFront(nil)
+        guard click("workspace.search"), waitFor({ control("workspace.search.field") != nil }),
+              let sheet = window.sheets.first,
+              waitFor({ sheet.firstResponder is NSTextView }),
+              let editor = sheet.firstResponder as? NSTextView else {
+            return fail("Search did not focus its text field")
+        }
+        editor.insertText("重复文件", replacementRange:editor.selectedRange())
+        let match = "workspace.search.tool.duplicates"
+        guard waitFor({ control(match) != nil }), click(match), waitFor({
+            window.sheets.isEmpty && navigation.route == route && control(choose) != nil
+        }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
+        print("PASS: catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
         return true
     }
 }

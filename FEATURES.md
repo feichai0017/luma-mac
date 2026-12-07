@@ -1,6 +1,34 @@
-# 栖光 0.4.1 功能对照
+# 栖光 0.4.2 功能对照
 
-AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具对照 PureMac 3.4.0 桌面版与 MacPaw 官网列出的 CleanMyMac 桌面模块。表中的「内置工具箱」包含从 MIT 源码编译、在栖光主窗口直接使用的 24 个 PureMac 页面。[PureMac 3.4.0](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [CleanMyMac 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.4.2 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+
+## 各产品覆盖到哪里
+
+| 对照对象 | 栖光桌面版可用的操作 | 部分支持或尚缺的操作 |
+| --- | --- | --- |
+| PureMac 桌面工具 | 已把固定版本的 24 个工具页面和扫描引擎编入主窗口。可查重、审阅卸载残留、切换工具并保留扫描结果，也可启用定期扫描。 | 栖光接管菜单栏、外观与语言。独立 PureMac 的应用更新检查和 Go 命令行交互工具未随栖光分发。24 是嵌入的页面数。发布包另有 9 项栖光工具。[集成说明](Vendor/PureMac/LUMA-INTEGRATION.md) · [页面路由](Vendor/PureMac/PureMac/Views/MainWindow.swift) · [工具目录](Sources/DailyMac/ToolLibrary.swift) |
+| CleanMyMac 整理与防护 | 可核对重复文件、浏览磁盘、清理缓存，使用凭据对三家云盘执行回收及相应的恢复流程，也可手动进行 ClamAV 文件检查。 | iCloud 提供移除已上传文件本地副本的操作。三家云盘的回收分支用模拟服务验过，真实账户操作仍待验证。系统级执行拦截需要 Apple 的 Endpoint Security 授权和签名，公开版尚不能启用。栖光还缺 Safari／Firefox 浏览记录清理和部分厂商更新的应用内安装。[云端回收和恢复](docs/cloud-trash.md) · [系统防护](docs/system-protection.md) · [MacPaw 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) |
+| CleanMyMac 健康监控 | 菜单栏可查看 CPU、内存、电池、网络与可用空间。 | MacPaw 列出的蓝牙设备低电量、无响应应用等告警，以及整套 Mac Health 建议，当前缺少对应实现。[菜单栏监控](Sources/DailyMac/MenuTelemetry.swift) · [MacPaw 菜单功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features) |
+| AIUsage 账号与网关 | 可为多个账号读取各自的额度。已连接栖光的 Codex CLI、Claude Code、OpenCode 支持在途请求完成、下一次请求切换账号。 | Cursor、Antigravity、Gemini CLI、Kiro、Warp、Droid 目前使用网页或手记额度。Claude Desktop 需要手动导入网关配置并重启。缺少 CPA 的下载、验证、更新和回滚，以及按每次请求的实际节点归集费用。[账号数据源](Sources/DailyMac/AccountSources.swift) · [网关协议与验收](docs/gateway-pool.md) · [AIUsage 网关](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md#cpa-gateway) |
+| AIUsage 会话和工具 | 可查看三个 CLI 的会话、检索已索引对话、恢复会话并统计近期工具调用。 | 缺少按工具参数或报错定位会话、可靠区分运行与等待输入，以及在多个客户端发现、安装和移除第三方 MCP／Skill 的工具库。栖光提供自己的只读 MCP 服务。[会话库](Sources/DailyMac/SessionLibrary.swift) · [调用统计](Sources/DailyMac/CallActivity.swift) · [AIUsage 工具库](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) |
+
+### Mac App Store 构建
+
+| 能力 | 本地沙盒版的实际入口 |
+| --- | --- |
+| 本机文件 | 「选择文件夹」授权后查看大文件、旧文件和重复项，并在 Finder 中定位。文件授权为只读。菜单栏可查看磁盘容量和本次分析摘要。 |
+| 账号与云盘 | 支持沙盒开放的服务商 API、独立网页登录和手动数据。可为 Google Drive、OneDrive、Dropbox 配置凭据，逐项确认回收或恢复。 |
+| 桌面版专属 | PureMac 工具箱、跨目录 Agent 会话与缓存扫描、三个 CLI 的本机网关、系统执行防护扩展均在桌面发行路径中。 |
+
+这里列的是可本地构建的商店目标，尚待签名和 Apple 审核。[商店工程与发布说明](Store/README.md) · [沙盒权限](Store/Store.entitlements)
+
+### 优先改进
+
+1. **让每个 Agent 的占用有来由。** 把项目、会话和已确认可重建的产物关联起来，注明最近使用时间和识别依据。用两个共享缓存的项目验证计量和清理预览，避免将共享空间算两次。
+2. **让每个账号的费用可核对。** 网关在请求结束时按实际路由记录账号、模型和服务端返回的 Token。有明示价格时可另列估算。用切换前后两笔请求验证归属，在界面区分订阅限额、余额和推理花费。
+3. **为高影响操作补真实环境验收。** 用授权的测试云盘验证回收与恢复，再在具备授权的签名版上验证执行拦截。分别记录服务商、账户类型、macOS 版本和验收结果。
+
+## 桌面系统工具明细
 
 | 功能 | 桌面完整版的实现 | 范围和条件 |
 | --- | --- | --- |

@@ -26,15 +26,15 @@ struct StudioHeader: View {
                 }
             }.accessibilityHidden(true)
             VStack(alignment:.leading,spacing:8) {
-                Label("本机 Agent",systemImage:"terminal").font(.caption.weight(.medium)).foregroundStyle(LumaTheme.mint)
-                Text("开发者工作台").font(.system(size:32,weight:.bold)).tracking(-1.2)
+                Text("Agent 工作台").font(.system(size:33,weight:.bold)).tracking(-1.1)
+                Text("查看本机用量与工具调用").font(.callout).foregroundStyle(LumaTheme.secondary)
                 Button(action:openArtifacts) {
                     HStack(spacing:7) { Text("检查 Agent 产物"); Image(systemName:"arrow.right") }
                         .font(.caption.weight(.medium)).padding(.horizontal,12).padding(.vertical,7)
                         .background(.white.opacity(0.09),in:Capsule())
                 }.buttonStyle(.plain).padding(.top,3)
             }.padding(.leading,24)
-        }.frame(height:153).clipShape(RoundedRectangle(cornerRadius:18))
+        }.frame(height:135).clipShape(RoundedRectangle(cornerRadius:18))
         .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(.white.opacity(0.12),lineWidth:0.7))
         .onHover { hovered = $0 }.animation(reduceMotion ? nil : .easeOut(duration:0.25),value:hovered)
     }
@@ -55,13 +55,26 @@ struct StudioShortcuts: View {
     private func shortcut(_ page:LumaPage,_ hint:String,_ color:Color) -> some View {
         Button { go(page) } label: {
             HStack(spacing:10) {
-                Image(systemName:page.icon).foregroundStyle(color).frame(width:30,height:32)
-                    .background(color.opacity(0.10),in:RoundedRectangle(cornerRadius:8))
-                VStack(alignment:.leading,spacing:3) { Text(page.label).font(.subheadline.bold()); Text(hint).font(.caption).foregroundStyle(LumaTheme.secondary) }
+                Image(systemName:page.icon).font(.system(size:16,weight:.medium))
+                    .foregroundStyle(color).frame(width:35,height:35)
+                    .background(color.opacity(0.11),in:RoundedRectangle(cornerRadius:10))
+                VStack(alignment:.leading,spacing:4) {
+                    Text(page.label).font(.system(size:14,weight:.semibold))
+                    Text(hint).font(.caption).foregroundStyle(LumaTheme.secondary)
+                }
                 Spacer(minLength:0)
-                Image(systemName:"chevron.right").font(.caption2).foregroundStyle(LumaTheme.secondary)
-            }.padding(11).frame(maxWidth:.infinity).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:12))
-        }.buttonStyle(.plain)
+                Image(systemName:"arrow.up.right").font(.caption2.weight(.medium)).foregroundStyle(color.opacity(0.8))
+            }
+            .padding(12).frame(maxWidth:.infinity)
+            .background {
+                let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
+                shape.fill(LumaTheme.panel)
+                shape.fill(LinearGradient(colors:[color.opacity(0.07),.clear],
+                                          startPoint:.topLeading,endPoint:.bottomTrailing))
+                shape.strokeBorder(LumaTheme.line,lineWidth:0.8)
+            }
+        }.buttonStyle(WorkspaceRowStyle())
+        .accessibilityIdentifier("overview.shortcut." + page.rawValue)
     }
 }
 
@@ -99,6 +112,7 @@ struct WorkspaceSearch: View {
     let select: (WorkspaceDestination) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     @State private var index = 0
     private var matches: [WorkspaceDestination] {
@@ -113,41 +127,82 @@ struct WorkspaceSearch: View {
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Image(systemName:"magnifyingglass").foregroundStyle(LumaTheme.lavender)
-                TextField("搜索功能、工具或关键词",text:$text).textFieldStyle(.plain).font(.title3).focused($focused)
+        let results = matches
+        VStack(spacing: 0) {
+            HStack(spacing: 13) {
+                Image(systemName:"magnifyingglass").font(.title3.weight(.medium))
+                    .foregroundStyle(LumaTheme.lavender)
+                TextField("搜索功能、工具或关键词",text:$text)
+                    .textFieldStyle(.plain).font(.title3).focused($focused)
                     .accessibilityIdentifier("workspace.search.field")
-                    .onSubmit { if matches.indices.contains(index) { select(matches[index]) } }
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-            }.padding(.bottom,6)
+                    .onSubmit { if results.indices.contains(index) { select(results[index]) } }
+                Button { dismiss() } label: {
+                    Text("esc").font(.system(size:11,design:.monospaced))
+                        .foregroundStyle(LumaTheme.secondary)
+                        .padding(.horizontal,6).padding(.vertical,3)
+                        .overlay { RoundedRectangle(cornerRadius:4).strokeBorder(LumaTheme.line) }
+                }.buttonStyle(WorkspaceRowStyle()).keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("关闭搜索")
+            }.padding(.horizontal,20).frame(height:64)
             Divider()
-            if matches.isEmpty { Text("没有匹配的功能").foregroundStyle(.secondary).padding(.vertical) }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:4) {
-                        ForEach(Array(matches.enumerated()),id:\.element.id) { offset,destination in
-                            Button { select(destination) } label: {
-                                HStack {
-                                    Image(systemName:destination.symbol).frame(width:25)
-                                    Text(destination.label)
-                                    Spacer()
-                                    Text(destination.context).font(.caption).foregroundStyle(.secondary)
-                                }.padding(.horizontal,10).frame(height:32)
-                                    .background(index == offset ? LumaTheme.lavender.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7))
+            if results.isEmpty {
+                ContentUnavailableView("没有匹配的功能",systemImage:"magnifyingglass",
+                                       description:Text("试试工具名称，例如「重复文件」。"))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:3) {
+                            ForEach(Array(results.enumerated()),id:\.element.id) { offset,destination in
+                                Button { select(destination) } label: {
+                                    HStack(spacing:12) {
+                                        Image(systemName:destination.symbol).font(.system(size:14,weight:.medium))
+                                            .foregroundStyle(index == offset ? LumaTheme.lavender : LumaTheme.secondary)
+                                            .frame(width:30,height:29)
+                                            .background(.white.opacity(0.045),in:RoundedRectangle(cornerRadius:7))
+                                        Text(destination.label).font(.system(size:14,weight:.medium))
+                                        Spacer()
+                                        Text(destination.context).font(.caption).foregroundStyle(LumaTheme.secondary)
+                                    }
+                                    .padding(.horizontal,9).frame(height:40)
+                                    .background {
+                                        if index == offset {
+                                            RoundedRectangle(cornerRadius:9).fill(LumaTheme.lavender.opacity(0.13))
+                                        }
+                                    }
+                                }
+                                .buttonStyle(WorkspaceRowStyle())
+                                .accessibilityIdentifier("workspace.search."+destination.id)
+                                .accessibilityAddTraits(index == offset ? .isSelected : [])
+                                .id(destination.id)
                             }
-                            .buttonStyle(.plain).accessibilityIdentifier("workspace.search."+destination.id)
-                            .id(destination.id)
-                        }
+                        }.padding(.horizontal,12).padding(.vertical,9)
                     }
-                }.onChange(of:index) { _,current in
-                    if matches.indices.contains(current) { proxy.scrollTo(matches[current].id) }
+                    .onChange(of:index) { _,current in
+                        guard results.indices.contains(current) else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration:0.12)) { proxy.scrollTo(results[current].id) }
+                    }
+                    .onChange(of:text) { _,_ in
+                        if let first = results.first { proxy.scrollTo(first.id,anchor:.top) }
+                    }
                 }
             }
-            Spacer(minLength:0)
-        }.padding(18).frame(width:445,height:445).onAppear { focused = true }
+            Divider()
+            HStack(spacing:14) {
+                Label("选择",systemImage:"arrow.up.and.down")
+                Label("打开",systemImage:"return")
+                Spacer()
+                Text("\(results.count) 个结果").monospacedDigit()
+            }
+            .font(.caption).foregroundStyle(LumaTheme.secondary)
+            .padding(.horizontal,20).frame(height:33)
+            .accessibilityHidden(true)
+        }
+        .frame(width:472,height:450)
+        .background(LumaTheme.base)
+        .onAppear { focused = true }
         .onChange(of:text) { _,_ in index = 0 }
-        .onKeyPress(.downArrow) { index = min(index+1,max(0,matches.count-1)); return .handled }
+        .onKeyPress(.downArrow) { index = min(index+1,max(0,results.count-1)); return .handled }
         .onKeyPress(.upArrow) { index = max(index-1,0); return .handled }
     }
 }

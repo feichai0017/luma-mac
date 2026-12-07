@@ -76,3 +76,30 @@ struct LumaEmblem: View {
         }.accessibilityHidden(true)
     }
 }
+
+struct WorkspaceRowStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        RowSurface(label: configuration.label, pressed: configuration.isPressed, reduceMotion: reduceMotion)
+    }
+
+    private struct RowSurface<Label: View>: View {
+        let label: Label
+        let pressed: Bool
+        let reduceMotion: Bool
+        @State private var hovered = false
+
+        var body: some View {
+            label
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(.white.opacity(pressed ? 0.075 : hovered ? 0.045 : 0))
+                }
+                .scaleEffect(!reduceMotion && pressed ? 0.985 : 1)
+                .onHover { hovered = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
+        }
+    }
+}

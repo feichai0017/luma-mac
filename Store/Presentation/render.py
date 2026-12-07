@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory(prefix="luma-store-presentation-") as temp:
                     "-target",platform.machine()+"-apple-macosx14.0","-module-cache-path",work/"modules",
                     *shared,combined,"-o",binary],check=True)
     subprocess.run(["codesign","--force","--sign","-","--timestamp=none","--entitlements",store/"Store.entitlements",app],check=True)
+    subprocess.run([binary, "0", "--verify-review"], check=True, timeout=25)
     for section, name in enumerate(("folder","accounts")):
         raw = work / "capture.png"
         with raw.open("wb") as out:

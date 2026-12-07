@@ -30,6 +30,12 @@ struct LumaStoreApp: App {
             .onAppear { AccountMonitor.shared.start() }
         }
         .defaultSize(width: 880, height: 680)
+        .commands {
+            CommandGroup(replacing: .help) {
+                Link("栖光支持", destination: URL(string: "https://github.com/feichai0017/luma-mac/issues")!)
+                Link("隐私政策", destination: URL(string: "https://github.com/feichai0017/luma-mac/blob/main/docs/store-privacy.md")!)
+            }
+        }
 
         MenuBarExtra("栖光 · 空间", systemImage: "sparkle", isInserted: $showMenu) {
             StoreMenu(session: session)
@@ -134,6 +140,30 @@ private struct StoreMenu: View {
 
 private enum Section: String, CaseIterable {
     case large = "大文件", old = "旧文件", duplicates = "重复文件"
+
+    var symbol: String {
+        switch self {
+        case .large: "doc.text"
+        case .old: "clock"
+        case .duplicates: "doc.on.doc"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .large: .init(red: 0.76, green: 0.67, blue: 1)
+        case .old: .init(red: 0.48, green: 0.85, blue: 0.79)
+        case .duplicates: .init(red: 0.99, green: 0.75, blue: 0.52)
+        }
+    }
+
+    func count(in catalog: CareCatalog) -> Int {
+        switch self {
+        case .large: catalog.large.count
+        case .old: catalog.old.count
+        case .duplicates: catalog.duplicates.count
+        }
+    }
 }
 
 private struct FolderView: View {
@@ -143,6 +173,7 @@ private struct FolderView: View {
     @State private var picking = false
     @State private var section = Section.large
     @State private var limit = 40
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -162,18 +193,35 @@ private struct FolderView: View {
                                 .frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true)
                         }
                     }
-                    VStack(alignment: .leading, spacing: 13) {
-                        Text("文件夹空间分析").font(.largeTitle.bold())
-                        Text("选择一个本地文件夹，找出大文件、旧文件和内容相同的副本。")
-                            .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: 390, alignment: .leading)
-                        Button { picking = true } label: { Label("选择文件夹…", systemImage: "folder") }
-                            .buttonStyle(.borderedProminent).tint(.indigo)
-                    }.padding(24)
-                }.frame(height: 182).clipShape(RoundedRectangle(cornerRadius: 19))
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(session.catalog?.root.lastPathComponent ?? "文件夹空间分析")
+                            .font(.system(size: 31, weight: .bold)).lineLimit(1).truncationMode(.middle)
+                        if let catalog = session.catalog {
+                            Text("已检查 \(catalog.filesChecked) 个文件")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        } else {
+                            Text(session.working ? "正在核对文件大小、修改时间及相同内容…" : "找出大文件、旧文件和内容相同的副本。")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if session.working {
+                            HStack(spacing: 9) {
+                                if !reduceMotion { ProgressView().controlSize(.small) }
+                                Button("取消分析") { session.cancel() }.buttonStyle(.bordered)
+                            }
+                        } else {
+                            Button { picking = true } label: {
+                                Label(session.catalog == nil ? "选择文件夹…" : "更换文件夹…", systemImage: "folder")
+                                    .fontWeight(.semibold)
+                            }.buttonStyle(.borderedProminent).controlSize(.large).tint(.indigo)
+                        }
+                    }
+                    .frame(maxWidth: 390, alignment: .leading).padding(.horizontal, 25)
+                }.frame(height: session.catalog == nil ? 174 : 148)
+                    .clipShape(RoundedRectangle(cornerRadius: 19))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.10)).allowsHitTesting(false)
+                    }
 
-                if session.working {
-                    HStack { ProgressView().controlSize(.small); Text("正在分析所选文件夹…"); Spacer(); Button("取消") { session.cancel() } }
-                }
                 if let failure = session.failure { Label(failure, systemImage: "exclamationmark.circle").foregroundStyle(.orange) }
                 if let result = session.catalog { resultSection(result) }
                 if !session.working && session.catalog == nil {
@@ -188,6 +236,10 @@ private struct FolderView: View {
         .preferredColorScheme(.dark)
         .onAppear { session.updateDisk() }
         .onChange(of: section) { _, _ in limit = 40 }
+        .onChange(of: session.catalog?.root) { _, _ in
+            guard let catalog = session.catalog, section.count(in: catalog) == 0 else { return }
+            section = Section.allCases.first { $0.count(in: catalog) > 0 } ?? .large
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { limit = 40; session.start(folder: url) }
@@ -197,15 +249,44 @@ private struct FolderView: View {
     }
 
     @ViewBuilder private func resultSection(_ catalog: CareCatalog) -> some View {
-        Text(catalog.root.lastPathComponent).font(.title2.bold()).textSelection(.enabled)
-        Text("已检查 \(catalog.filesChecked) 个文件 · \(catalog.skipped) 项无法检查 · \(catalog.cloudLocations) 个云端位置已跳过")
-            .foregroundStyle(.secondary)
+        if catalog.skipped > 0 || catalog.cloudLocations > 0 {
+            Text("\(catalog.skipped) 项无法检查 · \(catalog.cloudLocations) 个云端位置已跳过")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         if catalog.limited || catalog.comparisonLimited {
             Text("已达到本次检查上限，当前结果覆盖部分文件。").foregroundStyle(.orange)
         }
-        Picker("结果类型", selection: $section) {
-            ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.segmented)
+        HStack(spacing: 12) {
+            ForEach(Section.allCases, id: \.self) { item in
+                let selected = section == item
+                let count = item.count(in: catalog)
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { section = item }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(item.tint)
+                            .frame(width: 32, height: 36)
+                            .background(item.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.rawValue).font(.callout).foregroundStyle(.secondary)
+                            Text("\(count) " + (item == .duplicates ? "组" : "个"))
+                                .font(.system(size: 19, weight: .semibold, design: .rounded)).monospacedDigit()
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(selected ? item.tint.opacity(0.12) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? item.tint.opacity(0.65) : .white.opacity(0.1))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(item.rawValue)
+                    .accessibilityValue("\(count) " + (item == .duplicates ? "组" : "个"))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("store.results." + item.rawValue)
+            }
+        }
         switch section {
         case .large, .old:
             let files = section == .large ? catalog.large : catalog.old
@@ -215,6 +296,7 @@ private struct FolderView: View {
             if files.count > limit { Button("显示更多") { limit += 40 } }
         case .duplicates:
             Text("内容相同的文件逐字节核验，硬链接只计一次。").font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("store.duplicateReview")
             if catalog.duplicates.isEmpty { Text("没有发现内容相同的文件。") }
             ForEach(catalog.duplicates.prefix(limit)) { group in
                 DisclosureGroup("\(group.copies.count + 1) 份 · \(group.keeper.url.lastPathComponent) · 每份 \(bytes(group.keeper.stamp.size))") {

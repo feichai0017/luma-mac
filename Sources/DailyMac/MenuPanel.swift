@@ -1,3 +1,4 @@
+import Charts
 import ServiceManagement
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct MenuPanel: View {
     @ObservedObject var telemetry: MenuTelemetry
     let openWindow: () -> Void
     let quit: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var agents: [LocalAgentUsage] {
         engine.agents.filter { $0.installed || $0.hasLocalData }
@@ -59,10 +61,10 @@ struct MenuPanel: View {
                         in: RoundedRectangle(cornerRadius: 13))
             HStack(spacing: 10) {
                 metric("CPU 使用率", value: telemetry.cpu.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
-                       fraction: telemetry.cpu ?? 0, tint: LumaTheme.mint)
+                       fraction: telemetry.cpu ?? 0, tint: LumaTheme.mint, series: \.cpu)
                 metric("使用中内存", value: telemetry.memoryBytes.map(lumaBytes) ?? "—",
                        fraction: Double(telemetry.memoryBytes ?? 0) / Double(max(1, telemetry.physicalMemory)),
-                       tint: LumaTheme.warm)
+                       tint: LumaTheme.warm, series: \.memory)
                     .help("活跃内存、有线内存及压缩器占用的物理内存估算")
             }
             HStack(spacing: 8) {
@@ -165,10 +167,27 @@ struct MenuPanel: View {
         return scope + " · " + number + " token"
     }
 
-    private func metric(_ title: String, value: String, fraction: Double, tint: Color) -> some View {
+    private func metric(_ title: String, value: String, fraction: Double, tint: Color,
+                        series: KeyPath<MenuTelemetry.LoadSample, Double?>) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title).font(.caption).foregroundStyle(LumaTheme.secondary)
-            Text(value).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+            HStack(spacing: 6) {
+                Text(value).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: value)
+                Spacer(minLength: 0)
+                if let latest = telemetry.loadSamples.last?.id, telemetry.loadSamples.count > 1 {
+                    Chart(telemetry.loadSamples) { sample in
+                        if let level = sample[keyPath: series] {
+                            LineMark(x: .value("时间", sample.id), y: .value(title, level))
+                                .foregroundStyle(tint)
+                        }
+                    }
+                    .chartXScale(domain: (latest - 60)...latest).chartYScale(domain: 0...1)
+                    .chartXAxis(.hidden).chartYAxis(.hidden)
+                    .frame(width: 38, height: 17).accessibilityHidden(true)
+                }
+            }
             MeterFill(fraction: fraction, color: tint)
         }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
             .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:10))

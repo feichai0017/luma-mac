@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct UsageAnalyticsView: View {
@@ -11,7 +10,7 @@ struct UsageAnalyticsView: View {
     @State private var failure: String?
     @State private var rankingLimit = 4
     @State private var byProvider = false
-    @State private var selectedDate: Date?
+    @State private var loadedSource: UsageAnalyticsSource?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Selection: Equatable {
@@ -35,11 +34,12 @@ struct UsageAnalyticsView: View {
                     Text("30 天").tag(30)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 104)
                 Button { generation += 1 } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).disabled(loading).help("重新读取本机计量记录").accessibilityLabel("刷新用量")
+                    .buttonStyle(.borderless).disabled(loading).symbolEffect(.bounce, options:.nonRepeating, value:reduceMotion ? 0 : generation).help("重新读取本机计量记录").accessibilityLabel("刷新用量")
             }
-            if let report {
+            if let report, report.days == days, loadedSource == source {
                 summary(report)
-                trend(report)
+                UsageTrend(report: report)
+                if let failure { Text(failure).font(.caption).foregroundStyle(LumaTheme.warm) }
                 if !report.models.isEmpty { ranking(report) }
                 disclosure(report)
             } else if let failure {
@@ -54,84 +54,45 @@ struct UsageAnalyticsView: View {
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.primary.opacity(0.10)))
         .task(id: Selection(days: days, source: source, generation: generation), priority: .utility) {
             loading = true
-            report = nil
             failure = nil
-            selectedDate = nil
             rankingLimit = 4
             do {
                 let fresh = try await ledger.report(days: days, source: source)
                 try Task.checkCancellation()
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { report = fresh }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { report = fresh; loadedSource = source }
                 loading = false
             } catch is CancellationError {
                 // The replacement task owns the loading indicator.
             } catch {
-                failure = "暂时无法读取用量记录。"
+                guard !Task.isCancelled else { return }
+                failure = "暂时无法刷新用量。可以再试一次。"
                 loading = false
             }
         }
     }
 
     private func summary(_ report: UsageAnalyticsReport) -> some View {
-        let a = report.totals
-        return HStack(spacing: 20) {
-            metric("总 Token", count(a.total))
-            metric("输入（含缓存）", count(a.uncachedInput + a.cacheRead + a.cacheWrite))
-            metric("输出", count(a.output))
-            metric("已记录费用", a.recordedUSD.map { $0.formatted(.currency(code: "USD").precision(.fractionLength(2...5))) } ?? "—")
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func metric(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 19, weight: .semibold, design: .rounded)).monospacedDigit()
-        }.accessibilityElement(children: .combine)
-    }
-
-    private static let components: [(name: String, color: Color, field: KeyPath<UsageAmounts, Int64>)] = [
-        ("普通输入", Color(red: 0.68, green: 0.52, blue: 1.0), \.uncachedInput),
-        ("缓存读取", Color(red: 0.41, green: 0.78, blue: 0.84), \.cacheRead),
-        ("缓存写入", Color(red: 0.53, green: 0.64, blue: 0.99), \.cacheWrite),
-        ("输出", Color(red: 0.96, green: 0.73, blue: 0.52), \.output)
-    ]
-
-    private func trend(_ report: UsageAnalyticsReport) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if report.totals.events == 0 {
-                ContentUnavailableView("所选时段没有可核实的计量", systemImage: "chart.bar.xaxis")
-                    .frame(height: 112)
-            } else {
-                Chart(report.daily) { day in
-                    ForEach(Self.components, id: \.name) { part in
-                        BarMark(x: .value("日期", day.date, unit: .day),
-                                y: .value("Token", day.amounts[keyPath: part.field]),
-                                width: .ratio(0.72))
-                            .foregroundStyle(part.color)
-                            .accessibilityLabel("\(day.date.formatted(date: .abbreviated, time: .omitted)) \(part.name)")
-                    }
-                    if let selectedDate, Calendar.current.isDate(day.date, inSameDayAs: selectedDate) {
-                        RuleMark(x: .value("日期", day.date, unit: .day)).foregroundStyle(.secondary)
-                    }
-                }
-                .chartXSelection(value: $selectedDate)
-                .chartXAxis { AxisMarks(values: .stride(by: .day, count: report.days == 7 ? 1 : 5)) { AxisValueLabel(format: .dateTime.month(.twoDigits).day(.twoDigits).locale(Locale(identifier:"zh_CN"))) } }
-                .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    if let n = value.as(Int64.self) { AxisValueLabel(count(n)) }
-                } }
-                .frame(height: 135)
-                HStack(spacing: 12) {
-                    ForEach(Self.components, id: \.name) { part in
-                        HStack(spacing: 4) { Circle().fill(part.color).frame(width: 7, height: 7); Text(part.name) }
-                    }
-                    Spacer()
-                    if let selectedDate, let day = report.daily.first(where: { Calendar.current.isDate($0.date, inSameDayAs: selectedDate) }) {
-                        Text("\(day.date.formatted(.dateTime.month().day())) · \(day.amounts.total.formatted()) tokens")
-                    }
-                }.font(.caption).foregroundStyle(.secondary)
-            }
+        let totals = report.totals
+        return HStack(spacing: 8) {
+            metric("总 Token", count(totals.total), "sum", LumaTheme.lavender)
+            metric("输入（含缓存）", count(totals.uncachedInput + totals.cacheRead + totals.cacheWrite),
+                   "arrow.down.left", LumaTheme.mint)
+            metric("输出", count(totals.output), "arrow.up.right", LumaTheme.warm)
+            metric("已记录费用", totals.recordedUSD.map { $0.formatted(.currency(code: "USD").precision(.fractionLength(2...5))) } ?? "—",
+                   "dollarsign", LumaTheme.secondary)
         }
+    }
+
+    private func metric(_ name: String, _ value: String, _ symbol: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(name, systemImage: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(color)
+            Text(value).font(.system(size: 22, weight: .semibold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+        .background(color.opacity(0.066), in: RoundedRectangle(cornerRadius: 11))
+        .accessibilityElement(children: .combine)
     }
 
     private func ranking(_ report: UsageAnalyticsReport) -> some View {
@@ -149,13 +110,20 @@ struct UsageAnalyticsView: View {
             }
             ForEach(rows.prefix(rankingLimit)) { row in
                 HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2).fill(Self.components[0].color.opacity(0.8)).frame(width: 3, height: 22)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(row.model).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                         Text(byProvider || row.source.title == row.provider ? row.source.title : "\(row.source.title) · \(row.provider)")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
+                    GeometryReader { geometry in
+                        let fraction = Double(row.amounts.total) / Double(max(1, report.totals.total))
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(LumaTheme.line)
+                            Capsule().fill(LumaTheme.lavender.gradient)
+                                .frame(width: geometry.size.width * min(1, max(0, fraction)))
+                        }
+                    }.frame(maxWidth: 126).frame(height: 4).accessibilityHidden(true)
                     Text("\(row.amounts.total.formatted(.number.locale(Locale(identifier:"zh_CN"))))").font(.callout.monospacedDigit())
                     Text("tokens").font(.caption).foregroundStyle(.secondary)
                 }.accessibilityElement(children: .combine)

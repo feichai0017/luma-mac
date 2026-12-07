@@ -10,7 +10,7 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 | 页面 | 可以做什么 |
 | --- | --- |
-| 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计近 7 天的 MCP、Skill 和工具频次。 |
+| 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计近 7 天的 MCP、Skill 和工具频次。 |
 | 会话库 | 搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读、按需搜索已索引会话正文。 |
 | 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
 | 账户与配额 | 为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。API 凭证保存在本机钥匙串。菜单栏展示最近的额度和告警。 |
@@ -32,7 +32,7 @@ brew install --build-from-source feichai0017/luma-mac/luma-mac-source
 luma-mac
 ```
 
-要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.1 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
+要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.2 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
 
 ## 日常使用
 

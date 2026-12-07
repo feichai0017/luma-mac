@@ -19,6 +19,10 @@ private extension FolderSession {
             metadata.st_size = size
             return CareFile(url:root.appending(path:name),stamp:CareStamp(metadata))
         }
+        samples.old = [samples.large[2], samples.large[4]]
+        let keeper = samples.large[1]
+        let copy = CareFile(url: root.appending(path: "备份/现场录音.wav"), stamp: keeper.stamp)
+        samples.duplicates = [CareDuplicate(keeper: keeper, copies: [copy])]
         samples.filesChecked = 42
         self.catalog = samples
     }
@@ -29,6 +33,10 @@ private extension FolderSession {
         let section = Int(CommandLine.arguments[1])!
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let verify = CommandLine.arguments.contains("--verify-review")
+        if verify {
+            app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        }
         app.appearance = NSAppearance(named:.darkAqua)
         let time = Date(timeIntervalSince1970:1_787_661_600)
         var work = AccountProfile(name:"研究工作室",provider:.deepseek,source:.deepseek,plan:"项目 API 账户")
@@ -65,6 +73,28 @@ private extension FolderSession {
         RunLoop.main.run(until:Date().addingTimeInterval(0.65))
         window.displayIfNeeded()
         host.layoutSubtreeIfNeeded()
+        if verify {
+            func element(_ identifier: String) -> AnyObject? {
+                var pending: [AnyObject] = [window]
+                var visited = Set<ObjectIdentifier>()
+                while let item = pending.popLast() {
+                    guard visited.insert(ObjectIdentifier(item)).inserted else { continue }
+                    if item.accessibilityIdentifier?() == identifier { return item }
+                    if let children = item.accessibilityChildren?() as? [NSObject] { pending.append(contentsOf: children) }
+                }
+                return nil
+            }
+            guard element("store.duplicateReview") == nil,
+                  element("store.results.重复文件")?.accessibilityPerformPress?() == true else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            let deadline = Date().addingTimeInterval(3)
+            repeat {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                if element("store.duplicateReview") != nil { print("PASS: opened the duplicate group review from its count"); return }
+            } while Date() < deadline
+            throw CocoaError(.coderValueNotFound)
+        }
         guard let rep = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1440,pixelsHigh:900,bitsPerSample:8,samplesPerPixel:4,
                 hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0) else { throw CocoaError(.coderInvalidValue) }
         rep.size = size

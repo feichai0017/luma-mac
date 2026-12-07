@@ -102,6 +102,7 @@ struct ToolLibrary: View {
     @AppStorage("tools.favoriteRoutes") private var favoriteIDs = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
+    @Namespace private var categoryTransition
 
     private let categories = ["全部", "收藏", "存储", "应用", "维护", "开发"]
     private var favorites: Set<String> { Set(favoriteIDs.split(separator: ",").map(String.init)) }
@@ -134,10 +135,14 @@ struct ToolLibrary: View {
                     .padding(.horizontal,24).padding(.bottom,20)
                     .accessibilityElement(children:.contain)
                     .accessibilityIdentifier("tool.detail." + tool.id)
-                    .transition(reduceMotion ? .identity : .opacity)
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: 12)),
+                        removal: .opacity
+                    ))
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .animation(reduceMotion ? nil : .smooth(duration:0.21), value:navigation.route)
         .onChange(of:navigation.route) { _,new in if new != nil { searchFocused = false } }
         .onKeyPress(keys:["f"]) { press in
             guard press.modifiers == .command, navigation.route == nil else { return .ignored }
@@ -160,8 +165,14 @@ struct ToolLibrary: View {
                             Text(category).font(.system(size:12,weight:.semibold))
                                 .foregroundStyle(navigation.category == category ? LumaTheme.lavender : LumaTheme.secondary)
                                 .padding(.horizontal,10).frame(height:28)
-                                .background(navigation.category == category ? LumaTheme.lavender.opacity(0.13) : .clear,in:Capsule())
-                        }.buttonStyle(.plain)
+                                .background {
+                                    if navigation.category == category {
+                                        Capsule().fill(LumaTheme.lavender.opacity(0.16))
+                                            .overlay { Capsule().strokeBorder(LumaTheme.lavender.opacity(0.22),lineWidth:0.7) }
+                                            .matchedGeometryEffect(id:"tool.category.selected",in:categoryTransition)
+                                    }
+                                }
+                        }.buttonStyle(WorkspaceRowStyle())
                             .accessibilityIdentifier("tool.category." + category)
                             .accessibilityAddTraits(navigation.category == category ? .isSelected : [])
                     }
@@ -234,8 +245,9 @@ struct ToolLibrary: View {
         } label: {
             Image(systemName:saved ? "star.fill" : "star").font(.system(size:12,weight:.medium))
                 .foregroundStyle(saved ? LumaTheme.warm : LumaTheme.secondary).frame(width:28,height:30)
+                .symbolEffect(.bounce, options:.nonRepeating, value:reduceMotion ? false : saved)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(WorkspaceRowStyle())
             .accessibilityIdentifier("tool.favorite." + tool.id)
             .accessibilityLabel((saved ? "取消收藏" : "收藏") + tool.title)
             .help(saved ? "取消收藏" : "收藏工具")
@@ -251,9 +263,9 @@ struct ToolLibrary: View {
                         Text(tool.detail).font(.system(size:11)).foregroundStyle(LumaTheme.secondary).lineLimit(2)
                     }
                     Spacer(minLength:0)
-                }.padding(.leading,13).padding(.vertical,12).frame(maxWidth:.infinity,minHeight:73,alignment:.leading)
+                }.padding(.leading,13).padding(.vertical,12).frame(maxWidth:.infinity,minHeight:75,alignment:.leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("tool.open." + tool.id)
+            }.buttonStyle(WorkspaceRowStyle()).accessibilityIdentifier("tool.open." + tool.id)
                 .accessibilityLabel(tool.title).accessibilityHint(tool.detail)
             favorite(tool).padding(.trailing,6)
         }
@@ -300,8 +312,15 @@ private struct ToolCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
         content
-            .background { shape.fill(LumaTheme.panel).overlay { shape.fill(tint.opacity(hovered ? 0.06 : 0)) } }
-            .overlay { shape.strokeBorder(hovered ? tint.opacity(0.44) : LumaTheme.line,lineWidth:0.8).allowsHitTesting(false) }
+            .background {
+                shape.fill(LumaTheme.panel)
+                shape.fill(LinearGradient(colors:[tint.opacity(hovered ? 0.12 : 0.047), .clear],
+                                          startPoint:.topLeading,endPoint:.bottomTrailing))
+            }
+            .overlay {
+                shape.strokeBorder(hovered ? tint.opacity(0.50) : LumaTheme.line,lineWidth:0.8)
+                    .allowsHitTesting(false)
+            }
             .offset(y: hovered && !reduceMotion ? -1 : 0)
             .onHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration:0.15),value:hovered)
@@ -313,9 +332,12 @@ private struct ToolSymbol: View {
     let tint:Color
     var body:some View {
         Image(systemName:icon).font(.system(size:16,weight:.semibold))
-            .foregroundStyle(tint).frame(width:36,height:36)
-            .background(LinearGradient(colors:[tint.opacity(0.20),tint.opacity(0.07)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                        in:RoundedRectangle(cornerRadius:11,style:.continuous))
+            .symbolRenderingMode(.hierarchical).foregroundStyle(tint).frame(width:38,height:38)
+            .background {
+                let bezel = RoundedRectangle(cornerRadius:12,style:.continuous)
+                bezel.fill(LinearGradient(colors:[tint.opacity(0.22),tint.opacity(0.055)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                bezel.strokeBorder(tint.opacity(0.18),lineWidth:0.65)
+            }
             .accessibilityHidden(true)
     }
 }

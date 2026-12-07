@@ -39,6 +39,12 @@ final class MenuTelemetry: ObservableObject {
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var loginError: String?
     @Published private(set) var changingLogin = false
+    struct LoadSample: Identifiable {
+        let id: TimeInterval
+        let cpu: Double?
+        let memory: Double?
+    }
+    @Published private(set) var loadSamples: [LoadSample] = []
     let physicalMemory = Int64(ProcessInfo.processInfo.physicalMemory)
     private var previousTicks: CPUTicks?
     private var previousNetwork: MenuNetworkReading?
@@ -67,6 +73,7 @@ final class MenuTelemetry: ObservableObject {
     func closed() {
         polling?.cancel()
         polling = nil
+        loadSamples.removeAll(keepingCapacity: true)
         previousTicks = nil
         previousNetwork = nil
         cpu = nil
@@ -79,6 +86,10 @@ final class MenuTelemetry: ObservableObject {
         previousTicks = current
         disk = DiskSnapshot.read(at: FileManager.default.homeDirectoryForCurrentUser)
         memoryBytes = Self.memoryInUse()
+        let time = ProcessInfo.processInfo.systemUptime
+        loadSamples.removeAll { $0.id < time - 60 }
+        loadSamples.append(LoadSample(id: time, cpu: cpu,
+            memory: memoryBytes.map { Double($0) / Double(max(1, physicalMemory)) }))
         battery = Self.batteryPercentage()
         let network = MenuNetworkReading.read()
         networkRates = previousNetwork.flatMap { previous in network?.rates(since: previous) }
