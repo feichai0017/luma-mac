@@ -13,8 +13,16 @@ struct VendorApp: Identifiable {
         return URL(string: registered)
     }
 
-    // The vendor-published SUFeedURL must match the complete registered URL.
-    // Never use an application's plist value directly as a network destination.
+    // Other apps require an explicit, one-time confirmation of their declared HTTPS address.
+    var reviewableFeed: URL? {
+        guard declaredFeed.utf8.count <= 1500, declaredFeed.rangeOfCharacter(from:.whitespacesAndNewlines) == nil,
+              let parts = URLComponents(string:declaredFeed), parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil, parts.port == nil || parts.port == 443, let host = parts.host?.lowercased(),
+              host.range(of:"^[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,63}$",options:.regularExpression) != nil,
+              !host.hasSuffix(".local"), !host.hasSuffix(".localhost"), !host.hasSuffix(".internal") else { return nil }
+        return parts.url
+    }
+
     static let feeds = [
         "company.thebrowser.dia": "https://releases.diabrowser.com/BoostBrowser-updates.xml",
         "com.tweety.MediaMate": "https://raw.githubusercontent.com/Wouter01/MediaMate-Releases/sparkle/appcast.xml"
@@ -175,8 +183,10 @@ private final class NoVendorRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 enum VendorFeedClient {
-    static func check(_ app: VendorApp) async throws -> VendorRelease? {
-        guard let url = app.allowedFeed else { throw VendorFeedError.unknown }
+    static func check(_ app: VendorApp, confirmed: URL? = nil) async throws -> VendorRelease? {
+        guard let current = VendorApp.read(app.location), current.identifier == app.identifier, current.build == app.build,
+              current.declaredFeed == app.declaredFeed,
+              let url = current.allowedFeed ?? (confirmed == current.reviewableFeed ? confirmed : nil) else { throw VendorFeedError.unknown }
         let config = URLSessionConfiguration.ephemeral
         config.urlCredentialStorage = nil; config.httpCookieStorage = nil; config.urlCache = nil
         config.httpShouldSetCookies = false; config.timeoutIntervalForRequest = 8; config.timeoutIntervalForResource = 12

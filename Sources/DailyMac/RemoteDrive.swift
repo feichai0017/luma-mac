@@ -58,6 +58,7 @@ final class RemoteDrive: ObservableObject {
     @Published private(set) var largeOnly = false
     @Published private(set) var busy = false
     @Published private(set) var message: String?
+    @Published private(set) var duplicateReport: RemoteDuplicateReport?
     private let runner = ToolProcess()
     private var timeout: Task<Void, Never>?
     private var timedOut = false
@@ -68,6 +69,7 @@ final class RemoteDrive: ObservableObject {
 
     func connect() {
         guard !busy else { return }
+        duplicateReport = nil
         accounts = []; account = nil; components = []; entries = []; partial = false; largeOnly = false
         execute(["listremotes", "--json"]) { [weak self] result in
             guard let self else { return }
@@ -106,7 +108,21 @@ final class RemoteDrive: ObservableObject {
         list(account, components: components, large: large)
     }
 
+    func scanDuplicates() {
+        guard !busy, let account, account.allowed, accounts.contains(account) else { return }
+        duplicateReport = nil
+        var args = ["lsjson", "--recursive", "--max-depth", "8", "--files-only", "--hash", "--no-mimetype",
+                    "--no-modtime", "--contimeout", "8s", "--timeout", "15s", "--retries", "1", "--low-level-retries", "1"]
+        if account.type == "drive" { args.append("--drive-skip-shortcuts") }
+        args += ["--", account.name + ":" + components.joined(separator: "/")]
+        execute(args) { [weak self] result in
+            do { self?.duplicateReport = try RemoteDuplicateReport.parse(result.output, truncated: result.truncated, account: account) }
+            catch { self?.message = "无法识别服务端返回的文件摘要。" }
+        }
+    }
+
     private func list(_ remote: RemoteAccount, components path: [String], large: Bool) {
+        duplicateReport = nil
         var args = ["lsjson", "--max-depth", "1", "--no-mimetype", "--no-modtime", "--contimeout", "8s",
                     "--timeout", "15s", "--retries", "1", "--low-level-retries", "1"]
         if large { args += ["--files-only", "--min-size", "100M"] }

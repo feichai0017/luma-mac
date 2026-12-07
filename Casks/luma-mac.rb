@@ -1,6 +1,6 @@
 cask "luma-mac" do
-  version "0.2.0"
-  sha256 "383bad5e37830715451c53092644020ed363a8c3651ef37121c2a2d88e333766"
+  version "0.3.0"
+  sha256 "86a0d2502d84d043064179a2d9ad5a4847afc35b84490fc6d0c2d51ab9a5f3b2"
 
   url "https://github.com/feichai0017/luma-mac/releases/download/v#{version}/Luma-#{version}-macOS-arm64.zip"
   name "Luma"
@@ -12,4 +12,5 @@ cask "luma-mac" do
   depends_on macos: :sonoma
 
   app "Luma.app"
+  binary "#{appdir}/Luma.app/Contents/MacOS/Luma", target: "luma-mac-cli"
 end

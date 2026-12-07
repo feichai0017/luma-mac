@@ -2,13 +2,16 @@ import Combine
 import Foundation
 
 enum MaintenanceAction: String, CaseIterable, Identifiable {
-    case info, spotlight, snapshots, verify
+    case info, spotlight, snapshots, destinations, exclusion, dns, verify
     var id: Self { self }
     var title: String {
         switch self {
         case .info: return "卷宗信息"
         case .spotlight: return "Spotlight 索引状态"
         case .snapshots: return "Time Machine 本地快照"
+        case .destinations: return "Time Machine 备份目标"
+        case .exclusion: return "检查文件是否纳入备份"
+        case .dns: return "DNS 解析器配置"
         case .verify: return "验证文件系统"
         }
     }
@@ -17,6 +20,9 @@ enum MaintenanceAction: String, CaseIterable, Identifiable {
         case .info: return "internaldrive"
         case .spotlight: return "magnifyingglass"
         case .snapshots: return "clock.arrow.circlepath"
+        case .destinations: return "externaldrive"
+        case .exclusion: return "doc.text.magnifyingglass"
+        case .dns: return "network"
         case .verify: return "checkmark.shield"
         }
     }
@@ -24,15 +30,23 @@ enum MaintenanceAction: String, CaseIterable, Identifiable {
         switch self {
         case .info, .verify: return URL(fileURLWithPath: "/usr/sbin/diskutil")
         case .spotlight: return URL(fileURLWithPath: "/usr/bin/mdutil")
-        case .snapshots: return URL(fileURLWithPath: "/usr/bin/tmutil")
+        case .dns: return URL(fileURLWithPath: "/usr/sbin/scutil")
+        case .snapshots, .destinations, .exclusion: return URL(fileURLWithPath: "/usr/bin/tmutil")
         }
     }
-    func arguments(volume: URL) -> [String] {
+    var needsVolume: Bool { [.info, .spotlight, .snapshots, .verify].contains(self) }
+
+    func arguments(volume: URL?, item: URL? = nil) -> [String]? {
         switch self {
-        case .info: return ["info", volume.path]
-        case .spotlight: return ["-s", volume.path]
-        case .snapshots: return ["listlocalsnapshots", volume.path]
-        case .verify: return ["verifyVolume", volume.path]
+        case .destinations: return ["destinationinfo"]
+        case .dns: return ["--dns"]
+        case .exclusion:
+            guard let item, item.isFileURL && item.path.hasPrefix("/") else { return nil }
+            return ["isexcluded", item.path]
+        case .info: return volume.map { ["info", $0.path] }
+        case .spotlight: return volume.map { ["-s", $0.path] }
+        case .snapshots: return volume.map { ["listlocalsnapshots", $0.path] }
+        case .verify: return volume.map { ["verifyVolume", $0.path] }
         }
     }
 }
@@ -57,14 +71,18 @@ final class MaintenanceDesk: ObservableObject {
         self.resolve = resolve
     }
 
-    func run(_ next: MaintenanceAction) {
+    func run(_ next: MaintenanceAction, item: URL? = nil) {
         guard status != .running else { return }
         action = next
         truncated = false
-        guard let volume else { status = .failed; output = "macOS 未返回用户目录所在卷宗的挂载点。"; return }
+        guard let args = next.arguments(volume: volume, item: item) else {
+            status = .failed
+            output = next == .exclusion ? "请选择一个本机文件或文件夹。" : "macOS 未返回用户目录所在卷宗的挂载点。"
+            return
+        }
         output = ""
         do {
-            try runner.run(executable: resolve(next), arguments: next.arguments(volume: volume), output: { [weak self] text in
+            try runner.run(executable: resolve(next), arguments: args, output: { [weak self] text in
                 self?.output = text
             }, completion: { [weak self] result in
                 guard let self else { return }

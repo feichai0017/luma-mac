@@ -6,6 +6,11 @@ struct LumaEntry {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if let code = AgentArtifactsCLI.run(Array(arguments.dropFirst())) { exit(code) }
+        if arguments.dropFirst().elementsEqual(["mcp"]) {
+            Task.detached { exit(await AgentBridge.run()) }
+            dispatchMain()
+        }
         if arguments.dropFirst().elementsEqual(["--check-tool-route"]) {
             exit(ToolRouteCheck.run() ? 0 : 1)
         }
@@ -46,9 +51,14 @@ private func renderPreview(page: String, destination: URL) throws {
         host = NSHostingView(rootView: AnyView(MenuPanel(engine: engine, telemetry: metrics, openWindow: {}, quit: {})))
         bounds = NSRect(origin: .zero, size: host.fittingSize)
     } else {
-        guard let initial = LumaPage(rawValue: page) else { throw PreviewError.unknownPage }
+        let sample = page == "studio-demo"
+        guard let initial = sample ? LumaPage.agents : LumaPage(rawValue: page) else { throw PreviewError.unknownPage }
+        let previewLedger: UsageLedger?
+        if sample, let path = ProcessInfo.processInfo.environment["LUMA_PREVIEW_FIXTURE"], path.hasPrefix("/") {
+            previewLedger = UsageLedger(home:URL(fileURLWithPath:path),environment:[:])
+        } else if sample { throw PreviewError.unknownPage } else { previewLedger = nil }
         bounds = NSRect(x: 0, y: 0, width: 1110, height: 740)
-        host = NSHostingView(rootView: AnyView(RootView(initialPage: initial, engine: engine)
+        host = NSHostingView(rootView: AnyView(RootView(initialPage: initial, engine: engine, previewLedger:previewLedger)
             .frame(width: bounds.width, height: bounds.height)
             .preferredColorScheme(.dark)))
     }
@@ -57,7 +67,7 @@ private func renderPreview(page: String, destination: URL) throws {
     window.contentView = host
     host.frame = bounds
     window.displayIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: page == "studio-demo" ? 1.3 : 0.4))
     host.layoutSubtreeIfNeeded()
     host.displayIfNeeded()
     guard let bitmap = host.bitmapImageRepForCachingDisplay(in: bounds) else { throw PreviewError.unavailableBitmap }

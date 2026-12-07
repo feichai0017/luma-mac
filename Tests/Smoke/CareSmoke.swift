@@ -53,12 +53,22 @@ import Foundation
         let contents = app.appendingPathComponent("Contents")
         try fm.createDirectory(at:contents,withIntermediateDirectories:true)
         let id = "org.example.moon"
-        try PropertyListSerialization.data(fromPropertyList:["CFBundleName":"Moon","CFBundleIdentifier":id,"CFBundleShortVersionString":"2.5"],format:.xml,options:0).write(to:contents.appendingPathComponent("Info.plist"))
+        try PropertyListSerialization.data(fromPropertyList:["CFBundleName":"Moon","CFBundleIdentifier":id,"CFBundleShortVersionString":"2.5",
+            "NSCameraUsageDescription":"Moon previews the camera.", "NSPhotoLibraryAddUsageDescription":"Save an exported image.",
+            "NSPhotoLibraryUsageDescription":"  ", "NSContactsUsageDescription":42, "NotAUsageDescription":"ignored"],format:.xml,options:0).write(to:contents.appendingPathComponent("Info.plist"))
         let ownedCache = scratch.appendingPathComponent("Library/Caches/" + id)
         try fm.createDirectory(at:ownedCache,withIntermediateDirectories:true)
         try fm.createDirectory(at:scratch.appendingPathComponent("Library/Caches/" + id + ".extra"),withIntermediateDirectories:true)
         let list = CareApps.inventory(roots:[apps])
         try require(list.count == 1 && list[0].name == "Moon" && list[0].version == "2.5","App inventory")
+        try require(list[0].usageDescriptions.count == 2, "Ignore empty, non-text and unrelated Info.plist fields")
+        let categories = AppPrivacyCategory.all
+        try require(Set(categories.map(\.id)).count == 15 && categories.allSatisfy { $0.settingsURL.scheme == "x-apple.systempreferences" }, "System privacy routes")
+        let declaredCategories = categories.filter { !$0.declarations(for: list[0]).isEmpty }
+        try require(Set(declaredCategories.map(\.id)) == ["Camera", "Photos"], "Read only declared application purposes")
+        try require(declaredCategories.first { $0.id == "Photos" }?.declarations(for: list[0]).first?.0 == "NSPhotoLibraryAddUsageDescription",
+                    "Preserve add-only vs read purposes")
+        try require(categories.first { $0.id == "AllFiles" }?.declarations(for: list[0]).isEmpty == true, "Do not infer authorization")
         let detail = CareApps.details(list[0],home:scratch)
         try require(detail.bytes > 0 && detail.matches.map(\.path) == [ownedCache.path],"Installed size and exact bundle-ID matches")
         do {

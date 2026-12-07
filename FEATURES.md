@@ -1,22 +1,41 @@
-# 栖光 0.2 功能对照
+# 栖光 0.3 功能对照
 
-对照范围为 PureMac 3.4.0 桌面版与 MacPaw 官网列出的 CleanMyMac 桌面模块。表中的「内置工具箱」指随栖光从 MIT 源码编译的 PureMac 独立窗口。所有入口均由栖光打开，用户不需要另行安装 PureMac。[PureMac 3.4.0](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [CleanMyMac 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具对照 PureMac 3.4.0 桌面版与 MacPaw 官网列出的 CleanMyMac 桌面模块。表中的「内置工具箱」指随栖光从 MIT 源码编译的 PureMac 独立窗口。所有入口均由栖光打开，用户不需要另行安装 PureMac。[PureMac 3.4.0](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [CleanMyMac 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
-| 功能 | 栖光 0.2 的实现 | 范围和条件 |
+| 功能 | 桌面完整版的实现 | 范围和条件 |
 | --- | --- | --- |
 | 后台菜单栏 | 原生常驻面板；CPU、内存、电量、磁盘、网络上下行、已挂载卷、Agent，支持扫描和重开主窗 | 面板关闭后暂停实时指标轮询。登录启动默认由用户控制。 |
 | 综合扫描及清理 | 栖光缓存扫描、可重建缓存移至废纸篓，内置工具箱提供跨类别扫描、预览、收据和可恢复条目放回 | 高级工具箱按操作分别使用废纸篓、永久移除或系统工具，执行前核对确认描述。 |
-| 开发环境及 AI | 工具箱支持 Xcode、模拟器、Homebrew、Node、Docker 等。栖光另识别特定 Agent 缓存与临时目录 | 活跃会话和项目成果按用途区分。会话累计与七天样本分别显示。 |
+| 开发环境及 AI | 工具箱支持 Xcode、模拟器、Homebrew、Node、Docker 等。栖光另提供 15 款 Agent 清单、产物分类、会话库与本地模型盘点 | 活跃会话和项目成果按用途区分。会话累计与七天样本分别显示。 |
 | 应用卸载、残留 | 原生应用清单与文件定位，工具箱提供深度残留匹配、卸载和孤立文件审阅 | 卸载涉及的个人文件由用户选择。 |
-| 软件更新 | 工具箱支持 Homebrew cask 检查与更新；原厂更新页可查看支持的发布源，打开应用自身更新入口 | 本版可检查精确登记的 Dia 和 MediaMate 官方 Sparkle 源，其他应用可打开原厂应用；Apple 商店应用走系统流程。 |
+| 软件更新 | 工具箱支持 Homebrew cask 检查与更新；原厂更新页可查看支持的发布源，打开应用自身更新入口 | 精确登记的 Dia 和 MediaMate 官方源可直接检查；对其他应用，用户核对其声明的公共 HTTPS Sparkle 地址后可单次检查；Apple 商店应用走系统流程。 |
 | 空间与文件整理 | 空间浏览器、大文件、旧文件、内容查重、相似照片、下载目录、备份与系统资源 | 本地重复文件二次核验，相似照片由用户目视判断。 |
-| 维护、性能与自动化 | 进程、后台项目、启动项、本地快照、只读卷验证、索引状态、定期扫描和可选自动清理 | 计划清理在内置工具箱运行期间生效。macOS 管理的 RAM、可清除空间及系统权限不能承诺释放量；CleanMyMac 的整套维护命令尚未逐项等效。 |
-| 系统防护、隐私 | 工具箱核对 FileVault、SIP、Gatekeeper 等配置并打开系统设置；ClamAV 可按需扫描选定文件或文件夹，也可由用户开启对下载目录顶层新完成文件的后台检查 | 需要自行安装 ClamAV 和签名库。没有接入 Moonlock 的特征库或 macOS 系统级拦截。 |
-| 云存储 | 展示本机同步目录；已上传且无冲突的 iCloud 文件可移除本地副本。配置 rclone 后可按目录查看 Google Drive、OneDrive、Dropbox 的文件与大小 | 远端提供只读浏览。供应商云端回收、跨账户去重和云端写操作尚未接入。[MacPaw 云盘范围](https://macpaw.com/support/cleanmymac/knowledgebase/cloud-cleanup-start) |
+| 维护、性能与自动化 | 进程、后台项目、启动项、本地快照、只读卷验证、备份目标与包含状态、DNS 配置、索引状态、定期扫描和可选自动清理 | 计划清理在内置工具箱运行期间生效。macOS 管理的 RAM、可清除空间及系统权限不能承诺释放量；CleanMyMac 的整套维护命令尚未逐项等效。 |
+| 系统防护、隐私 | 工具箱核对 FileVault、SIP、Gatekeeper 等配置；原生权限面板列出所选应用声明的用途并打开相应系统设置；ClamAV 可按需扫描选定文件或文件夹，也可由用户开启对下载目录顶层新完成文件的后台检查 | 需要自行安装 ClamAV 和签名库。没有接入 Moonlock 的特征库或 macOS 系统级拦截。 |
+| 云存储 | 展示本机同步目录；已上传且无冲突的 iCloud 文件可移除本地副本。配置 rclone 后可按目录查看 Google Drive、OneDrive、Dropbox 的文件与大小 | 远端提供只读浏览。单账号目录可按服务端强哈希和大小查重并定位文件。云端回收、跨账户去重和云端写操作尚未接入。[MacPaw 云盘范围](https://macpaw.com/support/cleanmymac/knowledgebase/cloud-cleanup-start) |
 | 邮件和附件 | 工具箱审阅本地附件；原生邮件页可按发件人整理订阅邮件，复核后移至同账户废纸篓，或在浏览器打开 HTTPS 退订链接 | 需要已配置的 Apple 邮件账户及用户授权。检查最多 80 封中的近 30 天记录，不自动发送退订邮件。 |
 | 浏览器与屏幕 | 随附 Chromium 扩展，支持标签页休眠及按类型、时间清理；屏幕清洁模式支持 Esc 和 90 秒自动退出 | 扩展须手动加载；浏览器同步的影响由该产品控制。未提供 Safari 或 Firefox 的历史直接清除。 |
 | 工具组织 | 工具搜索、分类、本地收藏、原生窗口导航 | 主窗口和菜单均为栖光独立实现。 |
 
+## AIUsage 与 Agent 功能
+
+| 功能 | 栖光 0.3 的可用范围 |
+| --- | --- |
+| 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
+| 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
+| 模型仓库 | 按 Ollama 清单和 blob、Hugging Face 快照引用、LM Studio 模型目录盘点和去重。只有满足可复核条件的独占 LM Studio 模型提供清理预览，共享权重和未匹配引用分别展示。 |
+| 用量与费用 | Codex、Claude Code JSONL 和 OpenCode 的 SQLite 账本支持 7/30 天、每日堆叠、模型/提供商排行、缓存细分和来源覆盖量。OpenCode 报告已记录的 USD，缺少账单的请求保留缺失状态。Harness 累计单列。 |
+| 调用分析 | 手动统计近 7 天 Codex、Claude Code、OpenCode 的可见工具调用，按来源、日期和工具名汇总。列出本次可读样本中未观察到调用的 Claude Skills。每次最多读取 80 个近期会话尾部；OpenCode 查询有时间和读取行数上限，部分结果会标记。 |
+| 会话库 | 三种来源均支持元数据检索、对话预览和恢复命令。三种来源可从预览进入终端。Codex、Claude Code 可主动搜索最近 40 个会话的可见正文。范围限制显示在界面。 |
+| 账户与菜单栏 | 同一供应商可建立多个独立档案。额度支持主动调用 DeepSeek 余额、OpenRouter 密钥用量/管理账户余额、OpenAI 组织费用；Codex 支持从本机快照识别配额窗口。16 类账户档案均可建立多个实例。其余订阅可手动记录并打开官方入口。官方 API 账户可独立选择后台刷新周期和跨阈值通知。 |
+| 连接与网关 | 支持三个客户端的 MCP 配置及合法 API 端点配置预览、保存及启动。原生网关在环回地址上提供匹配上游协议的请求转发和流式传输，使用随机本地令牌。安装可选的 LiteLLM Proxy 后可生成跨协议配置并启动；已使用真实 LiteLLM 和模拟上游验证 Anthropic Messages 到 OpenAI Chat Completions 的往返转换。 |
+| Agent 查询接口 | GUI、JSON CLI 和标准 stdio MCP 共用本机读取器，覆盖磁盘容量、产品清单、文件产物、Token/费用和工具调用。 |
+| 差异 | 各平台的 OAuth 订阅实时查询及 CLI 账号切换、跨客户端实时热切换、Claude Desktop 图形接管、完整会话全文/运行状态以及托管 CPA OAuth 池未达到 AIUsage 同等范围。 |
+
 ## 验收口径
 
 发布包使用本地签名，已做嵌套签名和运行验证。交互验证包括主窗口关闭、菜单弹层、重开主窗和真实工具跳转。使用临时样本验证了查重、身份复核、缓存移动、Agent 计量与受限操作。第三方账户写入、真实邮件、恶意样本与生产卷验证留给用户按需授权使用。纯本地操作不会触发网络；检查原厂更新和远端云盘、打开退订网页等由用户发起。
+
+0.3 桌面版另验收了三种 Agent 的合成计量、真实 OpenCode 1.19.6 会话恢复、按身份回收模型与归档、真实环回 SSE 转发、LiteLLM 1.112.2 协议转换，以及客户端对五个只读 MCP 工具的调用。OpenCode 使用隔离目录和一条合成消息，所有模型服务端使用模拟响应。发布截图使用合成数据。
+
+性能样例使用优化构建。32 份 JSONL、9,600 条计量、约 2.3 MB 的首次汇总约 0.37 秒，重复汇总约 4 毫秒，重读日志 0 字节。另在 16,000 个目录项与 120,000 行 SQLite 的合成数据上，五个 MCP 查询合计约 0.8 秒。达到时间、行数或返回明细上限时，响应标明部分覆盖或省略行数。

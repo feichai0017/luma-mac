@@ -1,0 +1,114 @@
+import Darwin
+import Foundation
+
+/// Local stdio server. There is no network listener or write-capable tool.
+enum AgentBridge {
+    typealias Object = [String: Any]
+    private static let protocols = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    private static let tools: [(String,String,Object)] = [
+        ("luma_storage", "Get capacity and available space of the local home volume.", [:]),
+        ("luma_inventory", "List supported agent products and their installed status.", [:]),
+        ("luma_artifacts", "Inspect local agent artifacts and cleanup eligibility. Sizes may be partial.", ["product":["type":"string"]]),
+        ("luma_calls", "Get bounded 7-day counts of local tool, Skill, and MCP invocations. No prompts, arguments, or results are returned.", [:]),
+        ("luma_usage", "Read local token and recorded cost totals, grouped by day, model, and source.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":["codex","claude","opencode"]]])
+    ]
+    static func run() async -> Int32 {
+        let limit = 128 * 1024
+        var chunk = [UInt8](repeating:0,count:8192)
+        var line = Data(), skip = false, initialized = false
+        while true {
+            let count = Darwin.read(STDIN_FILENO,&chunk,chunk.count)
+            if count < 0 && errno == EINTR { continue }
+            if count < 0 { return 1 }
+            if count == 0 { return 0 }
+            for byte in chunk.prefix(count) {
+                if byte == 10 {
+                    if skip { if !write(error(NSNull(), -32700,"Request exceeds 128 KiB")) { return 1 } }
+                    else if !line.isEmpty, let reply = await respond(line, initialized:&initialized), !write(reply) { return 1 }
+                    line.removeAll(keepingCapacity:true); skip = false
+                } else if !skip {
+                    if line.count == limit { skip = true }
+                    else { line.append(byte) }
+                }
+            }
+        }
+    }
+    private static func write(_ reply: Object) -> Bool {
+        do {
+            var data = try JSONSerialization.data(withJSONObject:reply)
+            if data.count > 256 * 1024 {
+                let fallback = error(reply["id"] ?? NSNull(), -32603, "Response exceeds 256 KiB. Narrow the product or source filter.")
+                data = try JSONSerialization.data(withJSONObject:fallback)
+            }
+            data.append(10)
+            try FileHandle.standardOutput.write(contentsOf:data)
+            return true
+        } catch { return false }
+    }
+    static func respond(_ data: Data, initialized: inout Bool) async -> Object? {
+        let value: Any
+        do { value = try JSONSerialization.jsonObject(with:data,options:.fragmentsAllowed) }
+        catch { return Self.error(NSNull(),-32700,"Parse error") }
+        guard let request = value as? Object, request["jsonrpc"] as? String == "2.0", let method = request["method"] as? String else { return error(NSNull(),-32600,"Invalid Request") }
+        guard let id = request["id"] else { return nil }
+        let numericID = (id as? NSNumber).map { CFGetTypeID($0) != CFBooleanGetTypeID() && $0.doubleValue.rounded() == $0.doubleValue } ?? false
+        guard id is String || numericID else { return error(NSNull(),-32600,"Invalid request id") }
+        let params = request["params"] as? Object ?? [:]
+        if request["params"] != nil && !(request["params"] is Object) { return error(id,-32602,"Invalid params") }
+        func result(_ body: Object) -> Object { ["jsonrpc":"2.0","id":id,"result":body] }
+        if method == "ping" { return result([:]) }
+        if method == "initialize" {
+            guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
+            initialized = true
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.3.0"], "capabilities":["tools":["listChanged":false]]])
+        }
+        guard initialized else { return error(id,-32002,"Initialize the server first") }
+        switch method {
+        case "tools/list":
+            return result(["tools": tools.map { name,description,properties -> Object in
+                ["name":name,"description":description,"inputSchema":["type":"object","properties":properties,"additionalProperties":false] as Object,
+                 "annotations":["readOnlyHint":true,"destructiveHint":false,"openWorldHint":false]]
+            }])
+        case "tools/call":
+            guard let name = params["name"] as? String, let definition = tools.first(where:{$0.0 == name}),
+                  params["arguments"] == nil || params["arguments"] is Object else { return error(id,-32602,"Invalid tool name or arguments") }
+            let args = params["arguments"] as? Object ?? [:]
+            guard args.keys.allSatisfy({ definition.2[$0] != nil }) else { return error(id,-32602,"Unknown argument") }
+            do {
+                let payload: Data
+                switch name {
+                case "luma_inventory": payload = try AgentArtifactsAPI.inventoryJSON()
+                case "luma_artifacts":
+                    guard args["product"] == nil || args["product"] is String else { return error(id,-32602,"Invalid product") }
+                    payload = try AgentArtifactsAPI.artifactsJSON(product:args["product"] as? String)
+                case "luma_calls":
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    payload = try encoder.encode(CallActivity.report(detailLimit:100))
+                case "luma_usage":
+                    let days = args["days"] as? Int ?? 7
+                    let source = (args["source"] as? String).flatMap(UsageAnalyticsSource.init(rawValue:))
+                    guard args["days"] == nil || (args["days"] as? Int == days && [7,30].contains(days)), args["source"] == nil || source != nil else { return error(id,-32602,"Unsupported days or source") }
+                    let report = try await UsageLedger.shared.report(days:days,source:source,detailLimit:48)
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    payload = try encoder.encode(report)
+                default:
+                    let disk = try FileManager.default.homeDirectoryForCurrentUser.resourceValues(forKeys:[.volumeAvailableCapacityKey,.volumeTotalCapacityKey])
+                    var info: Object = [:]
+                    if let free = disk.volumeAvailableCapacity { info["availableBytes"] = free }
+                    if let total = disk.volumeTotalCapacity { info["totalBytes"] = total }
+                    payload = try JSONSerialization.data(withJSONObject:info)
+                }
+                guard payload.count <= 96 * 1024 else {
+                    return result(["isError":true,"content":[["type":"text","text":"Tool data exceeds 96 KiB. Narrow the product or source filter."]]])
+                }
+                return result(["content":[["type":"text","text":String(decoding:payload,as:UTF8.self)]]])
+            } catch {
+                return result(["isError":true,"content":[["type":"text","text":"The requested local data could not be read. Check the product name or local permissions."]]])
+            }
+        default: return error(id,-32601,"Method not found")
+        }
+    }
+    private static func error(_ id: Any,_ code:Int,_ message:String) -> Object { ["jsonrpc":"2.0","id":id,"error":["code":code,"message":message] as Object] }
+}

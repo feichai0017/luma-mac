@@ -42,6 +42,10 @@ struct VendorUpdateSmoke {
         let plist = ["SUFeedURL":"https://unregistered.example.invalid/feed","CFBundleIdentifier":"demo.example","CFBundleVersion":"7"]
         let info = try PropertyListSerialization.data(fromPropertyList:plist,format:.binary,options:0)
         try info.write(to:contents.appendingPathComponent("Info.plist"))
+        precondition(app("https://vendor.example/appcast.xml").reviewableFeed != nil)
+        for feed in ["https://localhost/feed","https://127.0.0.1/f","https://a:b@vendor.example/feed","https://vendor.example/f?secret=1","http://vendor.example"] {
+            precondition(app(feed).reviewableFeed == nil)
+        }
         let discovery = VendorApp.installed(in:[staging])
         precondition(discovery.count == 1 && discovery[0].build == "7" && discovery[0].allowedFeed == nil)
         print("PASS: registered HTTPS URLs, local fallback, XML safety, version ordering, OS/platform/channel/architecture and full-update selection")

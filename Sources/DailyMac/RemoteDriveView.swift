@@ -3,6 +3,7 @@ import SwiftUI
 struct RemoteDriveView: View {
     @StateObject private var drive = RemoteDrive()
     @State private var page = 0
+    @State private var shownGroups = 20
     private let pageSize = 40
     private var pageEntries: [RemoteEntry] {
         Array(drive.entries.dropFirst(page * pageSize).prefix(pageSize))
@@ -50,6 +51,51 @@ struct RemoteDriveView: View {
                     Spacer()
                     Text("\(drive.entries.count) 项").font(.caption).foregroundStyle(LumaTheme.secondary)
                 }.disabled(drive.busy)
+                HStack {
+                    Button { shownGroups = 20; drive.scanDuplicates() } label: {
+                        Label("查找此目录中的重复文件", systemImage: "square.on.square")
+                    }.buttonStyle(LumaButton()).disabled(drive.busy)
+                    if let site = ["drive": "https://drive.google.com/drive/my-drive", "dropbox": "https://www.dropbox.com/home",
+                                   "onedrive": "https://www.microsoft365.com/launch/onedrive"][account.type], let url = URL(string: site) {
+                        Link("打开云盘网页版", destination: url)
+                    }
+                }
+                if let report = drive.duplicateReport {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("找到 \(report.groups.count) 组重复文件").font(.headline)
+                        Text("检查 \(report.inspected) 项，\(report.comparable) 项有唯一对象 ID 和可比的强哈希。最多检查下方 8 层目录。")
+                            .font(.caption).foregroundStyle(LumaTheme.secondary)
+                        if report.partial {
+                            Text("已达到单次 5,000 项或 1 MiB 的读取上限，可以进入子目录继续检查。")
+                                .font(.caption).foregroundStyle(LumaTheme.warm)
+                        }
+                        ForEach(report.groups.prefix(shownGroups)) { group in
+                            DisclosureGroup {
+                                ForEach(group.members) { member in
+                                    HStack {
+                                        Text(account.name + ":" + (drive.components + [member.path]).joined(separator: "/"))
+                                            .font(.caption.monospaced()).textSelection(.enabled)
+                                        Spacer()
+                                        if let url = RemoteDuplicateReport.googleFileURL(member, account: account) {
+                                            Link("定位文件", destination: url)
+                                        }
+                                        Button("复制位置") {
+                                            let location = account.name + ":" + (drive.components + [member.path]).joined(separator: "/")
+                                            let pasteboard = NSPasteboard.general
+                                            pasteboard.clearContents()
+                                            pasteboard.setString(location, forType: .string)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Text("\(group.members.count) 份 · 每份 \(lumaBytes(group.size)) · \(group.algorithm)").font(.callout)
+                            }
+                        }
+                        if report.groups.count > shownGroups { Button("显示更多组") { shownGroups += 20 } }
+                    }
+                    .padding(13).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LumaTheme.panel, in: RoundedRectangle(cornerRadius: 12))
+                }
                 if drive.partial {
                     Text("只展示本层已读取的样本，单次最多 2,000 项或 1 MiB 目录数据。")
                         .font(.caption).foregroundStyle(LumaTheme.warm)

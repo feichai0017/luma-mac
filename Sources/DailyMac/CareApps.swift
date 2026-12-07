@@ -9,6 +9,7 @@ struct CareInstalledApp: Identifiable, Sendable {
     let version: String
     let stamp: CareStamp
     let system: Bool
+    let usageDescriptions: [String: String]
     var id: URL { url }
 
     var canRemove: Bool {
@@ -47,7 +48,12 @@ enum CareApps {
                 let name = (metadata["CFBundleDisplayName"] as? String) ?? (metadata["CFBundleName"] as? String) ?? url.deletingPathExtension().lastPathComponent
                 let version = (metadata["CFBundleShortVersionString"] as? String) ?? (metadata["CFBundleVersion"] as? String) ?? "未知"
                 result.append(CareInstalledApp(url:url,name:name,bundleID:metadata["CFBundleIdentifier"] as? String,version:version,
-                                               stamp:stamp,system:CareFiles.inside(url,root:systemRoot)))
+                                               stamp:stamp,system:CareFiles.inside(url,root:systemRoot),
+                                               usageDescriptions:metadata.reduce(into: [:]) { entries, field in
+                    guard field.key.hasPrefix("NS"), field.key.hasSuffix("UsageDescription"),
+                          let value = field.value as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    entries[field.key] = String(value.prefix(2_048))
+                }))
             }
         }
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

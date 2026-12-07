@@ -15,6 +15,25 @@ struct RemoteDriveSmoke {
             exit(0)
         }
         guard args[5] == "lsjson", args.contains("--max-depth"), args[args.count-2] == "--", let path = args.last else { exit(2) }
+        if args.contains("--hash") {
+            guard args.contains("--recursive"), args.contains("--files-only"), args.contains("--no-modtime"),
+                  args.contains("8"), path == "My Drive:folder $ (quoted)", args.contains("--drive-skip-shortcuts") else { exit(6) }
+            let hash = String(repeating: "A", count: 64)
+            let weak = String(repeating: "f", count: 32)
+            func record(_ path: String, _ id: String, _ size: Int, _ hashes: [String: String]) -> [String: Any] {
+                ["Path": path, "ID": id, "Size": size, "IsDir": false, "Hashes": hashes]
+            }
+            let rows = [record("copy1.zip", "id-1", 42, ["SHA-256": hash]),
+                        record("sub/copy2.zip", "id-2", 42, ["sha256": hash.lowercased()]),
+                        record("size-changed", "different-size", 41, ["SHA-256": hash]),
+                        record("weak1", "w1", 42, ["MD5": weak]), record("weak2", "w2", 42, ["MD5": weak]),
+                        record("alias", "id-3", 42, ["SHA-256": hash]), record("alias-again", "id-3", 42, ["SHA-256": hash]),
+                        record("missing", "", 42, ["SHA-256": hash]), record("bad-hash", "bad", 42, ["SHA-256": "xyz"]),
+                        record("../outside", "escape", 42, ["SHA-256": hash])]
+            let encoded = try! JSONSerialization.data(withJSONObject: rows)
+            FileHandle.standardOutput.write(encoded)
+            exit(0)
+        }
         if path == "OD:" { sleep(25); exit(3) }
         if path == "DB:" {
             FileHandle.standardError.write(Data("fixture-secret-must-not-appear".utf8)); exit(5)
@@ -58,7 +77,28 @@ struct RemoteDriveSmoke {
         let folder = try unwrap(model.entries.first { $0.name.contains("quoted") })
         model.enter(folder); try await wait(model)
         try check(model.components == [folder.name] && model.partial && model.entries.count == 2000, "Bounded stream or safe path failure")
+        model.scanDuplicates(); try await wait(model)
+        let duplicateReport = try unwrap(model.duplicateReport)
+        try check(duplicateReport.inspected == 10 && duplicateReport.comparable == 3 && duplicateReport.groups.count == 1,
+                  "only use strong provider hashes and distinct IDs")
+        let matched = duplicateReport.groups[0]
+        try check(matched.size == 42 && matched.algorithm == "SHA-256" && matched.members.map(\.id) == ["id-1", "id-2"], "digest grouping")
+        try check(RemoteDuplicateReport.googleFileURL(matched.members[0], account: remote)?.host == "drive.google.com", "fixed Google file link")
+        let other = RemoteAccount(name: "Another", type: "dropbox")
+        try check(RemoteDuplicateReport.googleFileURL(matched.members[0], account: other) == nil, "wrong provider link")
+        let hex = String(repeating: "a", count: 64)
+        let rows = """
+        [
+        {"Path":"a","Size":4,"IsDir":false,"ID":"one","Hashes":{"DropboxHash":"\(hex)"}},
+        {"Path":"b","Size":4,"IsDir":false,"ID":"two","Hashes":{"DropboxHash":"\(hex)"}},
+        {"Path":"partial
+        """
+        let db = try RemoteDuplicateReport.parse(rows, truncated: true, account: other)
+        try check(db.partial && db.groups.count == 1 && db.comparable == 2 && db.groups[0].algorithm == "DropboxHash", "partial Dropbox records")
+        let mismatch = try RemoteDuplicateReport.parse(rows, truncated: true, account: remote)
+        try check(mismatch.groups.isEmpty && mismatch.comparable == 0, "disallow provider-specific hash from other backend")
         model.up(); try await wait(model)
+        try check(model.duplicateReport == nil, "do not retain query across remote folders")
         try check(model.components.isEmpty && !model.partial, "Parent navigation failed")
         model.filterLarge(true); try await wait(model)
         try check(model.largeOnly && model.entries.count == 1 && model.entries.first?.name == "big.bin", "Large file filter")
@@ -66,7 +106,7 @@ struct RemoteDriveSmoke {
         try check(model.message?.contains("5") == true && model.message?.contains("fixture-secret") != true, "Failure or stderr redaction")
         model.open(try unwrap(model.accounts.first { $0.type == "onedrive" })); model.cancel(); try await wait(model)
         try check(model.message?.contains("取消") == true, "Cancelled listing")
-        print("PASS: offline listing, supported providers, literal navigation, ambiguity checks, bounded sampling, large files, failures and cancellation")
+        print("PASS: offline listing, supported providers, literal navigation, ambiguity checks, bounded sampling, large files, strong-hash duplicate groups, aliases, partial hashes, failures and cancellation")
     }
     static func unwrap<T>(_ value: T?) throws -> T {
         guard let value else { throw Failure(message: "Missing fixture") }

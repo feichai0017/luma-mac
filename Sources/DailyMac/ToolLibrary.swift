@@ -35,6 +35,7 @@ struct ToolLibrary: View {
         .init("apps","完整卸载","archivebox","应用","核对应用包与关联文件"),
         .init("vendor","原厂应用更新","arrow.triangle.2.circlepath","应用","核对受支持厂商的更新来源"),
         .init("updates","Homebrew 更新","arrow.down.circle","应用","检查 Homebrew 管理的应用更新"),
+        .init("privacy","应用权限","hand.raised","应用","查看已安装应用声明的权限，在系统设置中管理授权"),
         .init("performance","性能与启动项","waveform.path.ecg","维护","查看进程、后台项目及本地快照"),
         .init("protection","系统防护状态","lock.shield","维护","查看 FileVault、SIP 和防火墙"),
         .init("settings","定期清理","calendar.badge.clock","维护","设置检查间隔和自动清理条件"),
@@ -65,6 +66,7 @@ struct ToolLibrary: View {
                 case "cloud": CloudStorageView()
                 case "remote": RemoteDriveView()
                 case "vendor": VendorUpdatesView()
+                case "privacy": AppPrivacyView()
                 case "malware": MalwareCheckView()
                 case "inbox": MailReviewView()
                 case "screen": ScreenCleaningView()
@@ -132,7 +134,7 @@ struct ToolLibrary: View {
         switch group { case "应用": return LumaTheme.warm; case "维护": return LumaTheme.mint; default: return LumaTheme.lavender }
     }
     private func open(_ tool: MacTool) {
-        if ["cloud", "malware", "browser", "inbox", "screen", "maintenance", "remote", "vendor"].contains(tool.id) { localPage = tool.id; return }
+        if ["cloud", "malware", "browser", "inbox", "screen", "maintenance", "remote", "vendor", "privacy"].contains(tool.id) { localPage = tool.id; return }
         EmbeddedToolLauncher.open(tool.id) { _, error in
             if let error { DispatchQueue.main.async { errorText = error.localizedDescription } }
         }

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+swiftc -module-cache-path "$scratch/modules" \
+    Sources/DailyMac/AccountSources.swift Sources/DailyMac/AccountLocalQuota.swift Sources/DailyMac/AccountBook.swift Sources/DailyMac/AccountMonitor.swift \
+    Tests/Smoke/AccountSmoke.swift -o "$scratch/accounts"
+"$scratch/accounts"

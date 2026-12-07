@@ -16,7 +16,17 @@ struct MaintenanceDeskView: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(MaintenanceAction.allCases) { action in
                     Button {
-                        if action == .verify { confirming = true } else { desk.run(action) }
+                        switch action {
+                        case .verify: confirming = true
+                        case .exclusion:
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = true
+                            panel.canChooseDirectories = true
+                            panel.allowsMultipleSelection = false
+                            panel.prompt = "检查备份范围"
+                            if panel.runModal() == .OK, let item = panel.url { desk.run(.exclusion, item: item) }
+                        default: desk.run(action)
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: action.icon).frame(width: 19).foregroundStyle(LumaTheme.mint)
@@ -25,7 +35,7 @@ struct MaintenanceDeskView: View {
                             Image(systemName: "play.fill").font(.caption2).foregroundStyle(LumaTheme.secondary)
                         }.padding(12).background(LumaTheme.panel, in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(desk.status == .running || desk.volume == nil)
+                    }.buttonStyle(.plain).disabled(desk.status == .running || (action.needsVolume && desk.volume == nil))
                 }
             }
             if let action = desk.action {

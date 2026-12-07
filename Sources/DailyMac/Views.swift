@@ -2,17 +2,27 @@ import SwiftUI
 import AppKit
 
 enum LumaPage: String, CaseIterable, Identifiable {
-    case overview, storage, agents, care, tools
+    case overview, storage, agents, care, tools, sessions, accounts, artifacts, connect
+    static let mac: [Self] = [.overview, .storage, .care, .tools]
+    static let studio: [Self] = [.agents, .sessions, .artifacts, .accounts, .connect]
     var id: Self { self }
-    var label: String {
-        switch self { case .overview: return "总览"; case .storage: return "空间清理"; case .agents: return "Agent 用量"; case .care: return "文件与应用"; case .tools: return "工具箱" }
+    var item: (String, String, KeyEquivalent, String) {
+        switch self {
+        case .overview: return ("总览", "square.grid.2x2", "1", "首页 日常 Mac")
+        case .storage: return ("空间清理", "internaldrive", "2", "磁盘 缓存 storage")
+        case .agents: return ("用量分析", "chart.xyaxis.line", "3", "token 费用 AI Usage 模型 趋势 DeepSeek Harness")
+        case .care: return ("文件与应用", "folder", "4", "应用管理 查重 文件")
+        case .tools: return ("工具箱", "wrench.and.screwdriver", "5", "PureMac 维护 软件更新 云盘 邮件")
+        case .sessions: return ("会话库", "text.bubble", "6", "codex claude 聊天 恢复 历史 session")
+        case .accounts: return ("账户与配额", "person.crop.circle", "7", "余额 额度 账号 限额 API 费用")
+        case .artifacts: return ("产物清理", "shippingbox", "8", "开发 Agent 缓存 临时文件 inventory")
+        case .connect: return ("Agent 接入", "point.3.connected.trianglepath.dotted", "9", "MCP CLI 模型 路由 配置 接口")
+        }
     }
-    var shortcut: KeyEquivalent {
-        switch self { case .overview: return "1"; case .storage: return "2"; case .agents: return "3"; case .care: return "4"; case .tools: return "5" }
-    }
-    var icon: String {
-        switch self { case .overview: return "square.grid.2x2"; case .storage: return "internaldrive"; case .agents: return "command"; case .care: return "square.grid.2x2"; case .tools: return "wrench.and.screwdriver" }
-    }
+    var label: String { item.0 }
+    var icon: String { item.1 }
+    var shortcut: KeyEquivalent { item.2 }
+
 }
 
 enum LumaTheme {
@@ -93,22 +103,27 @@ struct LumaEmblem: View {
 
 struct RootView: View {
     @ObservedObject private var engine: MacEngine
+    let previewLedger: UsageLedger?
     @State private var page: LumaPage
     @State private var selected = Set<String>()
     @State private var showingPlan = false
     @State private var reviewItems: [CacheItem] = []
     @State private var storageScope: StorageScope = .all
-    @State private var hasLoadedAgents = false
+    @State private var sourceDetails = false
+    @State private var analyticsSection = 0
+    @State private var artifactSection = 0
+    @State private var searching = false
     @Namespace private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(initialPage: LumaPage = .overview, engine: MacEngine) {
+    init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil) {
+        self.previewLedger = previewLedger
         self.engine = engine
         _page = State(initialValue: initialPage)
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 186)
+            sidebar.frame(width: 192)
             Rectangle().fill(LumaTheme.line).frame(width: 1)
             VStack(spacing: 0) {
                 topBar
@@ -123,7 +138,28 @@ struct RootView: View {
                                 showingPlan = true
                             }
                         case .agents:
-                            AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) }
+                            VStack(alignment:.leading,spacing:17) {
+                                StudioHeader { go(.artifacts) }
+                                Picker("分析维度",selection:$analyticsSection) {
+                                    Text("Token 与费用").tag(0); Text("工具调用").tag(1)
+                                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:300)
+                                if analyticsSection == 0 { UsageAnalyticsView(ledger:previewLedger ?? .shared) } else { CallActivityView() }
+                                DisclosureGroup("DeepSeek Harness 与各 Agent 的本机记录", isExpanded:$sourceDetails) {
+                                    if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
+                                }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }
+                            }
+                        case .sessions: SessionLibraryView()
+                        case .accounts: AccountsHubView()
+                        case .artifacts:
+                            VStack(alignment:.leading,spacing:16) {
+                                Picker("盘点内容",selection:$artifactSection) {
+                                    Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2)
+                                }.pickerStyle(.segmented).frame(maxWidth:390)
+                                if artifactSection == 0 { AgentArtifactsView() }
+                                else if artifactSection == 1 { LocalModelsView() }
+                                else { ProjectBuildReviewView() }
+                            }
+                        case .connect: AgentConnectView()
                         case .care: CareCenterView()
                         case .tools: ToolLibrary()
                         }
@@ -139,8 +175,10 @@ struct RootView: View {
             .frame(maxWidth: .infinity,maxHeight: .infinity)
             .background(LumaTheme.base)
         }
+        .environment(\.locale,Locale(identifier:"zh_CN"))
         .foregroundStyle(LumaTheme.text).preferredColorScheme(.dark).tint(LumaTheme.lavender)
-        .onAppear { if page == .agents && !hasLoadedAgents { hasLoadedAgents=true; engine.loadUsage() } }
+        .onReceive(NotificationCenter.default.publisher(for:.lumaOpenUsage)) { _ in go(.agents) }
+        .sheet(isPresented:$searching) { WorkspaceSearch { next in searching = false; go(next) } }
         .onChange(of: engine.lastScan) { _,_ in selected.removeAll() }
         .sheet(isPresented: $showingPlan) {
             CleanupPreview(items: reviewItems) { changed in
@@ -159,7 +197,7 @@ struct RootView: View {
         if next == .storage && storageScope != scope { selected.removeAll(); storageScope = scope }
         guard next != page else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { page = next }
-        if next == .agents && !hasLoadedAgents { hasLoadedAgents = true; engine.loadUsage() }
+
     }
 
     private var sidebar: some View {
@@ -169,9 +207,13 @@ struct RootView: View {
                 Text("Luma").font(.system(size: 27,weight: .semibold,design:.rounded)).tracking(-1.0)
                 Text("栖光").font(.system(size: 12,weight: .medium)).foregroundStyle(LumaTheme.secondary).padding(.top, 4)
             }
-            .padding(.leading, 18).padding(.top, 36).padding(.bottom, 33)
-            VStack(spacing: 5) {
-                ForEach(LumaPage.allCases) { item in
+            .padding(.leading, 18).padding(.top, 27).padding(.bottom, 20)
+            VStack(alignment:.leading,spacing:2) {
+                ForEach([LumaPage.mac,LumaPage.studio],id:\.self) { group in
+                    Text(group == LumaPage.mac ? "我的 Mac" : "AI 工作区")
+                        .font(.system(size:10,weight:.semibold)).foregroundStyle(LumaTheme.secondary)
+                        .padding(.leading,13).padding(.top,12).padding(.bottom,4)
+                    ForEach(group) { item in
                     Button { go(item) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: item.icon).font(.system(size: 15,weight: page==item ? .semibold : .regular)).frame(width: 19)
@@ -180,7 +222,7 @@ struct RootView: View {
                             if page == item { Circle().fill(LumaTheme.lavender).frame(width:5,height:5) }
                         }
                         .foregroundStyle(page==item ? LumaTheme.lavender : LumaTheme.secondary)
-                        .padding(.horizontal, 13).frame(height: 40)
+                        .padding(.horizontal, 13).frame(height: 33)
                         .background {
                             if page == item {
                                 RoundedRectangle(cornerRadius:11,style:.continuous).fill(LumaTheme.lavender.opacity(0.115))
@@ -189,6 +231,7 @@ struct RootView: View {
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).keyboardShortcut(item.shortcut, modifiers: .command)
                         .accessibilityAddTraits(page==item ? .isSelected : [])
+                    }
                 }
             }.padding(.horizontal, 12)
             Spacer()
@@ -205,8 +248,14 @@ struct RootView: View {
 
     private var topBar: some View {
         HStack {
-            Text(page == .overview ? "日常总览" : page.label).font(.system(size:24,weight:.bold)).tracking(-0.6)
+            Text(page == .overview ? "日常总览" : page == .agents ? "AI 工作区" : page.label).font(.system(size:24,weight:.bold)).tracking(-0.6)
+            if previewLedger != nil { Text("示例数据").foregroundStyle(LumaTheme.secondary).font(.caption) }
             Spacer()
+            Button { searching = true } label: {
+                HStack(spacing:8) { Image(systemName:"magnifyingglass"); Text("搜索功能"); Text("⌘ K").font(.caption.monospaced()) }
+                    .font(.caption).padding(.horizontal,10).frame(height:26)
+                    .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:7))
+            }.buttonStyle(.plain).keyboardShortcut("k",modifiers:.command).padding(.trailing,12)
             HStack(spacing:6) {
                 Image(systemName:"calendar").font(.system(size:11))
                 Text(Date.now.formatted(.dateTime.month().day().weekday().locale(Locale(identifier:"zh_CN"))))
@@ -219,6 +268,7 @@ struct RootView: View {
         VStack(alignment:.leading,spacing:20) {
             OverviewHero(engine:engine,results:{go(.storage)})
             DiskPanel(disk:engine.disk)
+            StudioShortcuts { go($0) }
             VStack(alignment:.leading,spacing:12) {
                 Text("最近检查").font(.system(size:17,weight:.semibold))
                 Button { go(.storage) } label: {

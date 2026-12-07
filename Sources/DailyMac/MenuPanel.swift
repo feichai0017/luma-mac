@@ -77,7 +77,12 @@ struct MenuPanel: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("Agent 用量").font(.system(size: 13, weight: .semibold))
+                    Button {
+                        openWindow()
+                        DispatchQueue.main.async { NotificationCenter.default.post(name:.lumaOpenUsage,object:nil) }
+                    } label: {
+                        Label("Agent 用量",systemImage:"arrow.up.right.square").font(.system(size:13,weight:.semibold))
+                    }.buttonStyle(.plain).help("打开 AI 工作区")
                     Spacer()
                     Text(engine.isLoadingUsage ? "正在读取…" : "本机记录").font(.caption2)
                         .foregroundStyle(LumaTheme.secondary)
@@ -99,6 +104,7 @@ struct MenuPanel: View {
             }
             .padding(.horizontal, 2)
 
+            AccountMenuSummaryView()
             if engine.isScanning {
                 ProgressView(value: engine.progress).progressViewStyle(.linear)
                     .accessibilityLabel(engine.phase)

@@ -1,0 +1,141 @@
+import Foundation
+import Security
+
+enum LocalGatewayProvider: String, CaseIterable, Identifiable {
+    case openAI = "OpenAI"
+    case anthropic = "Anthropic"
+    case deepseek = "DeepSeek"
+    case ollama = "Ollama"
+    var id: Self { self }
+
+    var paths: [String] {
+        switch self {
+        case .openAI: return ["/v1/responses", "/v1/chat/completions"]
+        case .anthropic: return ["/v1/messages"]
+        case .deepseek, .ollama: return ["/v1/chat/completions"]
+        }
+    }
+
+    var host: String {
+        switch self {
+        case .openAI: return "api.openai.com"
+        case .anthropic: return "api.anthropic.com"
+        case .deepseek: return "api.deepseek.com"
+        case .ollama: return "127.0.0.1:11434"
+        }
+    }
+}
+
+struct LocalGatewayError: Error {
+    let status: Int
+    init(_ status: Int) { self.status = status }
+    var message: String {
+        switch status {
+        case 400: return "Malformed request"
+        case 401: return "Invalid local authentication"
+        case 403: return "Forbidden origin or host"
+        case 404: return "Unsupported route"
+        case 405: return "Method not allowed"
+        case 408: return "Request timed out"
+        case 411: return "Content-Length required"
+        case 413: return "Request is too large"
+        case 415: return "Expected application/json"
+        case 429: return "Too many local requests"
+        case 431: return "Headers are too large"
+        case 499: return "Request cancelled"
+        case 504: return "Upstream timed out"
+        default: return "Upstream unavailable"
+        }
+    }
+}
+
+struct LocalGatewayHeader {
+    let length: Int
+    let path: String
+    static let headerCap = 16 * 1024
+    static let bodyCap = 4 * 1024 * 1024
+    static let separator = Data("\r\n\r\n".utf8)
+
+    static func parse(_ header: Data, provider: LocalGatewayProvider, port: UInt16, localKey: String) throws -> Self {
+        guard header.count <= headerCap else { throw LocalGatewayError(431) }
+        guard let wire = String(data: header, encoding: .ascii) else { throw LocalGatewayError(400) }
+        let lines = wire.components(separatedBy: "\r\n")
+        guard let first = lines.first else { throw LocalGatewayError(400) }
+        let request = first.components(separatedBy: " ")
+        guard request.count == 3, request[2] == "HTTP/1.1" else { throw LocalGatewayError(400) }
+        guard request[0] == "POST" else { throw LocalGatewayError(405) }
+        var headers: [String:String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":"), colon != line.startIndex else { throw LocalGatewayError(400) }
+            let field = line[..<colon].lowercased()
+            guard field.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }),
+                  headers[field] == nil else { throw LocalGatewayError(400) }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard value.utf8.allSatisfy({ (32...126).contains($0) }) else { throw LocalGatewayError(400) }
+            headers[field] = value
+        }
+        guard headers["host"] == "127.0.0.1:\(port)", headers["origin"] == nil,
+              headers["sec-fetch-site"] == nil else { throw LocalGatewayError(403) }
+        guard constantMatch(headers["authorization"] ?? "", "Bearer " + localKey) else { throw LocalGatewayError(401) }
+        guard provider.paths.contains(request[1]) else { throw LocalGatewayError(404) }
+        guard headers["transfer-encoding"] == nil, headers["expect"] == nil, headers["content-encoding"] == nil else { throw LocalGatewayError(400) }
+        guard let field = headers["content-length"], !field.isEmpty, field.utf8.allSatisfy({ (48...57).contains($0) }) else { throw LocalGatewayError(411) }
+        guard let length = Int(field), length <= bodyCap else { throw LocalGatewayError(413) }
+        guard length > 0 else { throw LocalGatewayError(400) }
+        guard headers["content-type"]?.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() == "application/json" else { throw LocalGatewayError(415) }
+        return .init(length: length, path: request[1])
+    }
+
+    private static func constantMatch(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8), b = Array(rhs.utf8)
+        guard a.count == b.count else { return false }
+        var difference: UInt8 = 0
+        for i in a.indices { difference |= a[i] ^ b[i] }
+        return difference == 0
+    }
+
+    func upstream(provider: LocalGatewayProvider, key: String, body: Data) throws -> URLRequest {
+        guard provider.paths.contains(path), body.count == length else { throw LocalGatewayError(400) }
+        let remotePath = provider == .deepseek ? "/chat/completions" : path
+        let url = URL(string: (provider == .ollama ? "http://" : "https://") + provider.host + remotePath)!
+        var request = URLRequest(url: url, timeoutInterval: 180)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        switch provider {
+        case .openAI, .deepseek: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        case .anthropic:
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case .ollama: break
+        }
+        return request
+    }
+
+    // Only known public IDs are ever shown. A custom model identifier can include private
+    // project names or pasted credentials, so group every unrecognized value together.
+    private static let modelIDs: Set<String> = [
+        "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano",
+        "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5.1", "gpt-5.2", "gpt-5.3-codex", "gpt-5.4",
+        "o1", "o3", "o3-mini", "o4-mini", "claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5",
+        "claude-sonnet-4-6", "claude-opus-4-6", "deepseek-chat", "deepseek-reasoner",
+        "deepseek-v4-flash", "deepseek-v4-pro", "llama3.2", "llama3.1", "qwen3", "gemma3", "deepseek-r1"
+    ]
+    static func modelCategory(in body: Data) -> String {
+        struct Selection: Decodable { let model: String }
+        guard let value = try? JSONDecoder().decode(Selection.self, from: body).model,
+              modelIDs.contains(value) else { return "其他模型" }
+        return value
+    }
+
+    static func localKey() throws -> String {
+        var random = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, random.count, &random)
+        guard status == errSecSuccess else { throw LocalGatewayError(500) }
+        return "luma-" + random.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func acceptsKey(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 8192 && text.utf8.allSatisfy { (33...126).contains($0) }
+    }
+}
