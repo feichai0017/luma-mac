@@ -15,7 +15,7 @@ brew install --cask feichai0017/luma-mac/luma-mac
 
 Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持 `agent` 和 `mcp` 子命令，可直接用于终端或 MCP 客户端。
 
-0.4.0 的桌面 ZIP 采用临时签名，首次打开经网络下载的应用时，macOS Gatekeeper 可能阻止运行。Homebrew 部署应用后，macOS 仍会按相同策略检查它。需要 Developer ID 发行签名的用户可等待带有 Apple 公证的版本，或从源码构建供本机使用。送审 Homebrew 官方 Cask 目录还需通过其 Gatekeeper 验收。[Homebrew 官方收录条件](https://docs.brew.sh/Acceptable-Casks) · [Apple 的 macOS 软件分发与公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+0.4.1 的桌面 ZIP 采用临时签名，首次打开经网络下载的应用时，macOS Gatekeeper 可能阻止运行。Homebrew 部署应用后，macOS 仍会按相同策略检查它。需要 Developer ID 发行签名的用户可等待带有 Apple 公证的版本，或从源码构建供本机使用。送审 Homebrew 官方 Cask 目录还需通过其 Gatekeeper 验收。[Homebrew 官方收录条件](https://docs.brew.sh/Acceptable-Casks) · [Apple 的 macOS 软件分发与公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 ## 发布一个版本
 
@@ -23,7 +23,7 @@ Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持
 2. 在 macOS 上运行校验工具，用准备上传的同一份文件生成 Cask 的版本与 SHA-256。用源码仓库中的版本号替换示例值。
 
    ```sh
-   version=0.4.0
+   version=0.4.1
    asset="dist/Luma-${version}-macOS-arm64.zip"
    python3 Scripts/release-asset.py --update-cask "$asset"
    python3 Scripts/release-asset.py "$asset"
@@ -39,11 +39,11 @@ Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持
 
 ## Developer ID 发行
 
-从 Apple Developer Program 获取 **Developer ID Application** 签名身份。需要自动化 Apple 邮件的宿主应保留 `com.apple.security.automation.apple-events` entitlement。随包的工具箱使用独立签名，给需要向其他应用发送 Apple events 的可执行文件配置相应 entitlement。查看最终包内的签名以确认权限。
+从 Apple Developer Program 获取 **Developer ID Application** 签名身份。需要自动化 Apple 邮件的宿主应保留 `com.apple.security.automation.apple-events` entitlement。内置工具箱链接到栖光主程序，系统按栖光的身份处理文件访问和自动化授权。查看最终包内的签名以确认权限。
 
-构建脚本支持环境变量 `LUMA_DEVELOPER_ID`（签名身份）和 `LUMA_NOTARY_PROFILE`（钥匙串中的公证凭据配置名）。同时设置两者后，运行 `bash Scripts/build-public.sh` 会签名内外两层应用，提交 Apple 公证、装订票据，再解压校验发行包。
+构建脚本支持环境变量 `LUMA_DEVELOPER_ID`（签名身份）和 `LUMA_NOTARY_PROFILE`（钥匙串中的公证凭据配置名）。同时设置两者后，运行 `bash Scripts/build-public.sh` 会签名应用，提交 Apple 公证、装订票据，再解压校验发行包。
 
-从完整应用包的内部工具箱开始，使用 Developer ID 签名，再签名外层 `Luma.app`，两者均启用 hardened runtime 并附安全时间戳。将应用打成 ZIP，使用 `xcrun notarytool submit … --keychain-profile … --wait` 提交到 Apple。状态为 `Accepted` 后对应用运行 `xcrun stapler staple …/Luma.app`，重新用 `ditto -c -k --keepParent` 生成最终 ZIP。使用下面的命令核验最终的嵌套签名、已装订票据和 Gatekeeper 结果，再更新 Cask。
+对 `Luma.app` 启用 hardened runtime，以 Developer ID 签名并附安全时间戳。若构建包含获批的 Endpoint Security 扩展，应先使用对应的授权和描述文件签名扩展。将应用打成 ZIP，使用 `xcrun notarytool submit … --keychain-profile … --wait` 提交到 Apple。状态为 `Accepted` 后对应用运行 `xcrun stapler staple …/Luma.app`，重新用 `ditto -c -k --keepParent` 生成最终 ZIP。使用下面的命令核验最终的应用签名、已装订票据和 Gatekeeper 结果，再更新 Cask。
 
 ```sh
 python3 Scripts/release-asset.py --require-notarization --update-cask "$asset"

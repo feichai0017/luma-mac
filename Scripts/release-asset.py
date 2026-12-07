@@ -36,11 +36,32 @@ def verify_archive(asset, version, require_notarization):
     with tempfile.TemporaryDirectory(prefix="luma-asset-check-") as workspace:
         run("/usr/bin/ditto", "-x", "-k", asset, workspace)
         app = Path(workspace) / "Luma.app"
-        helper = app / "Contents/Helpers/PureMac.app"
-        helper_info = plistlib.loads((helper / "Contents/Info.plist").read_bytes())
-        if helper_info.get("CFBundleIdentifier") != "org.lumaworkbench.DailyMac.Tools":
-            fail("Unexpected embedded tool bundle")
-        for binary in [app / "Contents/MacOS/Luma", helper / "Contents/MacOS/PureMac"]:
+        contents = app / "Contents"
+        binaries = [contents / "MacOS/Luma"]
+        if tuple(map(int, version.split("."))) >= (0, 4, 1):
+            if any(contents.rglob("*.app")):
+                fail("The in-window toolbox release contains a nested application")
+            project = Path(__file__).resolve().parents[1]
+            resources = contents / "Resources"
+            tables = sorted((project / "Vendor/PureMac/PureMac").glob("*.lproj/Localizable.strings"))
+            if not tables or not (resources / "zh-Hans.lproj/Localizable.strings").is_file():
+                fail("Missing toolbox translations")
+            for source in tables:
+                packed = resources / source.parent.name / source.name
+                if not packed.is_file() or packed.read_bytes() != source.read_bytes():
+                    fail(f"Incomplete toolbox translation: {source.parent.name}")
+            for source, name in [("LICENSE", "Luma-LICENSE.txt"), ("Vendor/PureMac/LICENSE", "PureMac-LICENSE.txt")]:
+                license_file = resources / name
+                if not license_file.is_file() or license_file.read_bytes() != (project / source).read_bytes():
+                    fail(f"Missing or incomplete license: {name}")
+            binaries.extend((contents / "Library/SystemExtensions").glob("*.systemextension/Contents/MacOS/*"))
+        else:
+            helper = contents / "Helpers/PureMac.app"
+            helper_info = plistlib.loads((helper / "Contents/Info.plist").read_bytes())
+            if helper_info.get("CFBundleIdentifier") != "org.lumaworkbench.DailyMac.Tools":
+                fail("Unexpected embedded tool bundle")
+            binaries.append(helper / "Contents/MacOS/PureMac")
+        for binary in binaries:
             if "arm64" not in run("/usr/bin/lipo", "-archs", binary).split():
                 fail("An executable does not support Apple Silicon")
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)

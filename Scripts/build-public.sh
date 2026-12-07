@@ -28,7 +28,7 @@ from pathlib import Path
 import sys
 home = str(Path.home()).encode()
 app = Path(sys.argv[1])
-for executable in [app/"Contents/MacOS/Luma", app/"Contents/Helpers/PureMac.app/Contents/MacOS/PureMac"]:
+for executable in [app/"Contents/MacOS/Luma", *(app/"Contents/Library/SystemExtensions").glob("*.systemextension/Contents/MacOS/*")]:
     if home != b"/" and home in executable.read_bytes():
         raise SystemExit(f"Refusing to publish a binary containing the build user's home: {executable.name}")
 PY

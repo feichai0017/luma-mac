@@ -1,7 +1,8 @@
 import AppKit
+import PureMacKit
 import SwiftUI
 
-private struct MacTool: Identifiable {
+struct MacTool: Identifiable, Hashable {
     let id: String
     let title: String
     let icon: String
@@ -12,23 +13,17 @@ private struct MacTool: Identifiable {
     }
 }
 
-struct ToolLibrary: View {
-    @State private var query = ""
-    @State private var category = "全部"
-    @State private var errorText: String?
-    @State private var localPage: String?
-    @AppStorage("tools.favoriteRoutes") private var favoriteIDs = ""
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let categories = ["全部", "收藏", "存储", "应用", "维护", "开发"]
-    private static let tools: [MacTool] = [
+extension MacTool {
+    static let all: [MacTool] = [
         .init("explorer","空间浏览器","chart.bar.xaxis","存储","按占用大小逐层查看文件夹"),
+        .init("duplicates","重复文件","doc.on.doc","存储","核对内容完全相同的副本"),
         .init("similar","相似照片","photo.on.rectangle.angled","存储","比较缩略图，保留喜欢的照片"),
         .init("cloud","云盘本地副本","icloud","存储","查看同步目录与本地下载状态"),
-        .init("remote","远端云盘","externaldrive.connected.to.line.below","存储","通过已配置的 rclone 查看云端文件"),
+        .init("remote","远端云盘","externaldrive.connected.to.line.below","存储","回收与恢复云端文件，查找重复项"),
         .init("browser","浏览器管理","macwindow","维护","管理 Chromium 标签页和浏览数据"),
-        .init("malware","恶意软件检查","shield","维护","用本地 ClamAV 检查选定文件"),
+        .init("malware","恶意软件检查","shield","维护","扫描选定文件和检查系统防护"),
         .init("inbox","收件箱整理","tray.full","维护","按发件人审阅订阅邮件"),
-        .init("maintenance","磁盘与索引验证","checkmark.seal","维护","验证磁盘、索引与备份快照"),
+        .init("maintenance","磁盘与索引验证","checkmark.seal","维护","检查磁盘、重建索引与精简本地快照"),
         .init("screen","屏幕清洁模式","display","维护","显示纯黑屏幕，暂停常规键入"),
         .init("mail","邮件附件","envelope","存储","审阅下载到本机的邮件附件"),
         .init("orphans","应用残留","shippingbox","应用","查找已卸载应用留下的文件"),
@@ -40,9 +35,12 @@ struct ToolLibrary: View {
         .init("protection","系统防护状态","lock.shield","维护","查看 FileVault、SIP 和防火墙"),
         .init("settings","定期清理","calendar.badge.clock","维护","设置检查间隔和自动清理条件"),
         .init("apple","Apple 资源","desktopcomputer","存储","检查系统素材和本地设备备份"),
-        .init("duplicates","重复文件","doc.on.doc","存储","核对内容完全相同的副本"),
         .init("large","大型与旧文件","doc.text.magnifyingglass","存储","按大小或时间审阅文件"),
         .init("ai","AI 应用缓存","sparkles","开发","检查本地模型工具的缓存和日志"),
+        .init("brew","Homebrew 缓存","shippingbox","开发","查看已下载的软件包和缓存"),
+        .init("node","Node 包缓存","cube.box","开发","审阅 npm、Yarn 和 pnpm 缓存"),
+        .init("rust","Rust 构建缓存","hammer","开发","审阅 Rust 项目的 target 构建目录"),
+        .init("nodemodules","Node 项目依赖","folder.badge.gearshape","开发","查找项目中的 node_modules"),
         .init("dev","开发工具缓存","hammer","开发","审阅包管理和编译工具缓存"),
         .init("xcode","Xcode 与模拟器","wrench.and.screwdriver","开发","检查构建、归档与模拟器数据"),
         .init("docker","Docker 空间","shippingbox.fill","开发","查看容器、镜像和构建缓存"),
@@ -51,92 +49,273 @@ struct ToolLibrary: View {
         .init("trash","废纸篓审阅","trash","存储","检查卷上的废纸篓内容"),
         .init("overview","综合扫描","viewfinder","维护","运行工具箱的跨类别检查")
     ]
-    private var favorites: Set<String> { Set(favoriteIDs.split(separator: ",").map(String.init)) }
-    private var visible: [MacTool] {
-        Self.tools.filter { tool in
-            (category == "全部" || category == tool.category || (category == "收藏" && favorites.contains(tool.id)))
-                && (query.isEmpty || (tool.title + tool.detail).localizedCaseInsensitiveContains(query))
-        }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let localPage {
-                Button { self.localPage = nil } label: { Label("全部工具", systemImage: "chevron.left") }.buttonStyle(.plain)
-                switch localPage {
-                case "cloud": CloudStorageView()
-                case "remote": RemoteDriveView()
-                case "vendor": VendorUpdatesView()
-                case "privacy": AppPrivacyView()
-                case "malware": MalwareCheckView()
-                case "inbox": MailReviewView()
-                case "screen": ScreenCleaningView()
-                case "maintenance": MaintenanceDeskView()
-                default: BrowserWorkbench()
-                }
-            } else {
-                HStack {
-                    Text("所有工具").font(.system(size: 21, weight: .semibold))
-                    Spacer()
-                    HStack { Image(systemName: "magnifyingglass"); TextField("搜索工具", text: $query).textFieldStyle(.plain) }
-                        .padding(9).frame(width: 207).background(LumaTheme.panel, in: RoundedRectangle(cornerRadius: 9))
-                }
-                HStack(spacing: 7) {
-                    ForEach(categories, id: \.self) { item in
-                        Button {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { category = item }
-                        } label: {
-                            Text(item).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                                .foregroundStyle(category == item ? LumaTheme.lavender : LumaTheme.secondary)
-                                .background(category == item ? LumaTheme.lavender.opacity(0.13) : Color.clear, in: Capsule())
-                        }.buttonStyle(.plain)
-                    }
-                }
-                if visible.isEmpty {
-                    ContentUnavailableView(category == "收藏" ? "还没有收藏的工具" : "没有匹配的工具", systemImage: category == "收藏" ? "star" : "magnifyingglass")
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
-                        ForEach(visible) { tool in
-                            HStack(spacing: 9) {
-                                Button { open(tool) } label: {
-                                    HStack(spacing: 13) {
-                                        Image(systemName: tool.icon).font(.system(size: 18, weight: .medium)).frame(width: 37, height: 37)
-                                            .foregroundStyle(tint(tool.category)).background(tint(tool.category).opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(tool.title).font(.system(size: 14, weight: .semibold))
-                                            Text(tool.detail).font(.system(size: 11)).foregroundStyle(LumaTheme.secondary).lineLimit(2)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                Button {
-                                    var updated = favorites
-                                    if !updated.insert(tool.id).inserted { updated.remove(tool.id) }
-                                    favoriteIDs = updated.sorted().joined(separator: ",")
-                                } label: {
-                                    Image(systemName: favorites.contains(tool.id) ? "star.fill" : "star").font(.caption)
-                                        .foregroundStyle(favorites.contains(tool.id) ? LumaTheme.warm : LumaTheme.secondary)
-                                }.buttonStyle(.plain).accessibilityLabel("收藏" + tool.title)
-                            }.padding(14).frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-                                .background(LumaTheme.panel, in: RoundedRectangle(cornerRadius: 13))
-                        }
-                    }
-                }
-                Text("系统清理、空间分析等高级工具将在内置的 PureMac 3.4.0 窗口中打开。")
-                    .font(.caption).foregroundStyle(LumaTheme.secondary)
-            }
-        }
-        .alert("未能打开工具", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("好") { errorText = nil }
-        } message: { Text(errorText ?? "") }
+
+    static func named(_ id: String) -> Self? { all.first { $0.id == id } }
+
+    func matches(_ search: String) -> Bool {
+        search.isEmpty || [title, detail, category, id].contains { $0.localizedStandardContains(search) }
     }
 
-    private func tint(_ group: String) -> Color {
-        switch group { case "应用": return LumaTheme.warm; case "维护": return LumaTheme.mint; default: return LumaTheme.lavender }
-    }
-    private func open(_ tool: MacTool) {
-        if ["cloud", "malware", "browser", "inbox", "screen", "maintenance", "remote", "vendor", "privacy"].contains(tool.id) { localPage = tool.id; return }
-        EmbeddedToolLauncher.open(tool.id) { _, error in
-            if let error { DispatchQueue.main.async { errorText = error.localizedDescription } }
+    var tint: Color {
+        switch category {
+        case "应用": return LumaTheme.warm
+        case "维护": return LumaTheme.mint
+        case "开发": return Color(red: 0.62, green: 0.79, blue: 1)
+        default: return LumaTheme.lavender
         }
+    }
+}
+
+extension Notification.Name {
+    static let lumaOpenTool = Notification.Name("org.lumaworkbench.openTool")
+}
+
+@MainActor
+final class ToolLibraryNavigation: ObservableObject {
+    @Published private(set) var route: String?
+    @Published var query = ""
+    @Published var category = "全部"
+    private var history: [String] = []
+    var previous: MacTool? { history.last.flatMap(MacTool.named) }
+    var tool: MacTool? { route.flatMap(MacTool.named) }
+
+    @discardableResult
+    func open(_ id: String) -> Bool {
+        guard MacTool.named(id) != nil else { return false }
+        history.removeAll()
+        route = id
+        return true
+    }
+
+    func follow(_ id: String) {
+        guard id != route, MacTool.named(id) != nil else { return }
+        if let route { history.append(route) }
+        route = id
+    }
+
+    func back() { route = history.popLast() }
+    func backToLibrary() { history.removeAll(); route = nil }
+}
+
+struct ToolLibrary: View {
+    @ObservedObject var navigation: ToolLibraryNavigation
+    @AppStorage("tools.favoriteRoutes") private var favoriteIDs = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var searchFocused: Bool
+
+    private let categories = ["全部", "收藏", "存储", "应用", "维护", "开发"]
+    private var favorites: Set<String> { Set(favoriteIDs.split(separator: ",").map(String.init)) }
+    private var filtered: [MacTool] {
+        let query = navigation.query.trimmingCharacters(in:.whitespacesAndNewlines)
+        return MacTool.all.filter { tool in
+            (navigation.category == "全部" || navigation.category == tool.category ||
+             (navigation.category == "收藏" && favorites.contains(tool.id))) && tool.matches(query)
+        }
+    }
+    private var featured: MacTool? {
+        guard navigation.category == "全部", navigation.query.isEmpty else { return nil }
+        return MacTool.named("overview")
+    }
+
+    var body: some View {
+        ZStack {
+            directory
+                .opacity(navigation.route == nil ? 1 : 0)
+                .disabled(navigation.route != nil)
+                .allowsHitTesting(navigation.route == nil)
+                .accessibilityHidden(navigation.route != nil)
+            if let tool = navigation.tool {
+                destination(tool)
+                    .id(tool.id)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .background(LumaTheme.panel)
+                    .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
+                    .overlay { RoundedRectangle(cornerRadius:18,style:.continuous).strokeBorder(LumaTheme.line,lineWidth:1).allowsHitTesting(false) }
+                    .padding(.horizontal,24).padding(.bottom,20)
+                    .accessibilityElement(children:.contain)
+                    .accessibilityIdentifier("tool.detail." + tool.id)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+        }
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .onChange(of:navigation.route) { _,new in if new != nil { searchFocused = false } }
+        .onKeyPress(keys:["f"]) { press in
+            guard press.modifiers == .command, navigation.route == nil else { return .ignored }
+            searchFocused = true
+            return .handled
+        }
+    }
+
+    private var directory: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                if let featured {
+                    featuredCard(featured)
+                }
+                HStack(spacing:8) {
+                    ForEach(categories,id:\.self) { category in
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration:0.16)) { navigation.category = category }
+                        } label: {
+                            Text(category).font(.system(size:12,weight:.semibold))
+                                .foregroundStyle(navigation.category == category ? LumaTheme.lavender : LumaTheme.secondary)
+                                .padding(.horizontal,10).frame(height:28)
+                                .background(navigation.category == category ? LumaTheme.lavender.opacity(0.13) : .clear,in:Capsule())
+                        }.buttonStyle(.plain)
+                            .accessibilityIdentifier("tool.category." + category)
+                            .accessibilityAddTraits(navigation.category == category ? .isSelected : [])
+                    }
+                    Spacer(minLength:0)
+                    HStack(spacing:7) {
+                        Image(systemName:"magnifyingglass").font(.caption).foregroundStyle(LumaTheme.secondary)
+                        TextField("搜索工具",text:$navigation.query)
+                            .textFieldStyle(.plain).focused($searchFocused)
+                            .accessibilityIdentifier("tool.search")
+                            .onSubmit { if filtered.count == 1, let tool = filtered.first { open(tool) } }
+                        if !navigation.query.isEmpty {
+                            Button { navigation.query = ""; searchFocused = true } label: {
+                                Image(systemName:"xmark.circle.fill").font(.caption).foregroundStyle(LumaTheme.secondary)
+                            }.buttonStyle(.plain).accessibilityLabel("清空工具搜索")
+                        }
+                    }.padding(.horizontal,10).frame(width:154,height:31)
+                        .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:9))
+                        .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(searchFocused ? LumaTheme.lavender.opacity(0.6) : LumaTheme.line,lineWidth:1).allowsHitTesting(false) }
+                }
+                let tools = filtered.filter { $0.id != featured?.id }
+                if tools.isEmpty {
+                    ContentUnavailableView(navigation.category == "收藏" && navigation.query.isEmpty ? "还没有收藏的工具" : "没有匹配的工具",
+                        systemImage:navigation.category == "收藏" && navigation.query.isEmpty ? "star" : "magnifyingglass")
+                        .frame(maxWidth:.infinity,minHeight:170)
+                } else {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:274),spacing:12)],spacing:12) {
+                        ForEach(tools) { tool in toolCard(tool) }
+                    }
+                }
+            }
+            .padding(.horizontal,28).padding(.top,2).padding(.bottom,24)
+            .frame(maxWidth:1180,alignment:.leading).frame(maxWidth:.infinity)
+        }.accessibilityIdentifier("tool.catalog")
+    }
+
+    @ViewBuilder
+    private func destination(_ tool: MacTool) -> some View {
+        if PureMacToolSession.supports(tool.id) {
+            PureMacToolView(route:tool.id) { id in navigation.follow(id) }
+        } else {
+            ScrollView {
+                Group {
+                    switch tool.id {
+                    case "cloud": CloudStorageView()
+                    case "remote": RemoteDriveView()
+                    case "vendor": VendorUpdatesView()
+                    case "privacy": AppPrivacyView()
+                    case "malware": MalwareCheckView()
+                    case "inbox": MailReviewView()
+                    case "screen": ScreenCleaningView()
+                    case "maintenance": MaintenanceDeskView()
+                    case "browser": BrowserWorkbench()
+                    default: ContentUnavailableView("工具暂不可用",systemImage:"wrench.and.screwdriver")
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(20)
+            }
+        }
+    }
+
+    private func open(_ tool: MacTool) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration:0.16)) { _ = navigation.open(tool.id) }
+    }
+
+    private func favorite(_ tool: MacTool) -> some View {
+        let saved = favorites.contains(tool.id)
+        return Button {
+            var next = favorites
+            if !next.insert(tool.id).inserted { next.remove(tool.id) }
+            favoriteIDs = next.sorted().joined(separator:",")
+        } label: {
+            Image(systemName:saved ? "star.fill" : "star").font(.system(size:12,weight:.medium))
+                .foregroundStyle(saved ? LumaTheme.warm : LumaTheme.secondary).frame(width:28,height:30)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("tool.favorite." + tool.id)
+            .accessibilityLabel((saved ? "取消收藏" : "收藏") + tool.title)
+            .help(saved ? "取消收藏" : "收藏工具")
+    }
+
+    private func toolCard(_ tool: MacTool) -> some View {
+        HStack(spacing:2) {
+            Button { open(tool) } label: {
+                HStack(spacing:12) {
+                    ToolSymbol(icon:tool.icon,tint:tool.tint)
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(tool.title).font(.system(size:14,weight:.semibold))
+                        Text(tool.detail).font(.system(size:11)).foregroundStyle(LumaTheme.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength:0)
+                }.padding(.leading,13).padding(.vertical,12).frame(maxWidth:.infinity,minHeight:73,alignment:.leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("tool.open." + tool.id)
+                .accessibilityLabel(tool.title).accessibilityHint(tool.detail)
+            favorite(tool).padding(.trailing,6)
+        }
+        .modifier(ToolCardSurface(tint:tool.tint))
+    }
+
+    private static let artwork: NSImage? = {
+        let url = Bundle.main.url(forResource:"Art",withExtension:"png") ?? Bundle.module.url(forResource:"Art",withExtension:"png")
+        return url.flatMap(NSImage.init(contentsOf:))
+    }()
+
+    private func featuredCard(_ tool:MacTool) -> some View {
+        ZStack(alignment:.leading) {
+            Color(red:0.115,green:0.1,blue:0.19)
+            GeometryReader { geometry in
+                if let art = Self.artwork {
+                    Image(nsImage:art).resizable().scaledToFill()
+                        .frame(width:geometry.size.width*0.54,height:geometry.size.height)
+                        .clipped().mask(LinearGradient(colors:[.clear,.white,.white],startPoint:.leading,endPoint:.trailing))
+                        .frame(maxWidth:.infinity,alignment:.trailing)
+                }
+            }.accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:8) {
+                Text(tool.title).font(.system(size:28,weight:.bold)).tracking(-0.8)
+                Text("查看多个清理分类的扫描结果，再选择要整理的项目。").font(.callout).foregroundStyle(LumaTheme.secondary)
+                HStack(spacing:8) {
+                    Button { open(tool) } label: { Label("打开综合扫描",systemImage:"viewfinder") }
+                        .buttonStyle(LumaButton(primary:true)).accessibilityIdentifier("tool.open.overview")
+                    favorite(tool)
+                }.padding(.top,3)
+            }.padding(.horizontal,22)
+        }
+        .frame(height:145)
+        .clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
+        .overlay { RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(LumaTheme.line,lineWidth:0.8).allowsHitTesting(false) }
+    }
+}
+
+private struct ToolCardSurface: ViewModifier {
+    let tint: Color
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
+        content
+            .background { shape.fill(LumaTheme.panel).overlay { shape.fill(tint.opacity(hovered ? 0.06 : 0)) } }
+            .overlay { shape.strokeBorder(hovered ? tint.opacity(0.44) : LumaTheme.line,lineWidth:0.8).allowsHitTesting(false) }
+            .offset(y: hovered && !reduceMotion ? -1 : 0)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration:0.15),value:hovered)
+    }
+}
+
+private struct ToolSymbol: View {
+    let icon:String
+    let tint:Color
+    var body:some View {
+        Image(systemName:icon).font(.system(size:16,weight:.semibold))
+            .foregroundStyle(tint).frame(width:36,height:36)
+            .background(LinearGradient(colors:[tint.opacity(0.20),tint.opacity(0.07)],startPoint:.topLeading,endPoint:.bottomTrailing),
+                        in:RoundedRectangle(cornerRadius:11,style:.continuous))
+            .accessibilityHidden(true)
     }
 }

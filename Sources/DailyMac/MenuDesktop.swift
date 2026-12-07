@@ -1,10 +1,15 @@
 import AppKit
 import Carbon
 import SwiftUI
+import PureMacKit
 
 @MainActor
 final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     private let engine = MacEngine()
+    private let toolNavigation = ToolLibraryNavigation()
+    private var didLaunch = false
+    private var requestedTool: String?
+    private var uninstallCandidate: URL?
     private let telemetry = MenuTelemetry()
     private let popover = NSPopover()
     private var item: NSStatusItem?
@@ -19,6 +24,10 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeMainMenu()
         if !checkLifecycle {
+            ToolboxPreferences.migrate()
+            PureMacToolSession.shared.startScheduledWorkIfEnabled()
+            NSApp.servicesProvider = self
+            NSUpdateDynamicServices()
             DownloadProtection.shared.restore()
             AccountMonitor.shared.start()
             LocalGatewayModel.shared.restoreIfEnabled()
@@ -47,7 +56,13 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
         let event = NSAppleEventManager.shared().currentAppleEvent
         let loginItem = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if loginItem || CommandLine.arguments.dropFirst().elementsEqual(["--menu-only"]) {
+        didLaunch = true
+        if let tool = requestedTool {
+            showTool(tool)
+        } else if let flag = CommandLine.arguments.firstIndex(of:"--luma-section"),
+                  CommandLine.arguments.indices.contains(flag+1), MacTool.named(CommandLine.arguments[flag+1]) != nil {
+            showTool(CommandLine.arguments[flag+1])
+        } else if loginItem || CommandLine.arguments.dropFirst().elementsEqual(["--menu-only"]) {
             NSApp.setActivationPolicy(.accessory)
         } else {
             showMainWindow()
@@ -75,6 +90,33 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
+    func application(_ application:NSApplication, open urls:[URL]) {
+        guard let route = urls.lazy.compactMap(ToolEntry.route).first else { return }
+        showTool(route)
+    }
+
+    @objc func uninstallApp(_ pasteboard:NSPasteboard, userData:String?,
+                            error:AutoreleasingUnsafeMutablePointer<NSString>?) {
+        let apps = pasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL] ?? []
+        guard let app = apps.first(where:{ $0.isFileURL && $0.pathExtension.lowercased() == "app" }) else {
+            error?.pointee = "请在 Finder 选择一个 App。" as NSString
+            return
+        }
+        uninstallCandidate = app
+        showTool("apps")
+    }
+
+    private func showTool(_ route:String) {
+        guard toolNavigation.open(route) else { return }
+        requestedTool = route
+        guard didLaunch else { return }
+        showMainWindow()
+        NotificationCenter.default.post(name:.lumaOpenTool,object:route)
+        if route == "apps", let selected = uninstallCandidate { PureMacToolSession.shared.reviewUninstall(selected) }
+        uninstallCandidate = nil
+        requestedTool = nil
+    }
+
     @objc private func showMainWindow() {
         popover.performClose(nil)
         if window == nil {
@@ -88,7 +130,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             newWindow.appearance = NSAppearance(named: .darkAqua)
             newWindow.isReleasedWhenClosed = false
             newWindow.minSize = NSSize(width: 940, height: 650)
-            newWindow.contentView = NSHostingView(rootView: RootView(engine: engine).preferredColorScheme(.dark))
+            newWindow.contentView = NSHostingView(rootView: RootView(initialPage: requestedTool == nil ? .overview : .tools, engine: engine, toolNavigation:toolNavigation).preferredColorScheme(.dark))
             newWindow.delegate = self
             newWindow.center()
             window = newWindow

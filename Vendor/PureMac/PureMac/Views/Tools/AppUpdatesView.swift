@@ -49,7 +49,7 @@ struct AppUpdatesView: View {
 
     var body: some View {
         ZStack {
-            Color(nsColor: .windowBackgroundColor)
+            Tint.toolBackground
                 .ignoresSafeArea()
 
             ScrollView {
@@ -70,15 +70,13 @@ struct AppUpdatesView: View {
             }
         }
         .navigationTitle("App Updates")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await updater.checkForUpdates() }
-                } label: {
-                    Label(updater.hasChecked ? "Check Again" : "Check for Updates", systemImage: "arrow.clockwise")
-                }
-                .disabled(updater.isBusy || !updater.isHomebrewAvailable)
+        .toolActions {
+            Button {
+                Task { await updater.checkForUpdates() }
+            } label: {
+                Label(updater.hasChecked ? "Check Again" : "Check for Updates", systemImage: "arrow.clockwise")
             }
+            .disabled(updater.isBusy || !updater.isHomebrewAvailable)
         }
         .safeAreaInset(edge: .bottom) {
             if !updater.updates.isEmpty {

@@ -1,6 +1,19 @@
 import AppKit
 import SwiftUI
 
+/// Localized instructions that refer to the app performing an operation.
+enum ToolHostText {
+#if SWIFT_PACKAGE
+    static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Luma"
+#else
+    static let name = "PureMac"
+#endif
+
+    static func localized(_ key: String.LocalizationValue) -> String {
+        String(localized: key).replacingOccurrences(of: "PureMac", with: name)
+    }
+}
+
 // The host can exercise the real packaged route without starting maintenance,
 // permission discovery, or changing the user's existing PureMac instance.
 enum LumaToolRouteProbe {
@@ -18,6 +31,7 @@ enum LumaToolRouteProbe {
     }
 }
 
+#if !SWIFT_PACKAGE
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
     /// Owns the optional menu-bar status item. Nil until the monitor is enabled.
@@ -93,12 +107,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+#endif
+
 extension Notification.Name {
     /// Posted when the "Show system monitor in menu bar" Settings toggle flips,
     /// so AppDelegate can add/remove the status item live.
     static let pureMacMenuBarMonitorChanged = Notification.Name("PureMac.MenuBarMonitorChanged")
 }
 
+#if !SWIFT_PACKAGE
 @main
 struct PureMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -187,3 +204,4 @@ struct PureMacApp: App {
         // under tests, sidestepping both problems.
     }
 }
+#endif

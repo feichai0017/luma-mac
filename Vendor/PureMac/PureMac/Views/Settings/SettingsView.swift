@@ -9,7 +9,11 @@ struct SettingsView: View {
     /// window already presents the shared coordinator's sheet for every page.
     var standalone = false
     @ObservedObject private var permission = PermissionCoordinator.shared
+#if SWIFT_PACKAGE
+    @State private var selectedTab = SettingsTab.schedule
+#else
     @State private var selectedTab = SettingsTab.general
+#endif
     @Environment(\.interfaceMotionEnabled) private var motionEnabled
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
@@ -17,6 +21,14 @@ struct SettingsView: View {
         case cleaning = "Cleaning"
         case schedule = "Schedule"
         case about = "Updates"
+
+        static var available: [Self] {
+#if SWIFT_PACKAGE
+            [.general, .cleaning, .schedule]
+#else
+            allCases
+#endif
+        }
 
         var id: String { rawValue }
         var icon: String {
@@ -52,7 +64,7 @@ struct SettingsView: View {
             }
 
             Picker("Settings", selection: $selectedTab) {
-                ForEach(SettingsTab.allCases) { tab in
+                ForEach(SettingsTab.available) { tab in
                     Label(LocalizedStringKey(tab.rawValue), systemImage: tab.icon).tag(tab)
                 }
             }
@@ -66,7 +78,12 @@ struct SettingsView: View {
                 case .general: GeneralSettingsView(permissionPresentation: standalone ? .settingsWindow : .mainWindow)
                 case .cleaning: CleaningSettingsView()
                 case .schedule: ScheduleSettingsView(scheduler: appState.scheduler)
-                case .about: AboutSettingsView()
+                case .about:
+#if SWIFT_PACKAGE
+                    EmptyView()
+#else
+                    AboutSettingsView()
+#endif
                 }
             }
             .id(selectedTab)
@@ -91,7 +108,9 @@ struct SettingsView: View {
 
     private func showRequestedUpdates() {
         if !standalone && appState.showUpdateSettings {
+#if !SWIFT_PACKAGE
             selectedTab = .about
+#endif
             appState.showUpdateSettings = false
         }
     }
@@ -133,6 +152,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
+#if !SWIFT_PACKAGE
                 Picker("Appearance", selection: $theme.appearance) {
                     ForEach(AppearanceMode.allCases) { appearance in
                         Label(LocalizedStringKey(appearance.label), systemImage: appearance.icon)
@@ -140,6 +160,7 @@ struct GeneralSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+#endif
                 Toggle("Animate interface transitions", isOn: $animateInterface)
                     .accessibilityLabel(Text("Animate interface transitions"))
                     .accessibilityIdentifier("settings.animateInterface")
@@ -168,6 +189,7 @@ struct GeneralSettingsView: View {
                 }
             }
 
+#if !SWIFT_PACKAGE
             Section("Language") {
                 Picker("Language", selection: appLanguageBinding) {
                     ForEach(AppLanguage.allCases) { language in
@@ -200,6 +222,7 @@ struct GeneralSettingsView: View {
                 }
             }
 
+#endif
             Section("App Scanning") {
                 Picker("Search sensitivity", selection: $sensitivity) {
                     ForEach(SearchSensitivity.allCases) { level in
@@ -215,6 +238,7 @@ struct GeneralSettingsView: View {
                 .pickerStyle(.radioGroup)
             }
 
+#if !SWIFT_PACKAGE
             Section("System Monitor") {
                 Toggle("Show system monitor in menu bar", isOn: menuBarMonitorBinding)
                 Text("Live CPU, memory, and disk meters in the menu bar. PureMac keeps running in the background while this is on.")
@@ -222,6 +246,7 @@ struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+#endif
             Section("Sound") {
                 Toggle("Play sound effects", isOn: $soundEffects)
             }
@@ -483,7 +508,7 @@ struct ScheduleSettingsView: View {
             } header: {
                 Text("Automatic Scanning")
             } footer: {
-                Text("Scheduled scans run while PureMac is open. An unfinished review waits for you.")
+                Text(ToolHostText.localized("Scheduled scans run while PureMac is open. An unfinished review waits for you."))
             }
 
             if scheduler.config.isEnabled || scheduler.config.lastRunDate != nil {

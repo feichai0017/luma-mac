@@ -28,6 +28,7 @@ enum LumaPage: String, CaseIterable, Identifiable {
 struct RootView: View {
     @ObservedObject private var engine: MacEngine
     let previewLedger: UsageLedger?
+    @StateObject private var toolNavigation: ToolLibraryNavigation
     @State private var page: LumaPage
     @State private var selected = Set<String>()
     @State private var showingPlan = false
@@ -39,7 +40,9 @@ struct RootView: View {
     @State private var searching = false
     @Namespace private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil) {
+    init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil,
+         toolNavigation: ToolLibraryNavigation? = nil) {
+        _toolNavigation = StateObject(wrappedValue: toolNavigation ?? ToolLibraryNavigation())
         self.previewLedger = previewLedger
         self.engine = engine
         _page = State(initialValue: initialPage)
@@ -51,50 +54,11 @@ struct RootView: View {
             Rectangle().fill(LumaTheme.line).frame(width: 1)
             VStack(spacing: 0) {
                 topBar
-                ScrollView {
-                    Group {
-                        switch page {
-                        case .overview:
-                            overview
-                        case .storage:
-                            StorageView(engine: engine, selected: $selected, scope: $storageScope) {
-                                reviewItems = engine.items.filter { selected.contains($0.id) }
-                                showingPlan = true
-                            }
-                        case .agents:
-                            VStack(alignment:.leading,spacing:17) {
-                                StudioHeader { go(.artifacts) }
-                                Picker("分析维度",selection:$analyticsSection) {
-                                    Text("Token 与费用").tag(0); Text("工具调用").tag(1)
-                                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:300)
-                                if analyticsSection == 0 { UsageAnalyticsView(ledger:previewLedger ?? .shared) } else { CallActivityView() }
-                                DisclosureGroup("DeepSeek Harness 与各 Agent 的本机记录", isExpanded:$sourceDetails) {
-                                    if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
-                                }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }
-                            }
-                        case .sessions: SessionLibraryView()
-                        case .accounts: AccountsHubView()
-                        case .artifacts:
-                            VStack(alignment:.leading,spacing:16) {
-                                Picker("盘点内容",selection:$artifactSection) {
-                                    Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2)
-                                }.pickerStyle(.segmented).frame(maxWidth:390)
-                                if artifactSection == 0 { AgentArtifactsView() }
-                                else if artifactSection == 1 { LocalModelsView() }
-                                else { ProjectBuildReviewView() }
-                            }
-                        case .connect: AgentConnectView()
-                        case .care: CareCenterView()
-                        case .tools: ToolLibrary()
-                        }
-                    }
-                    .id(page)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 5)))
-                    .frame(maxWidth: 1120, alignment: .leading)
-                    .padding(.horizontal, 30).padding(.top, 4).padding(.bottom, 25)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                if page == .tools {
+                    ToolLibrary(navigation: toolNavigation)
+                } else {
+                    scrollingWorkspace
                 }
-                .scrollIndicators(.automatic)
             }
             .frame(maxWidth: .infinity,maxHeight: .infinity)
             .background(LumaTheme.base)
@@ -102,7 +66,21 @@ struct RootView: View {
         .environment(\.locale,Locale(identifier:"zh_CN"))
         .foregroundStyle(LumaTheme.text).preferredColorScheme(.dark).tint(LumaTheme.lavender)
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenUsage)) { _ in go(.agents) }
-        .sheet(isPresented:$searching) { WorkspaceSearch { next in searching = false; go(next) } }
+        .onReceive(NotificationCenter.default.publisher(for:.lumaOpenTool)) { notice in
+            if let route = notice.object as? String, toolNavigation.open(route) { go(.tools) }
+        }
+        .sheet(isPresented:$searching) {
+            WorkspaceSearch { destination in
+                searching = false
+                switch destination {
+                case .page(let next):
+                    if next == .tools { toolNavigation.backToLibrary() }
+                    go(next)
+                case .tool(let tool):
+                    if toolNavigation.open(tool.id) { go(.tools) }
+                }
+            }
+        }
         .onChange(of: engine.lastScan) { _,_ in selected.removeAll() }
         .sheet(isPresented: $showingPlan) {
             CleanupPreview(items: reviewItems) { changed in
@@ -115,6 +93,53 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 910, minHeight: 598)
+    }
+
+    private var scrollingWorkspace: some View {
+        ScrollView {
+            Group {
+                switch page {
+                case .overview:
+                    overview
+                case .storage:
+                    StorageView(engine: engine, selected: $selected, scope: $storageScope) {
+                        reviewItems = engine.items.filter { selected.contains($0.id) }
+                        showingPlan = true
+                    }
+                case .agents:
+                    VStack(alignment:.leading,spacing:17) {
+                        StudioHeader { go(.artifacts) }
+                        Picker("分析维度",selection:$analyticsSection) {
+                            Text("Token 与费用").tag(0); Text("工具调用").tag(1)
+                        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:300)
+                        if analyticsSection == 0 { UsageAnalyticsView(ledger:previewLedger ?? .shared) } else { CallActivityView() }
+                        DisclosureGroup("DeepSeek Harness 与各 Agent 的本机记录", isExpanded:$sourceDetails) {
+                            if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
+                        }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }
+                    }
+                case .sessions: SessionLibraryView()
+                case .accounts: AccountsHubView()
+                case .artifacts:
+                    VStack(alignment:.leading,spacing:16) {
+                        Picker("盘点内容",selection:$artifactSection) {
+                            Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2)
+                        }.pickerStyle(.segmented).frame(maxWidth:390)
+                        if artifactSection == 0 { AgentArtifactsView() }
+                        else if artifactSection == 1 { LocalModelsView() }
+                        else { ProjectBuildReviewView() }
+                    }
+                case .connect: AgentConnectView()
+                case .care: CareCenterView()
+                case .tools: EmptyView()
+                }
+            }
+            .id(page)
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 5)))
+            .frame(maxWidth: 1120, alignment: .leading)
+            .padding(.horizontal, 30).padding(.top, 4).padding(.bottom, 25)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .scrollIndicators(.automatic)
     }
 
     private func go(_ next: LumaPage, scope: StorageScope = .all) {
@@ -138,7 +163,10 @@ struct RootView: View {
                         .font(.system(size:10,weight:.semibold)).foregroundStyle(LumaTheme.secondary)
                         .padding(.leading,13).padding(.top,12).padding(.bottom,4)
                     ForEach(group) { item in
-                    Button { go(item) } label: {
+                    Button {
+                        if item == .tools && page == .tools { toolNavigation.backToLibrary() }
+                        go(item)
+                    } label: {
                         HStack(spacing: 8) {
                             Image(systemName: item.icon).font(.system(size: 15,weight: page==item ? .semibold : .regular)).frame(width: 19)
                             Text(item.label).font(.system(size: 14,weight: page==item ? .semibold : .medium)).lineLimit(1).fixedSize(horizontal:true,vertical:false)
@@ -154,6 +182,7 @@ struct RootView: View {
                             }
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).keyboardShortcut(item.shortcut, modifiers: .command)
+                        .accessibilityIdentifier("workspace." + item.rawValue)
                         .accessibilityAddTraits(page==item ? .isSelected : [])
                     }
                 }
@@ -172,14 +201,45 @@ struct RootView: View {
 
     private var topBar: some View {
         HStack {
-            Text(page == .overview ? "日常总览" : page == .agents ? "AI 工作区" : page.label).font(.system(size:24,weight:.bold)).tracking(-0.6)
+            if page == .tools, let tool = toolNavigation.tool {
+                Button { toolNavigation.back() } label: {
+                    HStack(spacing:4) {
+                        Image(systemName:"chevron.backward").font(.system(size:11,weight:.semibold))
+                        Text(toolNavigation.previous?.title ?? "工具箱")
+                    }
+                    .font(.system(size:13,weight:.medium))
+                    .padding(.horizontal,10).frame(height:29)
+                    .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:8))
+                }.buttonStyle(.plain).keyboardShortcut("[",modifiers:.command)
+                    .accessibilityIdentifier("tool.back")
+                    .accessibilityLabel("返回" + (toolNavigation.previous?.title ?? "工具箱"))
+                Menu {
+                    ForEach(MacTool.all.filter { $0.category == tool.category }) { item in
+                        Button {
+                            toolNavigation.follow(item.id)
+                        } label: {
+                            if item == tool { Label(item.title,systemImage:"checkmark") }
+                            else { Text(item.title) }
+                        }
+                    }
+                } label: {
+                    Text(tool.category + "工具").font(.system(size:14,weight:.semibold))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityIdentifier("tool.related")
+                .accessibilityLabel(tool.category + "工具，当前" + tool.title)
+                .help("切换" + tool.category + "工具")
+            } else {
+                Text(page == .overview ? "日常总览" : page == .agents ? "AI 工作区" : page.label)
+                    .font(.system(size:24,weight:.bold)).tracking(-0.6)
+            }
             if previewLedger != nil { Text("示例数据").foregroundStyle(LumaTheme.secondary).font(.caption) }
             Spacer()
             Button { searching = true } label: {
                 HStack(spacing:8) { Image(systemName:"magnifyingglass"); Text("搜索功能"); Text("⌘ K").font(.caption.monospaced()) }
                     .font(.caption).padding(.horizontal,10).frame(height:26)
                     .background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:7))
-            }.buttonStyle(.plain).keyboardShortcut("k",modifiers:.command).padding(.trailing,12)
+            }.buttonStyle(.plain).keyboardShortcut("k",modifiers:.command).padding(.trailing,12).accessibilityIdentifier("workspace.search")
             HStack(spacing:6) {
                 Image(systemName:"calendar").font(.system(size:11))
                 Text(Date.now.formatted(.dateTime.month().day().weekday().locale(Locale(identifier:"zh_CN"))))

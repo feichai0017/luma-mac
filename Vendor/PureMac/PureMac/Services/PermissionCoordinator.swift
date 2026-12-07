@@ -53,7 +53,9 @@ final class PermissionCoordinator: ObservableObject {
     private var pendingGrantWork: DispatchWorkItem?
 
     private init() {
+#if !SWIFT_PACKAGE
         hasFullDiskAccess = FullDiskAccessManager.shared.hasFullDiskAccess
+#endif
     }
 
     /// Begin the request flow. `onGranted` fires exactly once when permission

@@ -1,6 +1,6 @@
-# 栖光 0.4 功能对照
+# 栖光 0.4.1 功能对照
 
-AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具对照 PureMac 3.4.0 桌面版与 MacPaw 官网列出的 CleanMyMac 桌面模块。表中的「内置工具箱」指随栖光从 MIT 源码编译的 PureMac 独立窗口。所有入口均由栖光打开，用户不需要另行安装 PureMac。[PureMac 3.4.0](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [CleanMyMac 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具对照 PureMac 3.4.0 桌面版与 MacPaw 官网列出的 CleanMyMac 桌面模块。表中的「内置工具箱」包含从 MIT 源码编译、在栖光主窗口直接使用的 24 个 PureMac 页面。[PureMac 3.4.0](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [CleanMyMac 工具目录](https://macpaw.com/support/cleanmymac/knowledgebase/my-tools) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 | 功能 | 桌面完整版的实现 | 范围和条件 |
 | --- | --- | --- |
@@ -10,12 +10,12 @@ AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具�
 | 应用卸载、残留 | 原生应用清单与文件定位，工具箱提供深度残留匹配、卸载和孤立文件审阅 | 卸载涉及的个人文件由用户选择。 |
 | 软件更新 | 工具箱支持 Homebrew cask 检查与更新；原厂更新页可查看支持的发布源，打开应用自身更新入口 | 精确登记的 Dia 和 MediaMate 官方源可直接检查；对其他应用，用户核对其声明的公共 HTTPS Sparkle 地址后可单次检查；Apple 商店应用走系统流程。 |
 | 空间与文件整理 | 空间浏览器、大文件、旧文件、内容查重、相似照片、下载目录、备份与系统资源 | 本地重复文件二次核验，相似照片由用户目视判断。 |
-| 维护、性能与自动化 | 进程、后台项目、启动项、本地快照、只读卷验证、备份目标与包含状态、DNS 配置、索引状态、定期扫描和可选自动清理 | 计划清理在内置工具箱运行期间生效。支持逐项确认后在终端刷新 DNS、重建启动盘 Spotlight、按 1 GB 目标精简 Time Machine 本地快照，邮箱可交给 Apple 邮件重建。RAM 和可清除空间仍由系统管理。 |
+| 维护、性能与自动化 | 进程、后台项目、启动项、本地快照、只读卷验证、备份目标与包含状态、DNS 配置、索引状态、定期扫描和可选自动清理 | 计划清理在栖光运行期间生效，包括菜单栏驻留期间。支持逐项确认后在终端刷新 DNS、重建启动盘 Spotlight、按 1 GB 目标精简 Time Machine 本地快照，邮箱可交给 Apple 邮件重建。RAM 和可清除空间仍由系统管理。 |
 | 系统防护、隐私 | 工具箱核对 FileVault、SIP、Gatekeeper 等配置；原生权限面板列出所选应用声明的用途并打开相应系统设置；ClamAV 可按需扫描选定文件或文件夹，也可由用户开启对下载目录顶层新完成文件的后台检查 | 需要自行安装 ClamAV 和签名库。系统级版本使用 Endpoint Security、已验证文件身份及本机检测规则，需 Apple 专项授权、匹配签名、用户批准和完全磁盘访问。公开临时签名包可做 Gatekeeper 检查和 ClamAV 扫描，扩展状态在防护页显示。[系统防护](docs/system-protection.md) |
 | 云存储 | 展示本机同步目录；已上传且无冲突的 iCloud 文件可移除本地副本。配置 rclone 后可按目录查看 Google Drive、OneDrive、Dropbox 的文件与大小 | 选中云端文件后可移入服务商回收站。Google Drive、个人 OneDrive 和 Dropbox 支持应用内恢复；工作或学校 OneDrive 使用租户回收站。支持通过 rclone 对照两个账号的目录样本，按相同强哈希和大小匹配，排除可识别的共享对象。[MacPaw 云盘范围](https://macpaw.com/support/cleanmymac/knowledgebase/cloud-cleanup-start) |
 | 邮件和附件 | 工具箱审阅本地附件；原生邮件页可按发件人整理订阅邮件，复核后移至同账户废纸篓，或在浏览器打开 HTTPS 退订链接 | 需要已配置的 Apple 邮件账户及用户授权。检查最多 80 封中的近 30 天记录，不自动发送退订邮件。 |
 | 浏览器与屏幕 | 随附 Chromium 扩展，支持标签页休眠及按类型、时间清理；屏幕清洁模式支持 Esc 和 90 秒自动退出 | 扩展须手动加载；浏览器同步的影响由该产品控制。未提供 Safari 或 Firefox 的历史直接清除。 |
-| 工具组织 | 工具搜索、分类、本地收藏、原生窗口导航 | 主窗口和菜单均为栖光独立实现。 |
+| 工具组织 | 工具搜索、分类、本地收藏、窗口内前进与返回 | 主窗口和菜单均为栖光独立实现。 |
 
 ## AIUsage 与 Agent 功能
 
@@ -34,7 +34,7 @@ AI 工作区参考 [AIUsage](https://github.com/sylearn/AIUsage)。系统工具�
 
 ## 验收口径
 
-发布包使用本地签名，已做嵌套签名和运行验证。交互验证包括主窗口关闭、菜单弹层、重开主窗和真实工具跳转。使用临时样本验证了查重、身份复核、缓存移动、Agent 计量与受限操作。第三方账户写入、真实邮件、恶意样本与生产卷验证留给用户按需授权使用。纯本地操作不会触发网络；检查原厂更新和远端云盘、打开退订网页等由用户发起。
+发布包使用本地签名，已做应用签名和运行验证。交互验证包括主窗口关闭、菜单弹层、重开主窗和真实工具跳转。使用临时样本验证了查重、身份复核、缓存移动、Agent 计量与受限操作。第三方账户写入、真实邮件、恶意样本与生产卷验证留给用户按需授权使用。纯本地操作不会触发网络；检查原厂更新和远端云盘、打开退订网页等由用户发起。
 
 0.3 桌面版另验收了三种 Agent 的合成计量、真实 OpenCode 1.19.6 会话恢复、按身份回收模型与归档、真实环回 SSE 转发、LiteLLM 1.112.2 协议转换，以及客户端对五个只读 MCP 工具的调用。OpenCode 使用隔离目录和一条合成消息，所有模型服务端使用模拟响应。发布截图使用合成数据。
 

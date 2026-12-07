@@ -32,7 +32,7 @@ final class SimilarPhotosViewModel: ObservableObject {
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.title = String(localized: "Choose a photo folder")
-        panel.message = String(localized: "PureMac compares local image thumbnails without changing your photos.")
+        panel.message = ToolHostText.localized("PureMac compares local image thumbnails without changing your photos.")
         panel.prompt = String(localized: "Scan Photos")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -108,7 +108,7 @@ struct SimilarPhotosView: View {
 
     var body: some View {
         ZStack {
-            Color(nsColor: .windowBackgroundColor)
+            Tint.toolBackground
                 .ignoresSafeArea()
 
             ScrollView {
@@ -313,7 +313,7 @@ struct SimilarPhotosView: View {
                         ToolSymbol(systemName: "checkmark.circle.fill", tint: Tint.green, size: 52)
                         Text("No similar groups found")
                             .font(.system(size: 18, weight: .semibold))
-                        Text("The analyzed photos did not meet PureMac's visual similarity threshold.")
+                        Text(ToolHostText.localized("The analyzed photos did not meet PureMac's visual similarity threshold."))
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }

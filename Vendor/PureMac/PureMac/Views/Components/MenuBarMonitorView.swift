@@ -15,7 +15,7 @@ struct WindowOpenerCapture: View {
     }
 }
 
-private struct MainWindowReference: NSViewRepresentable {
+struct MainWindowReference: NSViewRepresentable {
     func makeNSView(context: Context) -> ReferenceView { ReferenceView() }
     func updateNSView(_ nsView: ReferenceView, context: Context) {}
 

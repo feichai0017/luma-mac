@@ -9,7 +9,7 @@ from pathlib import Path
 
 project = Path(__file__).resolve().parents[1]
 executable = Path(sys.argv[1]).resolve(strict=True)
-toolbox = Path(sys.argv[2]).resolve(strict=True)
+puremac = project / "Vendor/PureMac/PureMac"
 destination = project / "dist" / "Luma.app"
 bundle_id = "org.lumaworkbench.DailyMac"
 destination.parent.mkdir(exist_ok=True)
@@ -50,23 +50,38 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
     shutil.copytree(project / "Sources/DailyMac/BrowserExtension", resources / "BrowserExtension")
     shutil.copyfile(project / "Vendor/PureMac/LICENSE", resources / "PureMac-LICENSE.txt")
     shutil.copyfile(project / "LICENSE", resources / "Luma-LICENSE.txt")
-    helper = contents / "Helpers/PureMac.app"
-    helper.parent.mkdir()
-    shutil.copytree(toolbox, helper, symlinks=True, copy_function=shutil.copy)
+    # PureMac's SwiftUI views and String(localized:) look in Bundle.main.
+    # Keep the upstream app's display name, Services strings and icon out of Luma.
+    for table in sorted(puremac.glob("*.lproj/Localizable.strings")):
+        locale = resources / table.parent.name
+        locale.mkdir()
+        shutil.copyfile(table, locale / table.name)
     # Release builds can otherwise contain DWARF source paths from the build Mac.
     run("/usr/bin/strip", "-S", macos / "Luma")
-    run("/usr/bin/strip", "-S", helper / "Contents/MacOS/PureMac")
     entitlements = stage / "automation.entitlements"
     with entitlements.open("wb") as handle:
         plistlib.dump({"com.apple.security.automation.apple-events": True}, handle)
-    sign(helper, entitlements)
     info = {
         "CFBundleDevelopmentRegion": "zh_CN", "CFBundleDisplayName": "栖光",
         "CFBundleName": "Luma", "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Luma",
         "CFBundleIconFile": "Luma", "CFBundlePackageType": "APPL",
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "4",
-        "CFBundleShortVersionString": "0.4.0", "LSMinimumSystemVersion": "14.0",
-        "NSAppleEventsUsageDescription": "栖光可按你的请求在终端恢复选定的 Agent 会话，或通过邮件 App 审阅和整理你选定的邮箱。",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "5",
+        "CFBundleShortVersionString": "0.4.1", "LSMinimumSystemVersion": "14.0",
+        "CFBundleURLTypes": [{
+            "CFBundleURLName": bundle_id + ".navigation",
+            "CFBundleURLSchemes": ["luma-workbench-tool"],
+        }],
+        "NSServices": [{
+            "NSMenuItem": {"default": "在栖光中审阅卸载"},
+            "NSMessage": "uninstallApp", "NSPortName": bundle_id,
+            "NSRequiredContext": {}, "NSSendFileTypes": ["com.apple.application-bundle"],
+        }],
+        "NSDesktopFolderUsageDescription": "栖光使用桌面目录检查你选择的文件和清理项目。",
+        "NSDocumentsFolderUsageDescription": "栖光使用文稿目录检查你选择的文件和清理项目。",
+        "NSDownloadsFolderUsageDescription": "栖光使用下载目录审阅下载文件及执行你启用的下载检查。",
+        "NSRemovableVolumesUsageDescription": "栖光访问你选择的外置卷以分析文件和空间。",
+        "NSSystemAdministrationUsageDescription": "栖光在你确认系统清理或卸载操作时请求所需的管理权限。",
+        "NSAppleEventsUsageDescription": "栖光可按你的请求打开 Finder、在终端恢复 Agent 会话，或通过邮件 App 审阅和整理选定的邮箱。",
         "NSHighResolutionCapable": True, "LSApplicationCategoryType": "public.app-category.utilities",
     }
     with (contents / "Info.plist").open("wb") as handle:
@@ -102,6 +117,8 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
         os.rename(local_app, destination)
         os.replace(archive, destination.with_suffix(".zip"))
     except OSError:
+        if destination.exists():
+            os.rename(destination, local_app)
         if previous.exists():
             os.rename(previous, destination)
         raise

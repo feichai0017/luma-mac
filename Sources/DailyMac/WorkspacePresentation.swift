@@ -65,29 +65,84 @@ struct StudioShortcuts: View {
     }
 }
 
+enum WorkspaceDestination: Identifiable {
+    case page(LumaPage)
+    case tool(MacTool)
+
+    var id: String {
+        switch self {
+        case .page(let page): return "page." + page.rawValue
+        case .tool(let tool): return "tool." + tool.id
+        }
+    }
+    var label: String {
+        switch self {
+        case .page(let page): return page.label
+        case .tool(let tool): return tool.title
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .page(let page): return page.icon
+        case .tool(let tool): return tool.icon
+        }
+    }
+    var context: String {
+        switch self {
+        case .page(let page): return "⌘ " + String(page.shortcut.character)
+        case .tool(let tool): return "工具箱 · " + tool.category
+        }
+    }
+}
+
 struct WorkspaceSearch: View {
-    let select: (LumaPage) -> Void
+    let select: (WorkspaceDestination) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var index = 0
-    private var matches: [LumaPage] { (LumaPage.mac + LumaPage.studio).filter { text.isEmpty || ($0.label + " " + $0.item.3).localizedCaseInsensitiveContains(text) } }
+    private var matches: [WorkspaceDestination] {
+        let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let pages = (LumaPage.mac + LumaPage.studio).filter {
+            query.isEmpty || ($0.label + " " + $0.item.3).localizedStandardContains(query)
+        }.map(WorkspaceDestination.page)
+        guard !query.isEmpty else { return pages }
+        let tools = MacTool.all.filter { $0.matches(query) }
+        return tools.filter { $0.title == query || $0.id == query }.map(WorkspaceDestination.tool) +
+            pages + tools.filter { $0.title != query && $0.id != query }.map(WorkspaceDestination.tool)
+    }
+
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"magnifyingglass").foregroundStyle(LumaTheme.lavender)
-                TextField("搜索功能、产品或关键词",text:$text).textFieldStyle(.plain).font(.title3).focused($focused)
+                TextField("搜索功能、工具或关键词",text:$text).textFieldStyle(.plain).font(.title3).focused($focused)
+                    .accessibilityIdentifier("workspace.search.field")
                     .onSubmit { if matches.indices.contains(index) { select(matches[index]) } }
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(.bottom,6)
             Divider()
             if matches.isEmpty { Text("没有匹配的功能").foregroundStyle(.secondary).padding(.vertical) }
-            ForEach(Array(matches.enumerated()),id:\.element.id) { offset,page in
-                Button { select(page) } label: {
-                    HStack { Image(systemName:page.icon).frame(width:25); Text(page.label); Spacer(); Text("⌘ " + String(page.shortcut.character)).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                        .padding(.horizontal,10).frame(height:31)
-                        .background(index == offset ? LumaTheme.lavender.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7))
-                }.buttonStyle(.plain)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:4) {
+                        ForEach(Array(matches.enumerated()),id:\.element.id) { offset,destination in
+                            Button { select(destination) } label: {
+                                HStack {
+                                    Image(systemName:destination.symbol).frame(width:25)
+                                    Text(destination.label)
+                                    Spacer()
+                                    Text(destination.context).font(.caption).foregroundStyle(.secondary)
+                                }.padding(.horizontal,10).frame(height:32)
+                                    .background(index == offset ? LumaTheme.lavender.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7))
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("workspace.search."+destination.id)
+                            .id(destination.id)
+                        }
+                    }
+                }.onChange(of:index) { _,current in
+                    if matches.indices.contains(current) { proxy.scrollTo(matches[current].id) }
+                }
             }
             Spacer(minLength:0)
         }.padding(18).frame(width:445,height:445).onAppear { focused = true }

@@ -32,16 +32,18 @@ brew install --build-from-source feichai0017/luma-mac/luma-mac-source
 luma-mac
 ```
 
-要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.0 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
+要安装预编译包，可在添加同一 tap 后运行 `brew install --cask feichai0017/luma-mac/luma-mac`。v0.4.1 预编译包采用本地签名，尚未经 Apple 公证。本机 Gatekeeper 对发行包的评估结果为拒绝。上面的源码 Formula 可在本机完成编译。
 
 ## 日常使用
 
 - 「空间清理」显示应用和开发工具的缓存、Agent 临时产物及其路径。默认空选。预览时，标为可移动的下载缓存可在确认后送入废纸篓，操作前会复核目录身份。进入废纸篓后仍占用磁盘，可从 Finder 放回。
 - 「文件与应用」可检查应用包和关联文件，在选定目录查看大文件、旧文件、内容相同的副本，再选择要移动的项目。重复文件操作会重新比对选定副本和保留副本。
-- 「工具箱」提供搜索和收藏。系统清理、残留、空间浏览、相似照片、备份和定期清理等入口会进入随包编译的 PureMac 原生窗口。工具箱有自己的偏好、操作确认及结果收据，定期扫描和自动清理分别启用，计划任务需要工具箱运行。
+- 在侧栏打开「工具箱」，点击「重复文件」即可选文件夹并查看内容相同的副本。空间浏览、相似照片、完整卸载等 24 个 PureMac 页面都在这个主窗口中使用。点左上角返回或按 ⌘[ 回到之前的工具或目录，搜索词、分类和收藏会保留。定期扫描与自动清理需分别开启，并在栖光运行期间执行。
 - 邮件审阅使用 Apple 邮件，需由用户连接并批准 macOS 自动化权限。云盘本地副本通过 File Provider 或 iCloud 元数据展示，iCloud 操作会核对上传及冲突状态。Google Drive、OneDrive 和 Dropbox 的云端回收操作会保存恢复收据。支持的账户可在应用内还原，工作或学校 OneDrive 可打开租户回收站。跨账号目录查重使用已配置的 rclone。浏览器扩展从应用中导出并由用户加载。ClamAV 文件检查与可选下载保护需要本机的程序和病毒库。下载保护默认关闭，启用后检查下载目录顶层新完成的普通文件。系统级执行防护使用 Apple Endpoint Security 扩展，须在获批并签名的构建中启用。[系统防护](docs/system-protection.md)
 
-用 ⌘K 搜索功能，⌘1 至 ⌘9 可直接打开对应页面。打开「减少动态效果」后，侧栏与扫描效果会简化。各模块范围和已知差异见 [功能对照](FEATURES.md)。
+<img src="docs/toolbox.jpg" alt="栖光工具箱的分类、收藏和工具卡片" width="950">
+
+用 ⌘K 搜索页面和单个工具，⌘1 至 ⌘9 可直接打开对应页面。打开「减少动态效果」后，侧栏与扫描效果会简化。各模块范围和已知差异见 [功能对照](FEATURES.md)。
 
 ## 从 Agent 使用栖光
 
@@ -65,11 +67,12 @@ bash Scripts/build-app.sh
 open dist/Luma.app
 ```
 
-脚本先编译栖光，再构建内置工具箱，分别本地签名，最后验证并生成 `dist/Luma.zip`。个人使用可将解压后的应用放入自己的 Applications 文件夹。构建公开压缩包及 Developer ID 签名和公证的步骤见 [发布说明](docs/distribution.md)。`swift run Luma` 仅启动 SwiftPM 宿主，完整工具箱请使用打包脚本。
+脚本将栖光与 PureMacKit 编译为同一个可执行文件，把本地化资源和许可证装入应用，再签名、验证并生成 `dist/Luma.zip`。个人使用可将解压后的应用放入自己的 Applications 文件夹。构建公开压缩包及 Developer ID 签名和公证的步骤见 [发布说明](docs/distribution.md)。
 
 ## 验证
 
 ```sh
+swift test --filter EmbeddedDuplicateFinderTests
 for test in Scripts/test-*.sh; do bash "$test" || exit 1; done
 node Tests/Smoke/BrowserSmoke.cjs
 python3 Tests/Smoke/AgentBridgeSmoke.py dist/Luma.app/Contents/MacOS/Luma
@@ -77,7 +80,7 @@ dist/Luma.app/Contents/MacOS/Luma --check-menu-lifecycle
 dist/Luma.app/Contents/MacOS/Luma --check-tool-route
 ```
 
-两个原生检查分别验证关闭窗口后菜单栏可用、以及打开内置工具的目标页面。独立测试使用临时文件、模拟邮箱、云盘和进程输出。涉及真实数据的移动、邮件、云端和恶意软件处置不属于自动验收流程。
+两个原生检查分别验证关闭窗口后菜单栏可用、以及在同一主窗口打开、离开并再次显示重复文件页面。独立测试使用临时文件、模拟邮箱、云盘和进程输出。涉及真实数据的移动、邮件、云端和恶意软件处置不属于自动验收流程。
 
 ## 开源来源
 

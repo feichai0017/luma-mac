@@ -51,12 +51,20 @@ final class ThemeManager: ObservableObject {
     }
 
     func applyToApp() {
+#if !SWIFT_PACKAGE
         NSApplication.shared.appearance = appearance.nsAppearance
+#endif
     }
 }
 
 enum Tint {
+#if SWIFT_PACKAGE
+    static let accent = Color(red: 0.796, green: 0.715, blue: 1.0)
+    static let toolBackground = Color(red: 0.125, green: 0.119, blue: 0.164)
+#else
     static let accent = Color(nsColor: .controlAccentColor)
+    static let toolBackground = Color(nsColor: .windowBackgroundColor)
+#endif
     static let teal = Color(nsColor: .systemTeal)
     static let blue = Color(nsColor: .systemBlue)
     static let green = Color(nsColor: .systemGreen)
@@ -123,8 +131,11 @@ struct ToolSymbol: View {
 
 struct AmbientBackdrop: View {
     var body: some View {
-        Color(nsColor: .windowBackgroundColor)
-            .ignoresSafeArea()
+#if SWIFT_PACKAGE
+        Color.clear
+#else
+        Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+#endif
     }
 }
 
@@ -198,5 +209,30 @@ struct PressableScale: ViewModifier {
 extension View {
     func pressable(hoverScale: CGFloat = 1.006, lift: Bool = false) -> some View {
         modifier(PressableScale(hoverScale: hoverScale, lift: lift))
+    }
+}
+
+extension View {
+    /// An embedded tool shares the host window's title bar. Keep its own actions local.
+    @ViewBuilder
+    func toolActions<Actions: View>(title: LocalizedStringKey? = nil, @ViewBuilder _ actions: () -> Actions) -> some View {
+#if SWIFT_PACKAGE
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if let title {
+                    Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                }
+                Spacer(minLength: 0)
+                actions()
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            Divider()
+            self
+        }
+#else
+        self.toolbar { ToolbarItemGroup { actions() } }
+#endif
     }
 }

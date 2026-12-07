@@ -73,11 +73,9 @@ struct OrphanListView: View {
             guard !Task.isCancelled else { return }
             sizeCache = sizes
         }
-        .toolbar {
-            ToolbarItem {
-                Button(action: scan) { Label("Scan for Orphans", systemImage: "arrow.clockwise") }
-                    .disabled(appState.isSearchingOrphans || !appState.canBeginAppRemoval)
-            }
+        .toolActions(title: "Leftovers") {
+            Button(action: scan) { Label("Scan for Orphans", systemImage: "arrow.clockwise") }
+                .disabled(appState.isSearchingOrphans || !appState.canBeginAppRemoval)
         }
         .onAppear {
             if !appState.orphanedFiles.isEmpty || appState.isSearchingOrphans { didScan = true }

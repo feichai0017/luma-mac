@@ -75,13 +75,20 @@ private func renderPreview(page: String, destination: URL) throws {
         bounds = NSRect(origin: .zero, size: host.fittingSize)
     } else {
         let sample = page == "studio-demo"
-        guard let initial = sample ? LumaPage.agents : LumaPage(rawValue: page) else { throw PreviewError.unknownPage }
+        let navigation = ToolLibraryNavigation()
+        let initial: LumaPage
+        if page.hasPrefix("tool-"), navigation.open(String(page.dropFirst(5))) {
+            initial = .tools
+        } else if let selected = sample ? LumaPage.agents : LumaPage(rawValue: page) {
+            initial = selected
+        } else { throw PreviewError.unknownPage }
         let previewLedger: UsageLedger?
         if sample, let path = ProcessInfo.processInfo.environment["LUMA_PREVIEW_FIXTURE"], path.hasPrefix("/") {
             previewLedger = UsageLedger(home:URL(fileURLWithPath:path),environment:[:])
         } else if sample { throw PreviewError.unknownPage } else { previewLedger = nil }
-        bounds = NSRect(x: 0, y: 0, width: 1110, height: 740)
-        host = NSHostingView(rootView: AnyView(RootView(initialPage: initial, engine: engine, previewLedger:previewLedger)
+        let compact = ProcessInfo.processInfo.environment["LUMA_PREVIEW_COMPACT"] == "1"
+        bounds = NSRect(x: 0, y: 0, width: compact ? 940 : 1110, height: compact ? 650 : 740)
+        host = NSHostingView(rootView: AnyView(RootView(initialPage: initial, engine: engine, previewLedger:previewLedger, toolNavigation:navigation)
             .frame(width: bounds.width, height: bounds.height)
             .preferredColorScheme(.dark)))
     }

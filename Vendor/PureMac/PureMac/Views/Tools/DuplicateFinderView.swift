@@ -234,7 +234,7 @@ struct DuplicateFinderView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Tint.toolBackground)
         .navigationTitle("Duplicate Finder")
         .confirmationDialog(
             "Move selected duplicates to Trash?",
@@ -286,6 +286,7 @@ struct DuplicateFinderView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.isMovingToTrash)
+                .accessibilityIdentifier("puremac.duplicates.chooseFolder")
                 .accessibilityHint("Opens a folder picker")
             }
         }
@@ -314,10 +315,22 @@ struct DuplicateFinderView: View {
     private var idleState: some View {
         VStack(spacing: 8) {
             Image(systemName: "doc.on.doc")
-                .font(.system(size: 32, weight: .light))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 30, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(Tint.accent)
+                .frame(width: 64, height: 64)
+                .background {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .fill(LinearGradient(colors: [Tint.accent.opacity(0.22), Tint.accent.opacity(0.07)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(Tint.accent.opacity(0.23))
+                }
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
             Text("Find copies that are exactly the same").font(.headline)
-            Text("Choose a folder. PureMac compares file sizes and SHA-256 content hashes. Nothing is selected or removed automatically.")
+            Text(ToolHostText.localized("Choose a folder. PureMac compares file sizes and SHA-256 content hashes. Nothing is selected or removed automatically."))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 390)
@@ -637,7 +650,7 @@ struct DuplicateFinderView: View {
         let panel = NSOpenPanel()
         panel.title = String(localized: "Choose a folder to check for duplicate files")
         panel.prompt = String(localized: "Scan Folder")
-        panel.message = String(localized: "PureMac reads the selected folder and does not change anything during a scan.")
+        panel.message = ToolHostText.localized("PureMac reads the selected folder and does not change anything during a scan.")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false

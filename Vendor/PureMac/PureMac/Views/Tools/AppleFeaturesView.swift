@@ -110,7 +110,7 @@ struct AppleFeaturesView: View {
 
     private var featuresContent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Changes are made in Apple's settings. PureMac does not detect or verify whether a feature is enabled.")
+            Text(ToolHostText.localized("Changes are made in Apple's settings. PureMac does not detect or verify whether a feature is enabled."))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -644,7 +644,7 @@ private struct DeviceBackupConfirmation: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 220)
-            Text("PureMac rechecks each selected backup before moving it. Emptying the Trash is a separate action.")
+            Text(ToolHostText.localized("PureMac rechecks each selected backup before moving it. Emptying the Trash is a separate action."))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             if !canRemove {

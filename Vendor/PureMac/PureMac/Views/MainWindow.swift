@@ -1,6 +1,24 @@
 import SwiftUI
 
 struct MainWindow: View {
+    private var embeddedRoute: String?
+    private var onNavigate: ((String) -> Void)?
+
+    init() {}
+
+#if SWIFT_PACKAGE
+    @MainActor
+    init(session: PureMacToolSession, route: String, onNavigate: @escaping (String) -> Void) {
+        embeddedRoute = route
+        self.onNavigate = onNavigate
+        _selectedSection = State(initialValue: Self.workbenchSections[route])
+        _dashboardFilters = StateObject(wrappedValue: session.dashboardFilters)
+        _spaceExplorer = StateObject(wrappedValue: session.spaceExplorer)
+        _duplicateFinder = StateObject(wrappedValue: session.duplicateFinder)
+        _similarPhotos = StateObject(wrappedValue: session.similarPhotos)
+    }
+#endif
+
     @EnvironmentObject var appState: AppState
     @StateObject private var dashboardFilters = DashboardResultsFilters()
     @StateObject private var spaceExplorer = SpaceExplorerViewModel()
@@ -41,15 +59,24 @@ struct MainWindow: View {
     ].filter(CleaningCategory.scannable.contains)
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 212, ideal: 228, max: 288)
-        } detail: {
-            detailContainer
+        Group {
+            if embeddedRoute != nil {
+                detailContent
+                    .background(MainWindowReference().frame(width: 0, height: 0))
+            } else {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar.navigationSplitViewColumnWidth(min: 212, ideal: 228, max: 288)
+                } detail: {
+                    detailContainer
+                }
+                .frame(minWidth: 960, minHeight: 640)
+            }
         }
-        .frame(minWidth: 960, minHeight: 640)
+        .onChange(of: embeddedRoute) { route in
+            if let route { selectedSection = Self.workbenchSections[route] }
+        }
         .onOpenURL { url in
-            guard url.scheme == "luma-workbench-tool", let route = url.host,
+            guard embeddedRoute == nil, url.scheme == "luma-workbench-tool", let route = url.host,
                   let section = Self.workbenchSections[route] else { return }
             selectSection(section)
         }
@@ -63,6 +90,10 @@ struct MainWindow: View {
             }
         }
         .onDisappear {
+            if embeddedRoute != nil {
+                if selectedSection == .duplicates { duplicateFinder.leaveReview() }
+                return
+            }
             spaceExplorer.cancel()
             duplicateFinder.cancelScan()
             duplicateFinder.leaveReview()
@@ -73,6 +104,7 @@ struct MainWindow: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if LumaToolRouteProbe.nonce != nil { return }
+            if let embeddedRoute, !Self.needsDiskAccessStatus(embeddedRoute) { return }
             appState.checkFullDiskAccess()
             permission.refreshStatus()
         }
@@ -85,6 +117,7 @@ struct MainWindow: View {
             if showUpdates { selectSection(.settings) }
         }
         .onAppear {
+            if embeddedRoute != nil { return }
             if let argument = CommandLine.arguments.firstIndex(of: "--luma-section"),
                CommandLine.arguments.indices.contains(argument + 1),
                let section = Self.workbenchSections[CommandLine.arguments[argument + 1]] {
@@ -124,8 +157,15 @@ struct MainWindow: View {
         }
     }
 
+    static func needsDiskAccessStatus(_ route: String) -> Bool {
+        switch workbenchSections[route] {
+        case .apps, .orphans, .protection, .settings, .cleaning: return true
+        default: return false
+        }
+    }
+
     // The host can select a screen. URLs carry no paths or action parameters.
-    private static let workbenchSections: [String: AppSection] = [
+    static let workbenchSections: [String: AppSection] = [
         "overview": .cleaning(.smartScan), "apps": .apps, "orphans": .orphans,
         "explorer": .spaceExplorer, "duplicates": .duplicates, "similar": .similarPhotos,
         "protection": .protection, "performance": .performance, "apple": .appleFeatures,
@@ -134,7 +174,8 @@ struct MainWindow: View {
         "mail": .cleaning(.mailAttachments), "trash": .cleaning(.trashBins),
         "large": .cleaning(.largeFiles), "xcode": .cleaning(.xcodeJunk),
         "brew": .cleaning(.brewCache), "node": .cleaning(.nodeCache),
-        "dev": .cleaning(.devToolCaches), "docker": .cleaning(.dockerCache)
+        "dev": .cleaning(.devToolCaches), "docker": .cleaning(.dockerCache),
+        "rust": .cleaning(.rustTargets), "nodemodules": .cleaning(.nodeModules)
     ]
 
     private var sidebar: some View {
@@ -312,12 +353,20 @@ struct MainWindow: View {
     }
 
     private func selectSection(_ section: AppSection) {
+        if let onNavigate, let route = Self.workbenchSections.first(where: { $0.value == section })?.key {
+            onNavigate(route)
+            return
+        }
         navigationHistory.removeAll()
         selectedSection = section
         focusedSection = section
     }
 
     private func navigateFromCurrentSection(to section: AppSection) {
+        if let onNavigate, let route = Self.workbenchSections.first(where: { $0.value == section })?.key {
+            onNavigate(route)
+            return
+        }
         guard selectedSection != section else { return }
         if let selectedSection { navigationHistory.append(selectedSection) }
         selectedSection = section
@@ -387,9 +436,9 @@ struct MainWindow: View {
     }
 
     @ViewBuilder
-    private var detailContainer: some View {
+    private var detailContent: some View {
         VStack(spacing: 0) {
-            if selectedSection != .settings && selectedSection != .cleaning(.smartScan) && !appState.hasFullDiskAccess && !appState.fdaBannerDismissed {
+            if (embeddedRoute.map(Self.needsDiskAccessStatus) ?? true) && selectedSection != .settings && selectedSection != .cleaning(.smartScan) && !appState.hasFullDiskAccess && !appState.fdaBannerDismissed {
                 accessBanner
                     .transition(motionEnabled ? .move(edge: .top).combined(with: .opacity) : .identity)
             }
@@ -401,8 +450,11 @@ struct MainWindow: View {
         .animation(motionEnabled ? MotionTokens.gentle : nil, value: appState.fdaBannerDismissed)
         .animation(motionEnabled ? MotionTokens.gentle : nil, value: appState.hasFullDiskAccess)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .toolbar {
+        .background(embeddedRoute == nil ? Color(nsColor: .windowBackgroundColor) : Color.clear)
+    }
+
+    private var detailContainer: some View {
+        detailContent.toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: showToolSwitcher) {
                     Label("Find a Tool", systemImage: "magnifyingglass")

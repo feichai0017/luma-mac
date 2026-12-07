@@ -37,23 +37,22 @@ struct PerformanceView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Performance")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .disabled(isLoading)
-                .help("Inspect startup items and local snapshots again")
+        .toolActions {
+            Button {
+                Task { await refresh() }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
             }
+            .disabled(isLoading)
+            .help("Inspect startup items and local snapshots again")
         }
         .task { await refresh() }
         .onAppear {
             pageIsVisible = true
             appIsActive = NSApplication.shared.isActive
-            windowIsMinimized = WindowOpener.shared.mainWindow?.isMiniaturized ?? false
-            windowIsKey = WindowOpener.shared.mainWindow?.isKeyWindow ?? false
+            let window = WindowOpener.shared.mainWindow ?? NSApp.keyWindow
+            windowIsMinimized = window?.isMiniaturized ?? false
+            windowIsKey = window?.isKeyWindow ?? false
             synchronizeMonitoring()
         }
         .onDisappear {

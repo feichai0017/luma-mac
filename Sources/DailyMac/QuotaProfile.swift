@@ -151,7 +151,7 @@ enum QuotaProfile {
             }
             throw ProfileQuotaError.timeout
         }
-        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.4.0"]]])
+        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.4.1"]]])
         _ = try receive(1)
         try send(["method":"initialized","params":[:]])
         try send(["id":2,"method":"account/read","params":["refreshToken":false]])

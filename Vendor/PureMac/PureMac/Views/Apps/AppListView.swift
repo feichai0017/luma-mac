@@ -50,24 +50,30 @@ struct AppListView: View {
                 .frame(minWidth: 300)
                 .animation(motionEnabled ? .easeOut(duration: 0.18) : nil, value: visibleApp?.id)
         }
+#if !SWIFT_PACKAGE
         .searchable(text: $searchText, prompt: "Search apps")
+#endif
         .navigationTitle("Uninstaller")
-        .toolbar {
-            ToolbarItemGroup {
-                Button {
-                    appState.loadInstalledApps()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-
-                Button {
-                    appState.reviewSelectedAppFiles(appState.selectedFiles)
-                } label: {
-                    Label("Review Removal", systemImage: "list.bullet.rectangle")
-                }
-                .accessibilityIdentifier("apps.reviewRemoval")
-                .disabled(visibleApp == nil || appState.selectedFiles.isEmpty || !appState.canBeginAppRemoval)
+        .toolActions(title: "Uninstaller") {
+#if SWIFT_PACKAGE
+            TextField("Search apps", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 240)
+                .accessibilityIdentifier("apps.search")
+#endif
+            Button {
+                appState.loadInstalledApps()
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
             }
+
+            Button {
+                appState.reviewSelectedAppFiles(appState.selectedFiles)
+            } label: {
+                Label("Review Removal", systemImage: "list.bullet.rectangle")
+            }
+            .accessibilityIdentifier("apps.reviewRemoval")
+            .disabled(visibleApp == nil || appState.selectedFiles.isEmpty || !appState.canBeginAppRemoval)
         }
     }
 

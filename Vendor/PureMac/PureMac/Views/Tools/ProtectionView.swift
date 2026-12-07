@@ -18,7 +18,7 @@ struct ProtectionView: View {
 
     var body: some View {
         ZStack {
-            Color(nsColor: .windowBackgroundColor)
+            Tint.toolBackground
                 .ignoresSafeArea()
 
             ScrollView {

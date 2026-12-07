@@ -214,14 +214,19 @@ final class AppState: ObservableObject {
             loadDiskInfo()
             checkFullDiskAccess()
             loadInstalledApps()
-            self.scheduler.setTrigger { [weak self] in
-                await self?.runScheduledScan() ?? .cancelled
-            }
-            scheduleActivationObserver = NotificationCenter.default
-                .publisher(for: NSApplication.didBecomeActiveNotification)
-                .sink { [weak self] _ in self?.unattendedScanGeneration = nil }
-            self.scheduler.start()
+            prepareScheduling()
         }
+    }
+
+    func prepareScheduling() {
+        guard scheduleActivationObserver == nil else { return }
+        self.scheduler.setTrigger { [weak self] in
+            await self?.runScheduledScan() ?? .cancelled
+        }
+        scheduleActivationObserver = NotificationCenter.default
+            .publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.unattendedScanGeneration = nil }
+        self.scheduler.start()
     }
 
     // MARK: - App Loading
@@ -1139,9 +1144,9 @@ final class AppState: ObservableObject {
             await cleanup.value
             if lastCleanupHadFailures {
                 unattendedScanGeneration = nil
-                notification = String(localized: "Scheduled cleanup needs attention. Review the results in PureMac.")
+                notification = ToolHostText.localized("Scheduled cleanup needs attention. Review the results in PureMac.")
             } else {
-                notification = String(localized: "Scheduled cleanup finished. Review the results in PureMac.")
+                notification = ToolHostText.localized("Scheduled cleanup finished. Review the results in PureMac.")
             }
         }
         if scheduler.config.notifyOnCompletion && scheduler.config.isEnabled {
@@ -1152,7 +1157,7 @@ final class AppState: ObservableObject {
 
     private func sendNotification(message: String) {
         let content = UNMutableNotificationContent()
-        content.title = "PureMac"
+        content.title = ToolHostText.name
         content.body = message
         content.sound = .default
 
