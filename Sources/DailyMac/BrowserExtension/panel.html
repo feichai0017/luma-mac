@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>栖光 · 浏览器管理</title><link rel="stylesheet" href="panel.css">
+<main>
+<h1>栖光 <small>浏览器管理</small></h1>
+<h2>当前窗口的标签页</h2><div id="tabs"></div>
+<button id="sleep">休眠所选标签页</button>
+<h2>清除浏览数据</h2>
+<label>时间范围 <select id="period"><option value="1">过去一小时</option><option value="24">过去一天</option><option value="168">过去七天</option><option value="0">全部时间</option></select></label>
+<div class="types"><label><input type="checkbox" value="cache">缓存</label><label><input type="checkbox" value="history">历史记录</label><label><input type="checkbox" value="cookies">Cookie</label></div>
+<button id="review">核对清理项目</button>
+<section id="confirm" hidden><p id="plan"></p><button id="cancel">取消</button> <button id="commit">确认清除</button></section>
+<p id="status" role="status"></p></main><script src="panel.js"></script></html>

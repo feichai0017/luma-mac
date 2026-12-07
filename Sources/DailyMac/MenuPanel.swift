@@ -1,0 +1,184 @@
+import ServiceManagement
+import SwiftUI
+
+struct MenuPanel: View {
+    @ObservedObject var engine: MacEngine
+    @ObservedObject var telemetry: MenuTelemetry
+    let openWindow: () -> Void
+    let quit: () -> Void
+
+    private var agents: [LocalAgentUsage] {
+        engine.agents.filter { $0.installed || $0.hasLocalData }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                LumaEmblem().frame(width: 24, height: 26)
+                Text("栖光").font(.system(size: 19, weight: .semibold))
+                Spacer()
+                if let battery = telemetry.battery {
+                    Label("\(battery)%", systemImage: "battery.\(min(100, max(0, Int((Double(battery) / 25).rounded())) * 25))percent")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(LumaTheme.secondary)
+                        .accessibilityLabel("电池电量 \(battery)%")
+                }
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                Label("可用磁盘空间", systemImage: "internaldrive")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(LumaTheme.lavender)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(telemetry.disk.totalBytes > 0 ? lumaBytes(telemetry.disk.availableBytes) : "—")
+                        .font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Spacer()
+                    if telemetry.disk.totalBytes > 0 {
+                        Text("共 " + lumaBytes(telemetry.disk.totalBytes)).font(.caption).foregroundStyle(LumaTheme.secondary)
+                    }
+                }
+                MeterFill(fraction: diskFree, color: LumaTheme.lavender)
+                    .accessibilityLabel("可用磁盘 \(Int((diskFree * 100).rounded()))%")
+                if !telemetry.volumes.isEmpty {
+                    DisclosureGroup("其他本地卷（\(telemetry.volumes.count)）") {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 5) {
+                                ForEach(telemetry.volumes) { volume in
+                                    HStack {
+                                        Text(volume.name).lineLimit(1).truncationMode(.middle)
+                                        Spacer()
+                                        Text(lumaBytes(volume.availableBytes) + " 可用").monospacedDigit()
+                                    }
+                                }
+                            }
+                        }.frame(height: min(86, CGFloat(telemetry.volumes.count) * 21))
+                    }
+                    .font(.caption).foregroundStyle(LumaTheme.secondary).tint(LumaTheme.lavender)
+                }
+            }
+            .padding(14)
+            .background(LinearGradient(colors: [Color(red:0.19,green:0.155,blue:0.28),LumaTheme.panel], startPoint:.topLeading, endPoint:.bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 13))
+            HStack(spacing: 10) {
+                metric("CPU 使用率", value: telemetry.cpu.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
+                       fraction: telemetry.cpu ?? 0, tint: LumaTheme.mint)
+                metric("使用中内存", value: telemetry.memoryBytes.map(lumaBytes) ?? "—",
+                       fraction: Double(telemetry.memoryBytes ?? 0) / Double(max(1, telemetry.physicalMemory)),
+                       tint: LumaTheme.warm)
+                    .help("活跃内存、有线内存及压缩器占用的物理内存估算")
+            }
+            HStack(spacing: 8) {
+                Label("网络", systemImage: "network")
+                Spacer()
+                let rates = telemetry.networkRates
+                Label(rates.map { lumaBytes($0.down) + "/s" } ?? "—", systemImage: "arrow.down")
+                Label(rates.map { lumaBytes($0.up) + "/s" } ?? "—", systemImage: "arrow.up")
+            }
+            .font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
+            .help("当前默认网络接口的接收和发送速率")
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("Agent 用量").font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Text(engine.isLoadingUsage ? "正在读取…" : "本机记录").font(.caption2)
+                        .foregroundStyle(LumaTheme.secondary)
+                }
+                if agents.isEmpty {
+                    Text("尚未检测到本机 Agent").font(.caption).foregroundStyle(LumaTheme.secondary)
+                } else {
+                    ForEach(agents) { agent in
+                        HStack(spacing: 7) {
+                            Circle().fill(agent.inputTokens == nil ? LumaTheme.secondary.opacity(0.5) : LumaTheme.mint)
+                                .frame(width: 5, height: 5)
+                            Text(agent.title).font(.caption)
+                            Spacer()
+                            Text(usageText(agent)).font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
+                        }
+                        .help(agent.detail)
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
+
+            if engine.isScanning {
+                ProgressView(value: engine.progress).progressViewStyle(.linear)
+                    .accessibilityLabel(engine.phase)
+            } else if engine.lastScan != nil {
+                Text("扫描到 \(engine.items.count) 个位置 · \(engine.items.contains(where: \.partial) ? "至少 " : "")\(lumaBytes(engine.items.reduce(0) { $0 + $1.bytes }))")
+                    .font(.caption).foregroundStyle(LumaTheme.secondary)
+            }
+            HStack {
+                Button(action: { engine.isScanning ? engine.cancelScan() : engine.startScan() }) {
+                    Label(engine.isScanning ? "取消扫描" : "扫描空间", systemImage: engine.isScanning ? "stop.fill" : "viewfinder")
+                }.buttonStyle(LumaButton(primary: true))
+                Spacer()
+                Button("打开主窗口", action: openWindow).buttonStyle(LumaButton())
+            }
+
+            Divider().overlay(LumaTheme.line)
+            HStack {
+                Button {
+                    if telemetry.loginStatus == .requiresApproval {
+                        telemetry.showLoginSettings()
+                    } else {
+                        telemetry.setLogin(enabled: telemetry.loginStatus != .enabled)
+                    }
+                } label: {
+                    Label(loginLabel, systemImage: telemetry.loginStatus == .enabled ? "checkmark.square.fill" : "square")
+                }
+                .buttonStyle(.plain).disabled(telemetry.changingLogin)
+                .help("通过 macOS 管理栖光的登录项")
+                Spacer()
+                Button("退出栖光", action: quit).buttonStyle(.plain)
+            }.font(.caption).foregroundStyle(LumaTheme.secondary)
+            if let error = telemetry.loginError {
+                Text(error).font(.caption2).foregroundStyle(LumaTheme.warm).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(17).frame(width: 346)
+        .foregroundStyle(LumaTheme.text).background(LumaTheme.base)
+        .preferredColorScheme(.dark)
+    }
+
+    private var diskFree: Double {
+        guard telemetry.disk.totalBytes > 0 else { return 0 }
+        return Double(telemetry.disk.availableBytes) / Double(telemetry.disk.totalBytes)
+    }
+
+    private var loginLabel: String {
+        switch telemetry.loginStatus {
+        case .requiresApproval: return "在系统设置允许登录项"
+        default: return "登录时启动"
+        }
+    }
+
+    private func usageText(_ agent: LocalAgentUsage) -> String {
+        guard let input = agent.inputTokens, let output = agent.outputTokens else { return "暂无用量" }
+        let total = input + output
+        let number = total.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Locale(identifier: "zh_CN")))
+        let scope = agent.id == "deepseek-harness" ? "会话累计" : agent.sampledEvents == 0 ? "最近单条" : "近 7 天样本"
+        return scope + " · " + number + " token"
+    }
+
+    private func metric(_ title: String, value: String, fraction: Double, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.caption).foregroundStyle(LumaTheme.secondary)
+            Text(value).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+            MeterFill(fraction: fraction, color: tint)
+        }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+            .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:10))
+    }
+}
+
+private struct MeterFill: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { rect in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.09))
+                Capsule().fill(color).frame(width: rect.size.width * min(1, max(0, fraction)))
+            }
+        }.frame(height: 4)
+    }
+}

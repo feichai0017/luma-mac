@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "栖光 · 浏览器管理",
+  "version": "0.2.0",
+  "description": "查看当前窗口的标签页，按选择休眠标签或清除浏览数据。",
+  "permissions": ["tabs"],
+  "optional_permissions": ["browsingData"],
+  "action": { "default_popup": "panel.html" }
+}

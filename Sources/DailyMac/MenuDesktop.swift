@@ -1,0 +1,158 @@
+import AppKit
+import Carbon
+import SwiftUI
+
+@MainActor
+final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+    private let engine = MacEngine()
+    private let telemetry = MenuTelemetry()
+    private let popover = NSPopover()
+    private var item: NSStatusItem?
+    private var window: NSWindow?
+    private let checkLifecycle: Bool
+
+    init(checkLifecycle: Bool) {
+        self.checkLifecycle = checkLifecycle
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        makeMainMenu()
+        if !checkLifecycle { DownloadProtection.shared.restore() }
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = statusItem
+        if let button = statusItem.button {
+            let icon = NSImage(systemSymbolName: "sparkle", accessibilityDescription: "栖光菜单栏")
+            icon?.isTemplate = true
+            button.image = icon
+            button.toolTip = "栖光 · 本机概览"
+            button.setAccessibilityLabel("栖光菜单栏")
+            button.target = self
+            button.action = #selector(togglePanel)
+        }
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.appearance = NSAppearance(named: .darkAqua)
+        let panel = MenuPanel(engine: engine, telemetry: telemetry,
+                              openWindow: { [weak self] in self?.showMainWindow() },
+                              quit: { NSApp.terminate(nil) })
+        let controller = NSHostingController(rootView: panel)
+        controller.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = controller
+
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let loginItem = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if loginItem || CommandLine.arguments.dropFirst().elementsEqual(["--menu-only"]) {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            showMainWindow()
+        }
+        if checkLifecycle {
+            // The system menu extra gets its host window after launch finishes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.exerciseLifecycle() }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if !checkLifecycle { DownloadProtection.shared.disable(persist:false) }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    @objc private func showMainWindow() {
+        popover.performClose(nil)
+        if window == nil {
+            let bounds = NSRect(x: 0, y: 0, width: 1110, height: 740)
+            let newWindow = NSWindow(contentRect: bounds,
+                                     styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
+                                     backing: .buffered, defer: false)
+            newWindow.title = "栖光"
+            newWindow.titleVisibility = .hidden
+            newWindow.titlebarAppearsTransparent = true
+            newWindow.appearance = NSAppearance(named: .darkAqua)
+            newWindow.isReleasedWhenClosed = false
+            newWindow.minSize = NSSize(width: 940, height: 650)
+            newWindow.contentView = NSHostingView(rootView: RootView(engine: engine).preferredColorScheme(.dark))
+            newWindow.delegate = self
+            newWindow.center()
+            window = newWindow
+        }
+        NSApp.setActivationPolicy(.regular)
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func togglePanel() {
+        guard let button = item?.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            telemetry.opened(engine: engine)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) { telemetry.closed() }
+
+    private func makeMainMenu() {
+        let main = NSMenu()
+        let appMenu = NSMenu(title: "栖光")
+        appMenu.addItem(withTitle: "隐藏栖光", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出栖光", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(withTitle: "栖光", action: nil, keyEquivalent: "").submenu = appMenu
+
+        let edit = NSMenu(title: "编辑")
+        for (title, selector, key) in [("剪切", "cut:", "x"), ("拷贝", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
+        }
+        main.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
+
+        let windows = NSMenu(title: "窗口")
+        let show = windows.addItem(withTitle: "打开主窗口", action: #selector(showMainWindow), keyEquivalent: "0")
+        show.target = self
+        windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(withTitle: windows.title, action: nil, keyEquivalent: "").submenu = windows
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windows
+    }
+
+    // Exercise the actual AppKit close, status item action and reopen paths on demand.
+    private func exerciseLifecycle() {
+        func require(_ condition: Bool, _ message: String) {
+            guard condition else {
+                FileHandle.standardError.write(Data(("FAIL: " + message + "\n").utf8))
+                exit(1)
+            }
+        }
+        require(window?.isVisible == true, "main window did not appear")
+        window?.performClose(nil)
+        require(window?.isVisible == false, "main window did not close")
+        require(NSApp.activationPolicy() == .accessory, "application did not enter menu-bar mode")
+        require(!applicationShouldTerminateAfterLastWindowClosed(NSApp), "application requested termination")
+        require(item?.button != nil, "status item button unavailable")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            self.item?.button?.performClick(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                require(self.popover.isShown, "status item did not open its panel")
+                self.showMainWindow()
+                require(self.window?.isVisible == true && NSApp.activationPolicy() == .regular, "main window did not reopen")
+                print("PASS: close last window, remain in menu bar, open status panel, reopen main window")
+                NSApp.terminate(nil)
+            }
+        }
+    }
+}
