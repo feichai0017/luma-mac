@@ -59,7 +59,7 @@ struct CPAManagedService {
         }
         throw GatewayPoolError("CPA 未在指定端口就绪。")
     }
-    private var ownsListener: Bool {
+    var ownsListener: Bool {
         let lsof = Process(), output = Pipe()
         lsof.executableURL = URL(fileURLWithPath:"/usr/sbin/lsof")
         lsof.arguments = ["-nP","-a","-p",String(process.processIdentifier),"-iTCP:" + String(api.port),"-sTCP:LISTEN","-Fn"]

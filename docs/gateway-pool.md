@@ -58,3 +58,10 @@ Responses、Messages、Chat 的 JSON 和 SSE 可在传输过程中提取服务�
 在该页选端口启动后，可从「授权账号」进入 Codex 或 Claude 的 CPA 授权流程。客户端和管理密钥由栖光为这次运行生成，数据端点和管理端点均绑定 127.0.0.1。托管服务运行时，栖光读取专用管理队列中的执行记录，保留 CPA 返回的账号索引、服务商、模型、计量和状态。显示精确账号索引需要上游提供该字段。连接另外运行的 CPA 实例时，客户端密钥仅用于获取模型清单和启动客户端，该实例的管理队列由它原有的消费者使用。[CPA v8 用量队列](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.17/internal/api/handlers/management/usage.go)
 
 运行 `Scripts/test-gateway-meter.sh` 可验证分片 SSE、上游金额、估算和本地明细。要验证真实发行包，可向该脚本传入含当前版本与 previous 子目录的测试目录以及空闲回环端口。两个目录均需包含官方 release.json、对应架构归档和 checksums.txt。
+
+
+## 批量加入托管 CPA 账号池
+
+在 Agent 接入的 CPA 页启动「本机安装与服务」，展开「从导出文件导入账号」。每次可选 1–32 个标准 CPA 导出的 Codex 或 Antigravity 账号 JSON。预览会显示提供商、邮箱、文件名和处理结果。勾选想导入的项目再提交，单项失败时可单独重试。
+
+同提供商、同邮箱的相同副本只会导入一次。若多个文件的内容冲突，重新选择想用的一份。已在池中的身份会跳过。确认后，栖光会复查源文件，将导出存入本机托管 CPA 的私有账号目录，由运行中的 CPA 加载。带自定义代理、端点或无法识别扩展字段的导出可改用 CPA 自带的官方登录流程。[CPA 账号目录](https://help.router-for.me/configuration/auth-dir) · [CPA v8 管理 API](https://help.router-for.me/management/apiv8#credentials)

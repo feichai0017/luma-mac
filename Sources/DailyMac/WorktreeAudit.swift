@@ -33,6 +33,7 @@ enum WorktreeAudit {
         var protections: [String] = []
         var caches: [Cache] = []
         var ignoredDirectories: [DirectoryUsage] = []
+        var canRetire: Bool { protections.isEmpty && status?.ignoredEntries == 0 && status?.hasWork == false }
     }
 
     struct Report: Encodable, Sendable {
@@ -76,7 +77,7 @@ enum WorktreeAudit {
         return (rows.sorted { $0.allocatedBytes > $1.allocatedBytes }, partial)
     }
 
-    private struct Layout {
+    struct Layout {
         let common: URL
         let admin: URL
     }
@@ -98,7 +99,7 @@ enum WorktreeAudit {
         return line
     }
 
-    private static func layout(_ root: URL) throws -> Layout {
+    static func layout(_ root: URL) throws -> Layout {
         guard physicalDirectory(root), CareLocality().location(root) == .local else { throw CareFailure("请选择本机 Git 工作树的根目录") }
         let dot = root.appendingPathComponent(".git")
         if physicalDirectory(dot) { return Layout(common: dot, admin: dot) }

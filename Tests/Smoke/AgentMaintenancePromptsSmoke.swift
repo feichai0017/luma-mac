@@ -5,7 +5,7 @@ import Foundation
     static func main() throws {
         let list = try AgentMaintenancePrompts.list(["_meta": [:] as Object])
         let items = list["prompts"] as! [Object]
-        precondition(items.compactMap { $0["name"] as? String } == ["luma_project_review", "luma_agent_health"])
+        precondition(items.compactMap { $0["name"] as? String } == ["luma_project_review", "luma_agent_health", "luma_cleanup_review"])
         let arguments = items[0]["arguments"] as! [Object]
         precondition(arguments.count == 2 && arguments[0]["required"] as? Bool == true && arguments[1]["required"] as? Bool == false)
         do {
@@ -29,8 +29,10 @@ import Foundation
         let healthMessage = (health["messages"] as! [Object])[0]["content"] as! Object
         let prompt = healthMessage["text"] as! String
         precondition(["luma_quota", "luma_account_advice", "luma_runtime", "luma-workbench-tool://agent-runtime"].allSatisfy(prompt.contains))
+        let cleanup = try AgentMaintenancePrompts.get(["name": "luma_cleanup_review","arguments":["product":"codex"]])
+        precondition((cleanup["messages"] as? [Object])?.count == 2)
         var invalid: [Object] = [
-            [:], ["name": "unknown"], ["name": "luma_project_review"], ["name": "luma_agent_health", "arguments": ["project": "/tmp"]],
+            ["name": "luma_cleanup_review","arguments":["product":"foreign"]], [:], ["name": "unknown"], ["name": "luma_project_review"], ["name": "luma_agent_health", "arguments": ["project": "/tmp"]],
             ["name": "luma_agent_health", "arguments": false], ["name": "luma_agent_health", "_meta": "wrong"],
             ["name": "luma_agent_health", "other": 1]
         ]

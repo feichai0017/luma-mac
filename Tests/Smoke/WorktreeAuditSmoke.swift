@@ -97,6 +97,86 @@ import Foundation
         precondition(log.count == 1 && log[0].phase == .trashed)
         try journal.restore(id: log[0].id)
         precondition(fm.fileExists(atPath: linked.appendingPathComponent(bytecode.relative).path))
+        func rejected(_ body: () throws -> Void) {
+            do { try body(); preconditionFailure("Unsafe proposal accepted") } catch {}
+        }
+        let deps = linked.appendingPathComponent("node_modules")
+        let js = deps.appendingPathComponent("fixture/index.js")
+        let proposal = try WorktreeAudit.preview(project: root, tree: tree(), removal: .dependencies("node_modules"))
+        rejected { _ = try WorktreeAudit.preview(project: root, tree: tree(), removal: .checkout) }
+        let openFile = try FileHandle(forReadingFrom: js)
+        rejected { _ = try WorktreeAudit.preview(project: root, tree: tree(), removal: .dependencies("node_modules")) }
+        try openFile.close()
+        let change = deps.appendingPathComponent("fresh")
+        try Data("changed".utf8).write(to: change)
+        rejected { try WorktreeAudit.recheck(proposal) }
+        try fm.removeItem(at: change)
+
+        if CommandLine.arguments.last == "--native-volume" {
+            let jsBytes = try Data(contentsOf: js)
+            let dependencies = try WorktreeAudit.preview(project: root, tree: tree(), removal: .dependencies("node_modules"))
+            FileHandle.standardError.write(Data("Testing dependency move\n".utf8))
+            _ = try WorktreeAudit.recycleDependencies(dependencies, journal: journal)
+            precondition(!fm.fileExists(atPath: deps.path))
+            let receipts = try journal.entries()
+            let entry = receipts.first { $0.original.path == deps.path }!
+            precondition(entry.phase == .trashed)
+            try journal.restore(id: entry.id)
+            let restoredJS = try Data(contentsOf: js)
+            precondition(restoredJS == jsBytes)
+            let restoredLink = try fm.destinationOfSymbolicLink(atPath: deps.appendingPathComponent("external-link").path)
+            precondition(restoredLink == sandbox.path)
+        }
+        try fm.removeItem(at: deps)
+        try fm.removeItem(at: linked.appendingPathComponent("__pycache__"))
+        let cleanTree = try tree()
+        precondition(cleanTree.canRetire)
+        let emptyFolder = linked.appendingPathComponent("empty-user-folder")
+        try fm.createDirectory(at: emptyFolder, withIntermediateDirectories: false)
+        rejected { _ = try WorktreeAudit.preview(project: root, tree: cleanTree, removal: .checkout) }
+        try fm.removeItem(at: emptyFolder)
+        let whole = try WorktreeAudit.preview(project: root, tree: tree(), removal: .checkout)
+        if CommandLine.arguments.last == "--native-volume" {
+            let store = WorktreeRetirements(directory: sandbox.appendingPathComponent("retirements"))
+            let prior = try Data(contentsOf: source)
+            FileHandle.standardError.write(Data("Testing paired worktree move\n".utf8))
+            let ticket = try store.retire(whole)
+            precondition(!fm.fileExists(atPath: linked.path))
+            let retired = try WorktreeAudit.inspect(project: root)
+            precondition(retired.trees.count == 1 && retired.trees[0].primary)
+            let reopened = WorktreeRetirements(directory: store.directory)
+            let pending = try reopened.pending(project: root)
+            precondition(pending.count == 1 && pending.first?.id == ticket.id)
+            try fm.createDirectory(at: linked, withIntermediateDirectories: false)
+            rejected { try reopened.restore(ticket, project: root) }
+            try fm.removeItem(at: linked)
+            let runner = WorktreeAuditGit(deadline: ProcessInfo.processInfo.systemUptime + 15)
+            let checkout = sandbox.appendingPathComponent("other-branch-owner")
+            _ = try runner.output(["-C", root.path, "worktree", "add", "--", checkout.path, "task"])
+            rejected { try reopened.restore(ticket, project: root) }
+            _ = try runner.output(["-C", root.path, "worktree", "remove", "--", checkout.path])
+            try reopened.restore(ticket, project: root)
+            try reopened.restore(ticket, project: root)
+            let restored = try tree()
+            let restoredBytes = try Data(contentsOf: source)
+            precondition(restored.branch == "task" && restored.status?.hasWork == false && restoredBytes == prior)
+            let pendingAfter = try reopened.pending(project: root)
+            precondition(pendingAfter.isEmpty)
+            // Re-create the durable state left by an unexpected exit after moving only the admin directory.
+            let interrupted = try WorktreeAudit.preview(project: root, tree: restored, removal: .checkout)
+            let half = WorktreeRetirements.Ticket(id: UUID(), common: interrupted.common, repository: ticket.repository,
+                checkout: interrupted.checkout, treeIdentity: interrupted.content.id, admin: interrupted.admin,
+                adminIdentity: interrupted.registration.id, head: interrupted.head, branch: interrupted.branch, date: Date())
+            try JSONEncoder().encode(half).write(to: store.directory.appendingPathComponent(half.id.uuidString + ".json"), options: .atomic)
+            let pair = AgentCleanupJournal(directory: store.directory.appendingPathComponent(half.id.uuidString))
+            _ = try WorktreeAudit.moveDirectory(interrupted.admin, label: "test Git registration",
+                expected: interrupted.registration, journal: pair) {}
+            precondition(fm.fileExists(atPath: linked.path))
+            try reopened.restore(half, project: root)
+            let recovered = try tree()
+            precondition(recovered.branch == "task" && recovered.status?.hasWork == false)
+            print("PASS real system Trash: dependency symlink, Git checkout and registration restored, occupied path and branch protected, interrupted first move recovered")
+        }
         print("Worktree audit smoke passed")
     }
 }

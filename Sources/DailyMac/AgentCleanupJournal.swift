@@ -32,6 +32,7 @@ struct AgentCleanupEntry: Identifiable, Codable {
     var trash: URL?
     var trashParent: AgentCleanupIdentity?
     var phase: Phase
+    var reviewRevision: String?
 
     var stageName: String { "Luma-Recovery-" + id.uuidString }
 }
@@ -46,6 +47,13 @@ struct AgentCleanupJournal {
     static let standard = Self(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Luma/AgentCleanup", isDirectory: true))
     let directory: URL
+    private(set) var reviewRevision: String? = nil
+
+    func tagged(_ revision: String) -> Self {
+        var copy = self
+        copy.reviewRevision = revision
+        return copy
+    }
     private let fm = FileManager.default
 
     private func path(for id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
@@ -181,7 +189,7 @@ struct AgentCleanupJournal {
             }
             var entry = AgentCleanupEntry(id: UUID(), date: Date(), label: label, bytes: bytes, original: source,
                 item: item, originalParent: try identity(fd), reference: ref, trashRoot: trashRoot?.standardizedFileURL,
-                phase: .moving)
+                phase: .moving, reviewRevision: reviewRevision)
             try save(entry)
             let destination: URL?
             do { destination = try mover(reference)?.standardizedFileURL }
@@ -203,7 +211,9 @@ struct AgentCleanupJournal {
         }
     }
 
-    func restore(id: UUID) throws {
+    /// A managed container (e.g. Git's worktrees directory) may be recreated by its owner.
+    /// A caller that independently verified its enclosing repository can pin the exact replacement.
+    func restore(id: UUID, verifiedManagedParent: Int32? = nil) throws {
         try withLock {
             var entry = try read(id)
             reconcile(&entry)
@@ -213,7 +223,12 @@ struct AgentCleanupJournal {
             }
             let targetFD = try openDirectory(entry.original.deletingLastPathComponent())
             defer { close(targetFD) }
-            guard try identity(targetFD) == entry.originalParent else { throw AgentCleanupIssue("原目录身份已变化") }
+            let parentIdentity = try identity(targetFD)
+            if parentIdentity != entry.originalParent {
+                guard let verifiedManagedParent, try identity(verifiedManagedParent) == parentIdentity else {
+                    throw AgentCleanupIssue("原目录身份已变化")
+                }
+            }
             let trashFD = try openDirectory(trash.deletingLastPathComponent())
             defer { close(trashFD) }
             guard try identity(trashFD) == trashParent else { throw AgentCleanupIssue("废纸篓目录已变化") }

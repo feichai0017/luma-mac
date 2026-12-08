@@ -8,9 +8,16 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 ## 让 Agent 查这台 Mac
 
-在已接入栖光的 MCP 客户端里，可以问「这个项目最近一周多用了多少空间，哪些工作树值得打开看看？」或「当前哪个 Agent 占内存？Codex 的哪份配额更宽裕？」支持 MCP 提示的客户端还能直接选用 `luma_project_review` 和 `luma_agent_health`。增长需要已记录的基线，账号建议需要在「账户与配额」开启共享。
+在已接入栖光的客户端里问「Codex 哪些缓存可以清？」。Agent 会列出可复核的空间、保留原因和一个本机链接。打开链接，在栖光勾选并确认要移入废纸篓的项目。回到对话后，可让 Agent 核对这次的清理回执。支持 MCP 提示的客户端可直接选用 `luma_cleanup_review`；查项目增长、成本或账号与运行状态，可选 `luma_project_review`、`luma_agent_health`。[维护流程与命令](docs/agent-artifacts.md)
 
-桌面上从菜单栏打开「维护建议」，展开某个 Agent 可以看到计量、保留原因及可复核的文件夹。可逐项勾选、移入废纸篓、从清理记录放回，也可以给某款 Agent 设置长期保留。展开每日复查设置可选择跟踪范围、时段与提醒阈值。选择本机 Ollama 模型后可生成文字解读。[三款产品的功能对照](docs/agent-maintenance-comparison.md)
+菜单栏的「维护建议」和侧栏的「产物清理 → 缓存」共用同一复核页。先看可选项目，需要时再展开保留原因、数据位置、规则和定时复查。「解读这次检查」会展示规则摘要；在支持中文且系统模型就绪的 Mac 上，点「用 Apple Intelligence 解读」即可生成文字，也可选自己的本机 Ollama 模型。[新版本说明](docs/release-0.14.0.md)
+
+| 想做什么 | 在哪里操作 |
+| --- | --- |
+| 让栖光识别一种新缓存 | 在「规则与定时复查 → 自定义缓存规则」存储示例、修改 YAML，再导入查看命中与占用。点「使用规则」后，桌面、CLI 和 MCP 会识别它。[支持的路径与格式](docs/maintenance-rules.md) |
+| 收回已经合并的工作树或依赖目录 | 在「产物清理 → 工作树」选择项目，检查已忽略的 `node_modules` 或空闲的关联工作树。退出占用它的进程后，可逐项复核、移入废纸篓并放回。[条件与恢复入口](docs/agent-artifacts.md#git-工作树和依赖) |
+| 把已有账号加入本机 CPA 池 | 启动栖光托管的 CPA，在「从导出文件导入账号」选择 Codex 或 Antigravity 的标准 CPA JSON，核对重复和冲突后导入选中项。 |
+| 看另一台 Mac 上次记录的额度 | 在远端「账户与配额 → 另一台 Mac 的额度」开启共享，再在本机输入受信任的 SSH 主机别名或 `user@host`。远端需安装本项目 Cask，并为同一远端系统账户配置免交互 SSH 登录。[覆盖与边界](docs/agent-maintenance-comparison.md) |
 
 ## 让本机 Agent 自动接入
 
@@ -71,7 +78,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.13.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.14.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -94,12 +101,13 @@ brew install --cask feichai0017/luma-mac/luma-mac
 luma-mac-cli toolbox --help
 luma-mac-cli agent inventory --json
 luma-mac-cli agent artifacts --json --product codex
+luma-mac-cli agent review --json --product codex
 luma-mac-cli agent quota --json
 luma-mac-cli agent project-cost --json --project "$PWD" --period month
 luma-mac-cli mcp
 ```
 
-可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota`、`luma_project_cost`、`luma_project_growth`、`luma_maintenance_review`、`luma_runtime`、`luma_worktrees` 和 `luma_account_advice`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
+可查询的 13 个只读工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota`、`luma_project_cost`、`luma_project_growth`、`luma_maintenance_review`、`luma_runtime`、`luma_worktrees`、`luma_account_advice` 和 `luma_cleanup_result`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
 
 ## 构建
 

@@ -12,7 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/modules" \
-    Sources/DailyMac/{ArchivedSessions,CareFiles,AgentCleanupJournal,AgentRetentionSettings,AgentArtifacts,AgentArtifactsCatalog,AgentArtifactsFiles}.swift \
+    Sources/DailyMac/{ArchivedSessions,CareFiles,AgentCleanupJournal,AgentRetentionSettings,MaintenanceRule,MaintenanceRuleStore,AgentArtifacts,AgentArtifactsCatalog,AgentArtifactsFiles}.swift \
     Tests/Smoke/ArchivedSessionsSmoke.swift -o "$scratch/run"
 if [[ $# -eq 1 ]]; then
     mkdir "$volume"

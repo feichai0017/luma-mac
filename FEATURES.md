@@ -1,10 +1,18 @@
-# 栖光 0.13.0 功能对照
+# 栖光 0.14.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.13.0（构建 15）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.14.0（构建 16）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## Agent 维护与运行观测
 
-本版新增按产品保留缓存、每日后台复查、本机模型解读、工作树核查、Codex 归档复核、进程内存与响应时间、配额建议，并支持从 MCP 客户端按项目查询增长历史。上游版本、覆盖到的操作和缺口见[Agent 管理工具逐项对照](docs/agent-maintenance-comparison.md)。
+0.14.0 在「产物清理 → 缓存」集中显示可复核空间、保留原因和清理记录。菜单栏和 MCP 链接可打开同一个复核页。数据位置、解读和定时设置按需展开；Codex 的归档管理可以从「会话库」进入。
+
+| 操作 | 本版实现与使用条件 |
+| --- | --- |
+| 扩展 Agent 缓存目录 | 导入栖光 YAML 前预览实际命中、占用和规则文件 SHA-256。每条规则指定一个产品和一个确切目录。支持只统计或确认后移入废纸篓；桌面、CLI 和 MCP 共用启用的规则。[规则格式](docs/maintenance-rules.md) |
+| 回收项目依赖和工作树 | 可复核闲置关联工作树里被 Git 忽略的 `node_modules`。工作树无修改、无忽略内容且本地保存的远端引用支持合并判断时，可连同登记移入废纸篓并成对放回。本地分支仍可使用。该检查使用本机引用，线上 PR 状态未知。[工作树与撤销](docs/agent-artifacts.md#git-工作树和依赖) |
+| 批量导入已有 CPA 账号 | 可向运行中的栖光托管 CPA 导入 Codex、Antigravity 的标准导出 JSON。预览区分相同文件、已有身份和身份冲突，允许单项重试。已检测的客户端登录仍按其官方授权范围接入。[与 AIUsage 的差异](docs/agent-maintenance-comparison.md) |
+| 跨 Mac 查额度 | 远端使用 Apple Silicon Cask，开启远程登录及独立共享开关后，本机通过受信任的 SSH 连接读取已记录的匿名额度、窗口和时间。实时程度取决于远端上次刷新。 |
+| 本地解读与 Agent 复核 | 系统模型就绪且支持中文的 macOS 26 及以上可以一键用 Apple Intelligence 解读；也可用规则或已安装的 Ollama 模型。模型只接收产品 ID、可复核字节、受保护项数和统计不完整项数。13 个只读 MCP 工具、3 个提示覆盖查询、打开原生确认页和查询回执。[复核用法](docs/agent-artifacts.md#在-mcp-中审阅维护建议) |
 
 ## 各产品覆盖到哪里
 
@@ -108,10 +116,10 @@
 
 ## AIUsage 与 Agent 功能
 
-| 功能 | 栖光 0.10 的可用范围 |
+| 功能 | 栖光桌面版的可用范围 |
 | --- | --- |
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
-| 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
+| 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。常规缓存扫描保护工作树、历史和还原点。Git 工作树与已归档 Codex 会话由各自入口单独核对。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
 | 模型仓库 | 按 Ollama 清单和 blob、Hugging Face 快照引用、LM Studio 模型目录盘点和去重。只有满足可复核条件的独占 LM Studio 模型提供清理预览，共享权重和未匹配引用分别展示。 |
 | 用量与费用 | Codex、Claude Code JSONL 和 OpenCode 的 SQLite 账本支持 7/30 天、每日堆叠、模型/提供商排行、缓存细分和来源覆盖量。OpenCode 报告已记录的 USD，缺少账单的请求保留缺失状态。Harness 累计单列。 |
 | 调用分析 | 按 7、30、90 天或全部可读样本统计 Codex、Claude Code、OpenCode 的可见工具调用，按来源、日期和工具名汇总。可查看三个客户端各自的样本覆盖、明确调用计数，以及登记的 MCP 与 Skill 在当前样本中是否出现，无法确认的隐式使用标为未知。每次最多读取 80 个近期会话尾部；OpenCode 查询有时间和读取行数上限，部分结果会标记。 |
@@ -122,6 +130,10 @@
 | 已知范围 | 本机网关绑定回环地址。第三方 Desktop 推理需组织授权及官方导入，Claude Science 使用厂商开放的登录与订阅权限。无法从供应商获得的项目、身份、金额或状态均保留缺失。第三方商业防护引擎与栖光的 ClamAV/Endpoint Security 检测范围不同。 |
 
 ## 验收口径
+
+0.14 在独立 macOS 测试卷中实际将自定义规则匹配的缓存、Git 依赖和整棵工作树移入系统废纸篓并放回，核对了缓存内容、分支登记、路径冲突和中断恢复。工作树还在原生窗口实际点击了预览、取消、确认与放回。
+
+账号迁移使用官方 CPA v8.1.18，实际加载了两份停用的合成导出。SSH 读取使用原生客户端、临时密钥、独立应用实例与本机回环端点，验证共享开关及未知主机拒绝；两台实体 Mac 间的网络条件需另行检验。此次 Mac 的系统模型返回设备不可用，已验证自动显示降级入口。模型就绪时的输入、取消与文本返回使用注入响应验证，真机中文生成仍需符合系统条件的设备。
 
 发布包使用本地签名，已做应用签名和运行验证。交互验证包括主窗口关闭、菜单弹层、重开主窗和真实工具跳转。使用临时样本验证了查重、身份复核、缓存移动、Agent 计量与受限操作。第三方账户写入、真实邮件、恶意样本与生产卷验证留给用户按需授权使用。检查原厂更新、查询远端云盘或在线工具目录时会连接相应服务。后台配额刷新及健康通知可分别开启。
 

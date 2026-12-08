@@ -28,7 +28,7 @@ struct AgentInventoryItem: Encodable, Identifiable {
 }
 
 enum AgentArtifactState: String, Codable {
-    case selectable, protected, excluded, running, recent, incomplete, uncertain, empty
+    case selectable, protected, excluded, running, recent, incomplete, uncertain, empty, missingCacheEvidence, ruleAge
     var label: String {
         switch self {
         case .selectable: return "可移入废纸篓"
@@ -38,6 +38,8 @@ enum AgentArtifactState: String, Codable {
         case .recent: return "24 小时内有写入"
         case .incomplete: return "部分统计"
         case .uncertain: return "保留待核对"
+        case .missingCacheEvidence: return "缺少缓存标记"
+        case .ruleAge: return "未满规则保留时长"
         case .empty: return "空缓存"
         }
     }
@@ -54,9 +56,11 @@ struct AgentArtifact: Encodable, Identifiable {
     let complete: Bool
     let signature: String
     let largeFiles: [AgentArtifactFiles.LargeFile]
+    var ruleID: String?
+    var ruleGeneration: UUID?
     var id: String { "\(source)|\(product)|\(relativePath)" }
     enum CodingKeys: String, CodingKey {
-        case product, source, role, state, relativePath, allocatedBytes, files, complete, largeFiles
+        case product, source, role, state, relativePath, allocatedBytes, files, complete, largeFiles, ruleID
     }
 }
 
@@ -98,6 +102,7 @@ struct AgentArtifactScanner {
     let home: URL
     var workspace: URL?
     let retention: AgentRetentionSettings
+    let customRules: MaintenanceRuleStore
     var includeSystem = true
     var activity: () -> AgentDesktopActivity = AgentDesktopActivity.current
     var now: () -> Date = Date.init
@@ -105,6 +110,7 @@ struct AgentArtifactScanner {
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser, workspace: URL? = nil,
          retention: AgentRetentionSettings = AgentRetentionSettings()) {
+        self.customRules = MaintenanceRuleStore(home: home)
         self.retention = retention
         self.home = home
         self.workspace = workspace
@@ -112,6 +118,7 @@ struct AgentArtifactScanner {
 
     func inventory() -> [AgentInventoryItem] {
         let fm = FileManager.default
+        let custom = (try? customRules.list())?.filter(\.enabled) ?? []
         return AgentProductRule.all.map { product in
             var installs: [String] = []
             if let app = product.app {
@@ -144,7 +151,8 @@ struct AgentArtifactScanner {
                 }
                 installs.append(display(path))
             }
-            let roots = product.home.compactMap { rule -> String? in
+            let dataRules = product.home + custom.filter { $0.rule.product == product.id }.map { $0.rule.artifactRule }
+            let roots = dataRules.compactMap { rule -> String? in
                 guard let info = AgentArtifactFiles.inspect(home, rule.path),
                       [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT) else { return nil }
                 return "~/" + rule.path
@@ -163,10 +171,15 @@ struct AgentArtifactScanner {
         let live = activity()
         let retained = retention.retainedProducts()
         let products = AgentProductRule.all.filter { filter == nil || $0.id == filter }
+        let custom = (try? customRules.list())?.filter(\.enabled) ?? []
         var rows: [AgentArtifact] = []
         // Check the small, recoverable roots before large session/worktree inventories.
         for eligible in [true, false] {
             for product in products {
+                for entry in custom where entry.rule.product == product.id && entry.rule.artifactRule.recyclable == eligible {
+                    if let row = inspect(home, "home", entry.rule.artifactRule, product, live,
+                                         retained: retained.contains(product.id), &budget, custom: entry) { rows.append(row) }
+                }
                 let locations: [(URL, String, [AgentArtifactRule])] = [(home, "home", product.home)] +
                     (workspace.map { [($0, "workspace", product.workspace)] } ?? [])
                 for (base, source, rules) in locations {
@@ -185,21 +198,32 @@ struct AgentArtifactScanner {
         }
     }
 
+    func preview(_ entry: MaintenanceRuleStore.Entry) -> AgentArtifact? {
+        guard let owner = AgentProductRule.all.first(where: { $0.id == entry.rule.product }) else { return nil }
+        var budget = budgets()
+        return inspect(home, "home", entry.rule.artifactRule, owner, activity(),
+                       retained: retention.retainedProducts().contains(owner.id), &budget, custom: entry)
+    }
+
     private func inspect(_ base: URL, _ source: String, _ rule: AgentArtifactRule, _ product: AgentProductRule,
-                         _ live: AgentDesktopActivity, retained: Bool, _ budget: inout AgentArtifactFiles.Budget) -> AgentArtifact? {
+                         _ live: AgentDesktopActivity, retained: Bool, _ budget: inout AgentArtifactFiles.Budget,
+                         custom: MaintenanceRuleStore.Entry? = nil, checkOpenFiles: Bool = false) -> AgentArtifact? {
         guard let snap = AgentArtifactFiles.snapshot(base: base, rule: rule,
-                                                    includeLargeFiles: source == "workspace" && rule.role == .workspace, budget: &budget) else { return nil }
+                                                    includeLargeFiles: source == "workspace" && rule.role == .workspace, budget: &budget, checkOpenFiles: checkOpenFiles) else { return nil }
         let state: AgentArtifactState
         if !snap.complete { state = .incomplete }
         else if retained && rule.recyclable && source == "home" { state = .excluded }
         else if !rule.recyclable || source != "home" { state = .protected }
         else if !snap.safe || live.unknown { state = .uncertain }
         else if let app = product.app, live.active.contains(app) { state = .running }
+        else if let custom, !custom.rule.evidence(in: base) { state = .missingCacheEvidence }
         else if snap.files == 0 || snap.bytes == 0 { state = .empty }
         else if now().timeIntervalSince1970 - Double(snap.newest) < 86_400 { state = .recent }
+        else if let custom, now().timeIntervalSince1970 - Double(snap.newest) < Double(custom.rule.minimumAgeHours) * 3600 { state = .ruleAge }
         else { state = .selectable }
         return AgentArtifact(product: product.id, source: source, role: rule.role, state: state, relativePath: rule.path,
-                             allocatedBytes: snap.bytes, files: snap.files, complete: snap.complete, signature: snap.signature, largeFiles: snap.largeFiles)
+                             allocatedBytes: snap.bytes, files: snap.files, complete: snap.complete, signature: snap.signature + (custom?.generation.uuidString ?? ""),
+                             largeFiles: snap.largeFiles, ruleID: custom?.id, ruleGeneration: custom?.generation)
     }
 
     static func trashReference(_ reference: NSURL) throws {
@@ -243,34 +267,50 @@ struct AgentArtifactScanner {
                 .init(id: selected.id, message: message, moved: moved)
             }
             guard selected.state == .selectable, selected.source == "home",
-                  let owner = AgentProductRule.all.first(where: { $0.id == selected.product }),
-                  let rule = owner.home.first(where: { $0.recyclable && $0.path == selected.relativePath }) else {
+                  let owner = AgentProductRule.all.first(where: { $0.id == selected.product }) else { return receipt("项目受保护") }
+            var custom: MaintenanceRuleStore.Entry?
+            if let ruleID = selected.ruleID {
+                guard let entry = (try? customRules.list())?.first(where: {
+                    $0.id == ruleID && $0.enabled && $0.generation == selected.ruleGeneration &&
+                    $0.rule.product == owner.id && $0.rule.path == selected.relativePath && $0.rule.mode == .review
+                }) else { return receipt("规则已停用或已变化，请重新检查") }
+                custom = entry
+            }
+            guard let rule = custom?.rule.artifactRule ?? owner.home.first(where: { $0.recyclable && $0.path == selected.relativePath }) else {
                 return receipt("项目受保护")
             }
             guard !retention.retainedProducts().contains(owner.id) else { return receipt("该 Agent 缓存已设为保留") }
             let target = home.appendingPathComponent(rule.path)
             guard let cfRef = CFURLCreateFileReferenceURL(nil, target as CFURL, nil)?.takeRetainedValue(),
                   (CFURLGetString(cfRef) as String).hasPrefix("file:///.file/id=") else { return receipt("无法确认文件身份") }
-            func stillMatches() -> Bool {
+            func stillMatches(retained: Bool) -> Bool {
                 var budget = budgets()
-                guard let current = inspect(home, "home", rule, owner, activity(), retained: retention.retainedProducts().contains(owner.id), &budget),
+                guard let current = inspect(home, "home", rule, owner, activity(), retained: retained, &budget, custom: custom, checkOpenFiles: custom != nil),
                       current.state == .selectable, current.signature == selected.signature,
                       let resolved = CFURLCreateFilePathURL(nil, cfRef, nil)?.takeRetainedValue() else { return false }
                 return (resolved as URL).standardizedFileURL.path == target.standardizedFileURL.path
             }
-            guard stillMatches() else { return receipt("扫描后已变化，请重新检查") }
+            guard stillMatches(retained: retention.retainedProducts().contains(owner.id)) else { return receipt("扫描后已变化，请重新检查") }
             var failure: NSError?
             var result = receipt("未取得文件访问权")
             NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: target, options: .forMoving, error: &failure) { _ in
-                guard stillMatches() else { result = receipt("文件或应用状态已变化"); return }
+                guard stillMatches(retained: retention.retainedProducts().contains(owner.id)) else { result = receipt("文件或应用状态已变化"); return }
                 do {
                     let message = try retention.withMovePermission(for: owner.id) {
-                        if let recycler {
-                            try recycler(cfRef as NSURL)
-                            return "已移入废纸篓"
+                        func move() throws -> String {
+                            func recheck() throws {
+                                if custom != nil && !stillMatches(retained: false) { throw MaintenanceRuleError("缓存已变化或正在使用，请重新检查。") }
+                            }
+                            if let recycler {
+                                try recheck()
+                                try recycler(cfRef as NSURL)
+                                return "已移入废纸篓"
+                            }
+                            return try Self.recordMove(cfRef as NSURL, at: target, label: owner.name + " 缓存",
+                                                       bytes: selected.allocatedBytes, journal: journal, beforeTrash: recheck)
                         }
-                        return try Self.recordMove(cfRef as NSURL, at: target, label: owner.name + " 缓存",
-                                                   bytes: selected.allocatedBytes, journal: journal)
+                        if let custom { return try customRules.withActive(custom, move) }
+                        return try move()
                     }
                     result = receipt(message, true)
                 } catch { result = receipt(error.localizedDescription) }

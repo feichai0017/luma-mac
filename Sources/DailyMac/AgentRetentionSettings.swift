@@ -3,14 +3,14 @@ import Foundation
 /// The app, CLI and MCP subprocess all use this named domain, even when launched
 /// outside the application bundle. Separate keys keep different products independent.
 struct AgentRetentionSettings {
-    private static let sharedDomain = Bundle.main.bundleIdentifier ?? "org.lumaworkbench.DailyMac"
+    private static let commandDefaults = "org.lumaworkbench.DailyMac"
     private static let gate = NSLock()
     private let defaults: UserDefaults
     static let products = AgentProductRule.all
     private static let known = Set(products.map(\.id))
 
     init(defaults: UserDefaults? = nil) {
-        self.defaults = defaults ?? UserDefaults(suiteName: Self.sharedDomain) ?? .standard
+        self.defaults = defaults ?? (Bundle.main.bundleIdentifier == nil ? UserDefaults(suiteName: Self.commandDefaults) ?? .standard : .standard)
     }
 
     private func key(_ product: String) -> String { "agentRetention.keep." + product }

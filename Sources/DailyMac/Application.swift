@@ -23,6 +23,11 @@ struct LumaEntry {
             catch { exit(1) }
             return
         }
+        if arguments.dropFirst().elementsEqual(["agent","shared-quota","--json"]) {
+            do { print(String(decoding: try RemoteQuota.export(), as: UTF8.self)) }
+            catch { exit(1) }
+            return
+        }
         if arguments.dropFirst().elementsEqual(["agent","quota","--json"]) {
             do { print(String(decoding:try AgentQuotaReport.read(),as:UTF8.self)) }
             catch { exit(1) }

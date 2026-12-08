@@ -8,6 +8,39 @@ import Foundation
         let rules = MaintenanceExplanation.rules([fact])
         precondition(rules.contains("Codex") && rules.contains("受保护") && rules.contains("未完整扫描"))
         precondition(!MaintenanceExplanation.rules([]).isEmpty)
+        let system = MaintenanceExplanation.systemStatus()
+        print("Native system availability", system)
+        for unavailable in [MaintenanceExplanation.SystemStatus.disabled, .notReady, .unsupportedOS, .unsupportedDevice, .languageUnavailable, .unavailable] {
+            do {
+                _ = try await MaintenanceExplanation.generateWithSystem(facts: [fact], availability: { unavailable }) { _, _ in
+                    fatalError("Contacted an unavailable model")
+                }
+                fatalError("Expected unavailable status")
+            } catch let error as OllamaSetupError { precondition(error.message == unavailable.message) }
+        }
+        let summary = try await MaintenanceExplanation.generateWithSystem(facts: [fact], availability: { .available }) { instructions, data in
+            let rows = try JSONSerialization.jsonObject(with: Data(data.utf8)) as! [[String: Any]]
+            precondition(Set(rows[0].keys) == ["product","selectableBytes","protectedCount","partialCount"] && rows.count == 1)
+            precondition(rows[0]["product"] as? String == "codex" && !instructions.contains("/Users/"))
+            return " 系统解读。 "
+        }
+        precondition(summary == "系统解读。")
+        for text in ["", String(repeating: "x", count: 4097), "abc\u{0000}"] {
+            do {
+                _ = try await MaintenanceExplanation.generateWithSystem(facts: [fact], availability: { .available }) { _, _ in text }
+                fatalError("Expected rejection")
+            } catch is OllamaSetupError {}
+        }
+        let cancelled = Task {
+            try await MaintenanceExplanation.generateWithSystem(facts: [fact], availability: { .available }) { _, _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return "discard me"
+            }
+        }
+        switch await cancelled.result {
+        case .failure(let failure): precondition(failure is CancellationError)
+        case .success: fatalError("Displayed output from a cancelled request")
+        }
         let numeric = try LocalOllamaClient(host: "localhost:11434", numericLoopback: true)
         precondition(numeric.endpoint.host == "127.0.0.1")
         let api = try LocalOllamaClient(host: CommandLine.arguments[1], numericLoopback: true)

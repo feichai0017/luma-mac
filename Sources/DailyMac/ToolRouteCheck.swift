@@ -4,6 +4,7 @@ import SwiftUI
 
 enum ToolEntry {
     static func route(_ url: URL) -> String? {
+        if MaintenanceReviewLink(url: url) != nil { return "agent-review" }
         guard url.scheme?.lowercased() == "luma-workbench-tool",
               let route = url.host?.lowercased(), MacTool.named(route) != nil else { return nil }
         let canonical = "luma-workbench-tool://" + route
@@ -207,6 +208,20 @@ enum ToolRouteCheck {
             guard waitFor({ navigation.route == route && control(identifier) != nil }) else {
                 return fail("Could not reach " + route)
             }
+        }
+        let stale = MaintenanceReviewLink(product: "codex", revision: String(repeating: "0", count: 64))
+        guard let url = URL(string: stale.address), MaintenanceReviewLink(url: url) == stale, ToolEntry.route(url) == "agent-review",
+              ["&product=claude", "&action=delete", "#file"].allSatisfy({ URL(string: stale.address + $0).flatMap(ToolEntry.route) == nil }),
+              ["unknown", ""].allSatisfy({ URL(string: stale.address.replacingOccurrences(of: "product=codex", with: "product=" + $0)).flatMap(ToolEntry.route) == nil })
+        else { return fail("Agent link lost its scope or accepted invalid fields") }
+        NotificationCenter.default.post(name: .lumaOpenTool, object: stale)
+        guard waitFor({ control("review.acceptCurrent") != nil }), click("review.acceptCurrent"),
+              waitFor({ control("review.acceptCurrent") == nil }), click("review.locations"),
+              waitFor({ control("review.locations.done") != nil }), click("review.locations.done"),
+              waitFor({ window.sheets.isEmpty && control("review.summary") != nil }),
+              click("workspace.sessions"), waitFor({ control("sessions.archives") != nil }), click("sessions.archives"),
+              waitFor({ control("archives.scan") != nil }), visibleWindows() == originalWindows else {
+            return fail("Scoped cache review, read-only locations or session archives did not complete in the same window")
         }
         print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search, maintenance review, runtime and worktree routes")
         return true

@@ -84,6 +84,8 @@ extension Notification.Name {
 @MainActor
 final class ToolLibraryNavigation: ObservableObject {
     @Published private(set) var route: String?
+    @Published private(set) var reviewLink: MaintenanceReviewLink?
+    @Published private(set) var reviewVisit = UUID()
     @Published var query = ""
     @Published var category = "全部"
     private var history: [String] = []
@@ -91,15 +93,18 @@ final class ToolLibraryNavigation: ObservableObject {
     var tool: MacTool? { route.flatMap(MacTool.named) }
 
     @discardableResult
-    func open(_ id: String) -> Bool {
+    func open(_ id: String, review: MaintenanceReviewLink? = nil) -> Bool {
         guard MacTool.named(id) != nil else { return false }
         history.removeAll()
+        reviewLink = review
+        if id == "agent-review" { reviewVisit = UUID() }
         route = id
         return true
     }
 
     func follow(_ id: String) {
         guard id != route, MacTool.named(id) != nil else { return }
+        reviewLink = nil
         if let route { history.append(route) }
         route = id
     }
@@ -259,7 +264,7 @@ struct ToolLibrary: View {
             ScrollView {
                 Group {
                     switch tool.id {
-                    case "agent-review": MaintenanceReviewView()
+                    case "agent-review": MaintenanceReviewView(handoff: navigation.reviewLink).id(navigation.reviewVisit)
                     case "agent-runtime": AgentRuntimeView()
                     case "archived-sessions": ArchivedSessionsView()
                     case "git-worktrees": WorktreeAuditView()

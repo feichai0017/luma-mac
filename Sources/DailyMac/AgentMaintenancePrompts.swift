@@ -8,10 +8,12 @@ enum AgentMaintenancePrompts {
     private enum Template: String, CaseIterable {
         case project = "luma_project_review"
         case health = "luma_agent_health"
+        case cleanup = "luma_cleanup_review"
 
         var description: String {
             switch self {
             case .project: return "按历史样本核对 Git 项目的空间增长、工作树风险与 AI 成本。"
+            case .cleanup: return "复核所选 Agent 的缓存，在栖光确认后按扫描版本查询回执。"
             case .health: return "核对已共享的账号配额、可比较窗口、Agent 内存和响应时间。"
             }
         }
@@ -21,6 +23,10 @@ enum AgentMaintenancePrompts {
                 return ["name": rawValue, "description": description, "arguments": [
                     ["name": "project", "description": "本机 Git 工作树根目录的绝对路径", "required": true],
                     ["name": "period", "description": "AI 成本时段，可选 week、30d、month，默认为 month", "required": false]
+                ]]
+            case .cleanup:
+                return ["name": rawValue, "description": description, "arguments": [
+                    ["name": "product", "description": "可选的 Agent 产品 ID，例如 codex 或 claude", "required": false]
                 ]]
             case .health:
                 return ["name": rawValue, "description": description, "arguments": [] as [Object]]
@@ -38,6 +44,12 @@ enum AgentMaintenancePrompts {
                 调用无参数的 luma_storage，仅作为主目录所在卷的当前容量背景。增长的依据取自该项目可比较的历史样本。
                 每组读数注明来源工具和可得的时间或覆盖范围。工具失败时保留其余结果。给出本机工作树复核链接 luma-workbench-tool://git-worktrees。仅做解读，清理、切换账号及其他修改均留给用户在栖光内决定。
                 """
+            case .cleanup:
+                return """
+                调用 luma_maintenance_review。随附 JSON 若含 product，使用该产品范围。报告实际可复核字节、保留原因和部分统计。
+                给出工具原样返回的 nextAction 链接，由用户在栖光检查并选择文件。记住 candidateRevision。
+                用户完成复核后，调用 luma_cleanup_result 并传入该 revision。如果候选已变化，使用用户从本次操作复制的回执编号。只报告 recordedPhases 中已记录的结果；若没有回执或 partial 为真，请明确说明。移入废纸篓后仍占用磁盘。
+                """
             case .health:
                 return """
                 用栖光的只读工具核对本机 Agent 状态，以一次回答给出观测、依据和原生复核位置。
@@ -54,7 +66,7 @@ enum AgentMaintenancePrompts {
               params["_meta"] == nil || params["_meta"] is Object else { throw InvalidParameters() }
     }
 
-    /// Both templates fit one page. No cursor is issued.
+    /// All templates fit one page. No cursor is issued.
     static func list(_ params: Object) throws -> Object {
         try validate(params, keys: [])
         return ["prompts": Template.allCases.map(\.definition)]
@@ -69,6 +81,15 @@ enum AgentMaintenancePrompts {
         switch template {
         case .health:
             guard args.isEmpty else { throw InvalidParameters() }
+        case .cleanup:
+            guard Set(args.keys).isSubset(of: ["product"]) else { throw InvalidParameters() }
+            if let product = args["product"] {
+                guard AgentProductRule.all.contains(where: { $0.id == product }) else { throw InvalidParameters() }
+                let data = try JSONEncoder().encode(["product": product])
+                messages.append(["role":"user","content":["type":"resource","resource":[
+                    "uri":"urn:luma:prompt:cleanup-arguments","mimeType":"application/json","text":String(decoding:data,as:UTF8.self)
+                ]] as Object])
+            }
         case .project:
             let period = args["period"] ?? "month"
             guard Set(args.keys).isSubset(of: ["project", "period"]),

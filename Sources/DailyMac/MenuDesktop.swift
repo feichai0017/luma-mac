@@ -81,7 +81,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let loginItem = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         didLaunch = true
         if let tool = requestedTool {
-            showTool(tool)
+            showTool(tool, review: toolNavigation.reviewLink)
         } else if let flag = CommandLine.arguments.firstIndex(of:"--luma-section"),
                   CommandLine.arguments.indices.contains(flag+1), MacTool.named(CommandLine.arguments[flag+1]) != nil {
             showTool(CommandLine.arguments[flag+1])
@@ -139,8 +139,11 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func application(_ application:NSApplication, open urls:[URL]) {
-        guard let route = urls.lazy.compactMap(ToolEntry.route).first else { return }
-        showTool(route)
+        for url in urls {
+            guard let route = ToolEntry.route(url) else { continue }
+            showTool(route, review: MaintenanceReviewLink(url: url))
+            return
+        }
     }
 
     @objc func uninstallApp(_ pasteboard:NSPasteboard, userData:String?,
@@ -154,12 +157,13 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         showTool("apps")
     }
 
-    private func showTool(_ route:String) {
-        guard toolNavigation.open(route) else { return }
+    private func showTool(_ route:String, review: MaintenanceReviewLink? = nil) {
+        guard toolNavigation.open(route, review: review) else { return }
         requestedTool = route
         guard didLaunch else { return }
         showMainWindow()
-        NotificationCenter.default.post(name:.lumaOpenTool,object:route)
+        if let review { NotificationCenter.default.post(name: .lumaOpenTool, object: review) }
+        else { NotificationCenter.default.post(name: .lumaOpenTool, object: route) }
         if route == "apps", let selected = uninstallCandidate { PureMacToolSession.shared.reviewUninstall(selected) }
         uninstallCandidate = nil
         requestedTool = nil

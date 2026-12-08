@@ -150,6 +150,7 @@ struct AccountsHubView: View {
             DefaultClientSwitchView(book:book)
             Toggle("允许本机 Agent 读取已记录的额度和时间",isOn:$shareCachedQuotas)
                 .help("本机 MCP 或 CLI 可读取额度、记录时间及同客户端档案的配额建议。账号名称、登录邮箱和凭证只保留在账户页。")
+            RemoteQuotaView()
             AccountLocalQuotaView()
             #endif
         }

@@ -14,7 +14,7 @@ final class ToolProcess {
     private var cancelled = false
 
     func run(executable: URL, arguments: [String], prefixLimit: Int? = nil, discardErrors: Bool = false,
-             output: (@MainActor (String) -> Void)? = nil,
+             environment: [String: String] = [:], output: (@MainActor (String) -> Void)? = nil,
              input: FileHandle? = nil, completion: @escaping @MainActor (Result) -> Void) throws {
         guard process == nil else { throw CocoaError(.executableLoad) }
         let task = Process()
@@ -22,7 +22,7 @@ final class ToolProcess {
         task.executableURL = executable
         task.arguments = arguments
         task.environment = ["LC_ALL": "C", "LANG": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-                            "TMPDIR": FileManager.default.temporaryDirectory.path]
+                            "TMPDIR": FileManager.default.temporaryDirectory.path].merging(environment) { _, value in value }
         task.standardOutput = pipe
         task.standardError = discardErrors ? FileHandle.nullDevice : pipe as Any
         task.standardInput = input ?? FileHandle.nullDevice

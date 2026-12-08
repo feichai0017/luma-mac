@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct SessionLibraryView: View {
+    let openArchives: () -> Void
     @ObservedObject private var pins = SessionPins.shared
     @ObservedObject private var route = SessionRoute.shared
     @State private var recent: SessionTarget?
@@ -45,6 +46,9 @@ struct SessionLibraryView: View {
                         .accessibilityAddTraits(sessionProvider == i ? .isSelected : [])
                         .accessibilityIdentifier(["sessions.local.open","sessions.openCode.open","sessions.history.open"][i])
                 }
+                Spacer()
+                Button("归档管理", action: openArchives)
+                    .accessibilityIdentifier("sessions.archives")
             }
             if sessionProvider == 2 { SessionHistoryView() }
             else if sessionProvider == 1 { OpenCodeSessionsView() }

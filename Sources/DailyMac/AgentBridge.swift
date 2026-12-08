@@ -6,6 +6,7 @@ enum AgentBridge {
     typealias Object = [String: Any]
     private static let protocols = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     private static let tools: [(String,String,Object)] = [
+        ("luma_cleanup_result", "Read the locally recorded outcomes of a previously reviewed cleanup revision, including restored items. An empty result means no matching receipt was found. No paths are returned.", ["revision":["type":"string","pattern":"^[0-9a-f]{64}$"]]),
         ("luma_maintenance_review", "Explain maintenance eligibility by agent product, rank reviewable bytes and return a local review link. No file names or automatic selection.", ["product":["type":"string","enum":AgentProductRule.all.map(\.id)]]),
         ("luma_runtime", "Measure local agent process RSS and explicitly recorded timing, including sample coverage. No prompts, PIDs, or paths.", [:]),
         ("luma_worktrees", "Inspect a local Git checkout and its registered worktrees. Returns anonymous per-tree status, protections and measured dependency bytes. Remote references are local snapshots.", ["project":["type":"string"]]),
@@ -67,7 +68,7 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.13.0"], "capabilities":["tools":["listChanged":false],"prompts":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.14.0"], "capabilities":["tools":["listChanged":false],"prompts":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {
@@ -79,6 +80,7 @@ enum AgentBridge {
             return result(["tools": tools.map { name,description,properties -> Object in
                 var schema: Object = ["type":"object","properties":properties,"additionalProperties":false]
                 if ["luma_project_cost", "luma_worktrees", "luma_project_growth"].contains(name) { schema["required"] = ["project"] }
+                if name == "luma_cleanup_result" { schema["required"] = ["revision"] }
                 return ["name":name,"description":description,"inputSchema":schema,
                  "annotations":["readOnlyHint":true,"destructiveHint":false,"openWorldHint":false]]
             }])
@@ -90,6 +92,11 @@ enum AgentBridge {
             do {
                 let payload: Data
                 switch name {
+                case "luma_cleanup_result":
+                    guard let revision = args["revision"] as? String, MaintenanceReviewLink.validRevision(revision) else {
+                        return error(id,-32602,"Expected the candidateRevision from a maintenance review")
+                    }
+                    payload = try AgentMaintenanceQuery.cleanupResult(revision: revision)
                 case "luma_maintenance_review":
                     if let filter = args["product"], !(filter is String && AgentProductRule.all.contains(where: { $0.id == filter as? String })) {
                         return error(id,-32602,"Unknown product ID")

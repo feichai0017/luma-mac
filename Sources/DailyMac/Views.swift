@@ -95,7 +95,9 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenUsage)) { _ in go(.agents) }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenTool)) { notice in
-            if let route = notice.object as? String, toolNavigation.open(route) { go(.tools) }
+            if let link = notice.object as? MaintenanceReviewLink {
+                if toolNavigation.open("agent-review", review: link) { go(.tools) }
+            } else if let route = notice.object as? String, toolNavigation.open(route) { go(.tools) }
         }
         .sheet(isPresented:$searching) {
             WorkspaceSearch { destination in
@@ -153,19 +155,20 @@ struct RootView: View {
                             if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
                         }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }
                     }
-                case .sessions: SessionLibraryView()
+                case .sessions: SessionLibraryView {
+                    if toolNavigation.open("archived-sessions") { go(.tools) }
+                }
                 case .accounts: AccountsHubView()
                 case .artifacts:
                     VStack(alignment:.leading,spacing:16) {
                         Picker("盘点内容",selection:$artifactSection) {
-                            Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2); Text("工作树").tag(3); Text("维护建议").tag(4); Text("Codex 归档").tag(5)
-                        }.pickerStyle(.segmented).frame(maxWidth:650)
-                        if artifactSection == 0 { AgentArtifactsView() }
-                        else if artifactSection == 1 { LocalModelsView() }
-                        else if artifactSection == 2 { ProjectBuildReviewView() }
-                        else if artifactSection == 3 { WorktreeAuditView() }
-                        else if artifactSection == 4 { MaintenanceReviewView() }
-                        else { ArchivedSessionsView() }
+                            Text("缓存").tag(0); Text("项目产物").tag(1); Text("工作树").tag(2); Text("本地模型").tag(3)
+                        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:430)
+                            .accessibilityIdentifier("artifacts.scope")
+                        if artifactSection == 0 { MaintenanceReviewView() }
+                        else if artifactSection == 1 { ProjectBuildReviewView() }
+                        else if artifactSection == 2 { WorktreeAuditView() }
+                        else { LocalModelsView() }
                     }
                 case .connect: AgentConnectView()
                 case .care: CareCenterView()

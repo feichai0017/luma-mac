@@ -50,7 +50,7 @@ enum AgentArtifactFiles {
         var deadline = ProcessInfo.processInfo.systemUptime + 6
     }
 
-    static func snapshot(base: URL, rule: AgentArtifactRule, includeLargeFiles: Bool = false, budget: inout Budget) -> Snapshot? {
+    static func snapshot(base: URL, rule: AgentArtifactRule, includeLargeFiles: Bool = false, budget: inout Budget, checkOpenFiles: Bool = false) -> Snapshot? {
         let parts = rule.path.split(separator: "/")
         guard let name = parts.last else { return nil }
         let parent = openDir(base, components: Array(parts.dropLast()))
@@ -79,6 +79,13 @@ enum AgentArtifactFiles {
                 return
             }
             let type = metadata.st_mode & S_IFMT
+            if checkOpenFiles {
+                let path = base.appendingPathComponent(rule.path).path + relative
+                var pid: pid_t = 0
+                let count = proc_listpidspath(UInt32(PROC_ALL_PIDS), 0, path, UInt32(PROC_LISTPIDSPATH_EXCLUDE_EVTONLY),
+                                              &pid, Int32(MemoryLayout<pid_t>.size))
+                if count != 0 { result.safe = false }
+            }
             if rule.recyclable {
                 marks.append("\(relative.utf8.count):\(relative)|\(metadata.st_dev)|\(metadata.st_ino)|\(metadata.st_mode)|\(metadata.st_nlink)|\(metadata.st_size)|\(metadata.st_mtimespec.tv_sec).\(metadata.st_mtimespec.tv_nsec)|\(metadata.st_ctimespec.tv_sec).\(metadata.st_ctimespec.tv_nsec)")
             }

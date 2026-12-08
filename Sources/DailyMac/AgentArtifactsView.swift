@@ -4,42 +4,32 @@ import SwiftUI
 struct AgentArtifactsView: View {
     @State private var inventory: [AgentInventoryItem] = []
     @State private var artifacts: [AgentArtifact] = []
-    @State private var selected = Set<String>()
+    let initialRows: [AgentArtifact]
+    let initialProduct: String?
+    @Environment(\.dismiss) private var dismiss
     @State private var product = ""
-    @State private var candidatesOnly = false
     @State private var inventoryOpen = false
     @State private var workspace: URL?
     @State private var busy = false
     @State private var scanned = false
-    @State private var receipts: [AgentArtifactReceipt] = []
-    @State private var approval: Approval?
-
-    private struct Approval: Identifiable {
-        let id = UUID()
-        let items: [AgentArtifact]
-    }
-
-    private var choices: [AgentArtifact] { artifacts.filter { selected.contains($0.id) } }
     private var visible: [AgentArtifact] {
-        artifacts.filter { (product.isEmpty || $0.product == product) && (!candidatesOnly || $0.state == .selectable) }
+        artifacts.filter { (product.isEmpty || $0.product == product) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 15) {
-                Image(systemName: "externaldrive.badge.person.crop")
+                Image(systemName: "list.bullet.rectangle")
                     .font(.system(size: 29, weight: .light)).foregroundStyle(LumaTheme.mint)
                     .frame(width: 56, height: 56).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Agent 产物").font(.system(size: 23, weight: .semibold))
+                    Text("数据位置").font(.system(size: 23, weight: .semibold))
                     Text(scanned ? "本机发现 \(inventory.filter(\.detected).count) 款工具，已识别 \(artifacts.count) 处数据" : "检查本机工具写入的缓存、会话和项目文件")
                         .font(.callout).foregroundStyle(LumaTheme.secondary)
                 }
                 Spacer()
-                AgentCleanupHistoryButton { refresh() }.disabled(busy)
                 if busy { ProgressView().controlSize(.small) }
-                Button { refresh() } label: { Label("扫描", systemImage: "arrow.clockwise") }
-                    .buttonStyle(LumaButton(primary: true)).disabled(busy)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("review.locations.done")
             }
             DisclosureGroup(isExpanded: $inventoryOpen) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -70,27 +60,18 @@ struct AgentArtifactsView: View {
                         Text(item.name).tag(item.id)
                     }
                 }.labelsHidden().fixedSize()
-                Toggle("只看可清理", isOn: $candidatesOnly).toggleStyle(.checkbox)
             }.disabled(busy)
             if let workspace, scanned {
                 ProjectSessionFootprintView(root: workspace, locations: artifacts.filter { $0.source != "home" }.map(\.relativePath)).id(workspace.path + artifacts.map(\.signature).joined())
                 Text("项目扫描只检查当前文件夹中有明确工具归属的位置。").font(.caption).foregroundStyle(LumaTheme.secondary)
             }
             if scanned && visible.isEmpty {
-                Text(candidatesOnly ? "当前筛选下没有可清理的缓存。" : "当前筛选下未发现已知数据位置。")
+                Text("当前筛选下未发现已知数据位置。")
                     .font(.callout).foregroundStyle(LumaTheme.secondary).padding(.vertical, 8)
             }
             LazyVStack(spacing: 0) {
                 ForEach(visible) { item in
                     HStack(spacing: 11) {
-                        if item.state == .selectable {
-                            Toggle("选择 \(item.relativePath)", isOn: Binding(
-                                get: { selected.contains(item.id) },
-                                set: { if $0 { selected.insert(item.id) } else { selected.remove(item.id) } }
-                            )).labelsHidden().toggleStyle(.checkbox).disabled(busy)
-                        } else {
-                            Image(systemName: "lock").font(.caption).foregroundStyle(LumaTheme.secondary).frame(width: 16)
-                        }
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
                                 Text(inventory.first { $0.id == item.product }?.name ?? item.product).font(.callout.weight(.semibold))
@@ -129,38 +110,13 @@ struct AgentArtifactsView: View {
                     Divider()
                 }
             }
-            if !choices.isEmpty {
-                Button { approval = Approval(items: choices) } label: {
-                    Label("核对所选 \(choices.count) 项 · \(lumaBytes(choices.reduce(0) { $0 + $1.allocatedBytes }))", systemImage: "trash")
-                }.buttonStyle(LumaButton(primary: true)).disabled(busy)
-            }
-            ForEach(receipts) { receipt in
-                Label(receipt.message + " · " + String(receipt.id.split(separator: "|").last ?? ""),
-                      systemImage: receipt.moved ? "checkmark.circle" : "info.circle")
-                    .font(.caption).foregroundStyle(receipt.moved ? LumaTheme.mint : LumaTheme.secondary)
-            }
         }
         .padding(20)
-        .lumaGlassSurface(tint: LumaTheme.mint, radius: 20)
-        .task { if !scanned && !busy { refresh() } }
-        .sheet(item: $approval) { plan in
-            VStack(alignment: .leading, spacing: 16) {
-                Label("核对缓存", systemImage: "trash").font(.title2.weight(.semibold))
-                Text("共 \(plan.items.count) 项，\(lumaBytes(plan.items.reduce(0) { $0 + $1.allocatedBytes }))。移动后可在废纸篓找回。")
-                    .foregroundStyle(LumaTheme.secondary)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(plan.items) { row in
-                            Text("~/" + row.relativePath).font(.callout.monospaced()).textSelection(.enabled)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 230)
-                HStack {
-                    Spacer()
-                    Button("取消") { approval = nil }.keyboardShortcut(.cancelAction)
-                    Button("移入废纸篓") { approval = nil; move(plan.items) }.buttonStyle(LumaButton(primary: true))
-                }
-            }.padding(23).frame(minWidth: 510)
+        .task {
+            product = initialProduct ?? ""
+            artifacts = initialRows
+            inventory = await Task.detached(priority: .utility) { AgentArtifactScanner().inventory() }.value
+            scanned = true
         }
     }
 
@@ -176,7 +132,6 @@ struct AgentArtifactsView: View {
     private func refresh() {
         guard !busy else { return }
         let scanner = AgentArtifactScanner(workspace: workspace)
-        selected.removeAll()
         busy = true
         Task { @MainActor in
             let (found, rows) = await Task.detached(priority: .utility) { (scanner.inventory(), scanner.artifacts()) }.value
@@ -187,14 +142,4 @@ struct AgentArtifactsView: View {
         }
     }
 
-    private func move(_ items: [AgentArtifact]) {
-        guard !busy else { return }
-        busy = true
-        let scanner = AgentArtifactScanner()
-        Task { @MainActor in
-            receipts = await Task.detached(priority: .utility) { scanner.recycle(items) }.value
-            busy = false
-            refresh()
-        }
-    }
 }

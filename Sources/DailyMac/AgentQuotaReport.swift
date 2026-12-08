@@ -4,7 +4,8 @@ import Foundation
 /// subscription identity notes and Keychain entries never enter the export.
 enum AgentQuotaReport {
     static var sharedDefaults: UserDefaults {
-        UserDefaults(suiteName: Bundle.main.bundleIdentifier ?? "org.lumaworkbench.DailyMac") ?? .standard
+        if Bundle.main.bundleIdentifier != nil { return .standard }
+        return UserDefaults(suiteName: "org.lumaworkbench.DailyMac") ?? .standard
     }
     static let preference = "accountBook.shareQuotaWithAgents"
     private struct Book: Decodable {

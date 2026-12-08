@@ -144,9 +144,10 @@ struct MaintenanceScheduledResult: Codable {
 
     /// An overlapping interactive review shares the same in-flight scan; only
     /// products missing from that scan are measured afterward. No stale cache.
-    func foregroundReview() async throws -> MaintenanceReview.Snapshot {
-        let items = try await read(MaintenanceScheduleOptions.known, foreground: true)
-        return MaintenanceReview.summarize(items)
+    func foregroundReview(product: String? = nil) async throws -> MaintenanceReview.Snapshot {
+        let scope = product.map { Set([$0]) } ?? MaintenanceScheduleOptions.known
+        let items = try await read(scope, foreground: true)
+        return MaintenanceReview.summarize(items, product: product)
     }
 
     private func read(_ ids: Set<String>, foreground: Bool) async throws -> [AgentArtifact] {

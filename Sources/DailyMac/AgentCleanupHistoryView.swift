@@ -1,21 +1,23 @@
 import SwiftUI
 
 struct AgentCleanupHistoryButton: View {
+    var journal: AgentCleanupJournal = .standard
     var onDismiss: () -> Void
     @State private var open = false
 
     var body: some View {
         Button { open = true } label: { Label("清理记录", systemImage: "clock.arrow.circlepath") }
-            .buttonStyle(LumaButton()).sheet(isPresented: $open, onDismiss: onDismiss) {
+            .buttonStyle(LumaButton()).accessibilityIdentifier("recovery.open").sheet(isPresented: $open, onDismiss: onDismiss) {
                 VStack(alignment: .trailing, spacing: 12) {
-                    AgentCleanupHistoryView()
-                    Button("完成") { open = false }.keyboardShortcut(.cancelAction)
+                    AgentCleanupHistoryView(journal: journal)
+                    Button("完成") { open = false }.keyboardShortcut(.cancelAction).accessibilityIdentifier("recovery.done")
                 }.padding(20).frame(minWidth: 610, minHeight: 460)
             }
     }
 }
 
 struct AgentCleanupHistoryView: View {
+    var journal: AgentCleanupJournal = .standard
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entries: [AgentCleanupEntry] = []
     @State private var restoring: UUID?
@@ -56,7 +58,7 @@ struct AgentCleanupHistoryView: View {
                 ProgressView().controlSize(.small)
             } else if (onlyPending ? active : entries).isEmpty {
                 ContentUnavailableView(onlyPending ? "没有待放回的记录" : "还没有清理记录", systemImage: "archivebox",
-                    description: Text("从「Agent 产物」或「项目构建产物」移入废纸篓后，记录会显示在这里。"))
+                    description: Text("在「产物清理」移入废纸篓的项目会显示在这里。"))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 7) {
@@ -80,7 +82,7 @@ struct AgentCleanupHistoryView: View {
                                             restoring = row.id
                                             Task { await restore(row.id) }
                                         } label: { Label("放回", systemImage: "arrow.uturn.backward") }
-                                            .buttonStyle(LumaButton()).disabled(restoring != nil)
+                                            .buttonStyle(LumaButton()).disabled(restoring != nil).accessibilityIdentifier("recovery.restore." + row.id.uuidString)
                                     }
                                     Button {
                                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded = expanded == row.id ? nil : row.id }
@@ -106,7 +108,8 @@ struct AgentCleanupHistoryView: View {
 
     @MainActor private func reload() async {
         do {
-            let history = try await Task.detached(priority: .utility) { try AgentCleanupJournal.standard.history() }.value
+            let journal = self.journal
+            let history = try await Task.detached(priority: .utility) { try journal.history() }.value
             if !Task.isCancelled {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { entries = history.rows }
                 error = history.unreadable == 0 ? "" : "另有 " + String(history.unreadable) + " 条记录无法读取。"
@@ -118,7 +121,8 @@ struct AgentCleanupHistoryView: View {
     @MainActor private func restore(_ id: UUID) async {
         defer { restoring = nil }
         do {
-            try await Task.detached(priority: .userInitiated) { try AgentCleanupJournal.standard.restore(id: id) }.value
+            let journal = self.journal
+            try await Task.detached(priority: .userInitiated) { try journal.restore(id: id) }.value
             await reload()
         } catch { self.error = error.localizedDescription }
     }

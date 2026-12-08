@@ -65,3 +65,10 @@ IDE 或定时任务如支持自定义 CLI 可执行文件，可点「复制供 I
 栖光只在选择记录中保存档案 ID 与客户端路径。首次确认的官方身份保存在本机账号偏好中。原有 shell alias、显式指定的 CLI 可执行文件和从 Finder 打开的桌面客户端遵循各自的配置。使用 `command -v codex`、`command -v claude` 或 `command -v opencode` 可检查当前 shell 的命令解析结果。
 
 常规回归运行 `bash Scripts/test-default-clients.sh`。已安装三款 CLI 时可增加 `--native`，并通过 `OPENCODE_BIN`、`CODEX_BIN`、`CLAUDE_BIN` 指定可执行文件。此测试在独立 HOME 中使用合成 API Key，并禁用网络和钥匙串服务。真实订阅的登录与账单需在官方客户端授权。[Codex 登录与凭证存储](https://developers.openai.com/codex/auth/) · [Claude Code 多账户](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts) · [OpenCode 账号命令](https://opencode.ai/docs/cli/providers/)
+
+
+## 查看另一台 Mac 的额度
+
+在提供额度的 Mac 上安装当前栖光 Cask，打开账户页的「另一台 Mac 的额度」，启用 SSH 匿名额度共享。在读取额度的 Mac 上展开同一面板，输入已经配置好主机信任和免交互登录的 SSH 主机别名或 `user@host`，点「读取远端额度」。远端 SSH 用户应为开启共享的 macOS 用户。
+
+共享内容包括提供商、额度数值、单位、窗口和更新时间。每次读取使用 SSH 执行 `/opt/homebrew/bin/luma-mac-cli agent shared-quota --json`，显示远端已记录的快照。远端关闭开关后，下次读取会显示共享已关闭。此开关与本机 Agent 的 MCP 共享独立。
