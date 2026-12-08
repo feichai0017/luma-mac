@@ -4,13 +4,17 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 栖光是面向 macOS 的开源日常管家。单击菜单栏的四角星即可查看 CPU、内存、可用磁盘、电量、网络和 Agent 用量，也可以直接扫描空间或打开文件夹空间构成。关闭主窗口后四角星继续可用。在面板右下角点「退出栖光」可退出进程，左下角可选择登录时启动。
 
-<img src="docs/overview.jpg" alt="栖光总览的扫描入口、磁盘容量仪表与三个可自定义的工作区入口" width="950">
+<img src="docs/overview.jpg" alt="栖光总览的磁盘扫描和容量仪表，以及五款 Agent 的月历、热图和每日 Token" width="950">
+
+## 首页的 Agent 使用日历
+
+在「总览」点一天，查看 Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 的使用记录。色点表示该日有证据。点客户端可查看当天各模型的四类 Token，或切到「26 周」浏览半年的活动。菜单栏直接显示今天的统计。点「近期用量」查看 7 天或 30 天的模型、Token 和已记录费用。账号页能查看后台发现和独立登录档案的用量。已接入 MCP 的 Agent 也可以回答「上周五我用了哪些 Agent？」。[数据来源和读数](docs/agent-usage-calendar.md) · [0.15 新版说明](docs/release-0.15.0.md)
 
 ## 让 Agent 查这台 Mac
 
 在已接入栖光的客户端里问「Codex 哪些缓存可以清？」。Agent 会列出可复核的空间、保留原因和一个本机链接。打开链接，在栖光勾选并确认要移入废纸篓的项目。回到对话后，可让 Agent 核对这次的清理回执。支持 MCP 提示的客户端可直接选用 `luma_cleanup_review`；查项目增长、成本或账号与运行状态，可选 `luma_project_review`、`luma_agent_health`。[维护流程与命令](docs/agent-artifacts.md)
 
-菜单栏的「维护建议」和侧栏的「产物清理 → 缓存」共用同一复核页。先看可选项目，需要时再展开保留原因、数据位置、规则和定时复查。「解读这次检查」会展示规则摘要；在支持中文且系统模型就绪的 Mac 上，点「用 Apple Intelligence 解读」即可生成文字，也可选自己的本机 Ollama 模型。[新版本说明](docs/release-0.14.0.md)
+菜单栏的「维护建议」和侧栏的「产物清理 → 缓存」共用同一复核页。先看可选项目，需要时再展开保留原因、数据位置、规则和定时复查。「解读这次检查」会展示规则摘要；在支持中文且系统模型就绪的 Mac 上，点「用 Apple Intelligence 解读」即可生成文字，也可选自己的本机 Ollama 模型。[0.14 维护功能说明](docs/release-0.14.0.md)
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |
@@ -58,7 +62,7 @@ Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的�
 
 | 页面 | 可以做什么 |
 | --- | --- |
-| 用量分析 | 按 7 天或 30 天查看 Codex、Claude Code、OpenCode 的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。DeepSeek Harness 的本机会话累计单列。工具调用页统计所选时段内可读取的 MCP、Skill 和工具频次。 |
+| 用量分析 | 按 7 天或 30 天查看五款 Agent 有计量依据的 Token、缓存、模型和提供商。可悬停或点按日期查看输入、缓存和输出，也可以用左右键逐日查看。费用只计入账本明确记录的 USD。可单独展开本机转发和托管 CPA 的用量回执。工具调用页统计所选时段内可读取的 MCP、Skill 和工具频次。 |
 | 会话库 | 可开启会话全文索引，搜索留存在磁盘上的历史记录并定位原文，关闭可删除本地索引。搜索 Codex、Claude Code 和 OpenCode 会话。可预览近期对话，复制恢复命令或从预览在终端恢复。三种来源均可从头分页阅读，按正文、工具参数或错误查找、定位到命中页、按项目分组、固定会话或导出 Markdown。 |
 | 产物清理 | 查看 15 款工具的安装、本机数据和所选项目的占用。已审核的缓存可逐项移至废纸篓。选中项目后可另行审阅构建目录中的大体积 ISO 和归档。跨项目视图按会话路径与文件身份关联产物，并对共享空间去重。模型盘点识别 Ollama、Hugging Face 和 LM Studio，按文件身份去重。 |
 | 账户与配额 | 可从账户页绑定默认终端账号，也可为每个账户单独登录或定时刷新。Codex 查询官方客户端，Claude Code 接收会话配额事件，Kimi、MiniMax、DeepSeek、OpenRouter 和 OpenAI 使用各自的接口，GitHub 展示个人 AI Credits 账单。Cursor、Gemini CLI、Antigravity、Kiro、Warp、OpenCode Go 与 Factory Droid 也可连接各自的账号数据源。API 凭证保存在本机钥匙串，可将常用账户分别固定到菜单栏并查看额度和告警。 |
@@ -78,7 +82,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.14.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.15.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -107,7 +111,7 @@ luma-mac-cli agent project-cost --json --project "$PWD" --period month
 luma-mac-cli mcp
 ```
 
-可查询的 13 个只读工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota`、`luma_project_cost`、`luma_project_growth`、`luma_maintenance_review`、`luma_runtime`、`luma_worktrees`、`luma_account_advice` 和 `luma_cleanup_result`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
+可查询的 15 个只读工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota`、`luma_project_cost`、`luma_project_growth`、`luma_maintenance_review`、`luma_runtime`、`luma_worktrees`、`luma_account_advice`、`luma_cleanup_result`、`luma_activity_calendar` 和 `luma_client_status`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
 
 ## 构建
 

@@ -6,6 +6,8 @@ enum AgentBridge {
     typealias Object = [String: Any]
     private static let protocols = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     private static let tools: [(String,String,Object)] = [
+        ("luma_activity_calendar", "Read evidence of local AI activity by civil day, including active clients without token counts. Uses the Mac time zone. Omit period for the current month. Pass YYYY-MM, YYYY-MM-DD for that day’s measured models and token buckets, or 26w for 182 local dates and per-client state and token arrays in the same order. Observe coverage before interpreting empty days.", ["period":["type":"string","pattern":"^(26w|[0-9]{4}-[0-9]{2}(-[0-9]{2})?)$"]]),
+        ("luma_client_status", "Read opt-in, cached, anonymous observations from the Mac's background Agent discovery. Includes selection, installation, login evidence and observation times. Does not query credentials or launch clients.", [:]),
         ("luma_cleanup_result", "Read the locally recorded outcomes of a previously reviewed cleanup revision, including restored items. An empty result means no matching receipt was found. No paths are returned.", ["revision":["type":"string","pattern":"^[0-9a-f]{64}$"]]),
         ("luma_maintenance_review", "Explain maintenance eligibility by agent product, rank reviewable bytes and return a local review link. No file names or automatic selection.", ["product":["type":"string","enum":AgentProductRule.all.map(\.id)]]),
         ("luma_runtime", "Measure local agent process RSS and explicitly recorded timing, including sample coverage. No prompts, PIDs, or paths.", [:]),
@@ -18,7 +20,7 @@ enum AgentBridge {
         ("luma_project_growth", "Read previously observed space changes for one tracked project. Includes baseline and coverage. Never enrolls a project or starts a scan.", ["project":["type":"string"], "days":["type":"integer","enum":[1,7,30]]]),
         ("luma_project_cost", "Read local AI cost totals for one absolute project directory. Separates recorded USD, estimated USD and unpriced events.", ["project":["type":"string"], "period":["type":"string","enum":["week","30d","month"]]]),
         ("luma_calls", "Get bounded 7-day counts of local tool, Skill, and MCP invocations. No prompts, arguments, or results are returned.", [:]),
-        ("luma_usage", "Read local token and recorded cost totals, grouped by day, model, and source.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":["codex","claude","opencode"]]])
+        ("luma_usage", "Read local usage by day, provider, model and client. Coverage distinguishes dated activity from measured tokens and records without prices. dsh is an alias for harness. Set basis=gateway to inspect the retained proxy and CPA receipts independently of sessions. Source filtering applies to sessions only.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":UsageAnalyticsSource.allCases.map(\.rawValue) + ["dsh"]],"basis":["type":"string","enum":["sessions","gateway"]]])
     ]
     static func run() async -> Int32 {
         let limit = 128 * 1024
@@ -68,7 +70,7 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.14.0"], "capabilities":["tools":["listChanged":false],"prompts":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.15.0"], "capabilities":["tools":["listChanged":false],"prompts":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {
@@ -92,6 +94,12 @@ enum AgentBridge {
             do {
                 let payload: Data
                 switch name {
+                case "luma_activity_calendar":
+                    guard args["period"] == nil || args["period"] is String else { return error(id, -32602, "Expected 26w, YYYY-MM or YYYY-MM-DD") }
+                    do { payload = try await AgentActivityQuery.calendarPayload(period: args["period"] as? String) }
+                    catch AgentActivityQuery.InvalidDate.invalid { return error(id, -32602, "Expected a past or current local date or month") }
+                case "luma_client_status":
+                    payload = try AgentActivityQuery.connections()
                 case "luma_cleanup_result":
                     guard let revision = args["revision"] as? String, MaintenanceReviewLink.validRevision(revision) else {
                         return error(id,-32602,"Expected the candidateRevision from a maintenance review")
@@ -137,12 +145,16 @@ enum AgentBridge {
                     payload = try encoder.encode(CallActivity.report(detailLimit:100))
                 case "luma_usage":
                     let days = args["days"] as? Int ?? 7
-                    let source = (args["source"] as? String).flatMap(UsageAnalyticsSource.init(rawValue:))
-                    guard args["days"] == nil || (args["days"] as? Int == days && [7,30].contains(days)), args["source"] == nil || source != nil else { return error(id,-32602,"Unsupported days or source") }
-                    let report = try await UsageLedger.shared.report(days:days,source:source,detailLimit:48)
-                    let encoder = JSONEncoder()
-                    encoder.dateEncodingStrategy = .iso8601
-                    payload = try encoder.encode(report)
+                    let basis = args["basis"] as? String ?? "sessions"
+                    let source = (args["source"] as? String).flatMap(AgentActivityQuery.source)
+                    if let raw = args["days"] {
+                        guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                              n.doubleValue == Double(days), [7, 30].contains(days) else { return error(id, -32602, "Expected 7 or 30 days") }
+                    }
+                    guard args["basis"] == nil || (args["basis"] is String && ["sessions", "gateway"].contains(basis)),
+                          args["source"] == nil || (source != nil && basis == "sessions")
+                    else { return error(id, -32602, "Expected session source or gateway ledger") }
+                    payload = try await AgentActivityQuery.usage(days: days, source: source, basis: basis)
                 default:
                     let disk = try FileManager.default.homeDirectoryForCurrentUser.resourceValues(forKeys:[.volumeAvailableCapacityKey,.volumeTotalCapacityKey])
                     var info: Object = [:]

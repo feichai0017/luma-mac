@@ -1,15 +1,16 @@
 # 栖光与三款 Agent 管理工具的功能对照
 
-2026 年 12 月 8 日核对。栖光以 0.14.0 桌面版源码为准。上游分别使用 AIUsage 0.17.0、Gargantua 0.5.2 和 CleanMyAgent 0.3.0 预发布版。下表的「已覆盖」对应左栏写明的具体操作。「部分覆盖」同时列出可用入口和差距。「待做」表示栖光尚无该操作入口。此前的系统清理、卸载、云端回收和系统防护对照仍见[桌面功能表](../FEATURES.md)。[AIUsage 发行版](https://github.com/sylearn/AIUsage/releases/tag/v0.17.0) · [Gargantua 发行版](https://github.com/inceptyon-labs/gargantua/releases/tag/v0.5.2) · [CleanMyAgent 预发布版](https://github.com/romainsimon/CleanMyAgent/releases/tag/v0.3.0)
+2026 年 12 月 8 日核对。栖光以 0.15.0 桌面版源码为准。上游分别使用 AIUsage 0.17.0、Gargantua 0.5.2 和 CleanMyAgent 0.3.0 预发布版。下表的「已覆盖」对应左栏写明的具体操作。「部分覆盖」同时列出可用入口和差距。「待做」表示栖光尚无该操作入口。此前的系统清理、卸载、云端回收和系统防护对照仍见[桌面功能表](../FEATURES.md)。[AIUsage 发行版](https://github.com/sylearn/AIUsage/releases/tag/v0.17.0) · [Gargantua 发行版](https://github.com/inceptyon-labs/gargantua/releases/tag/v0.5.2) · [CleanMyAgent 预发布版](https://github.com/romainsimon/CleanMyAgent/releases/tag/v0.3.0)
 
 ## AIUsage
 
 | 操作 | 栖光覆盖 | 能做什么，以及边界在哪里 |
 | --- | --- | --- |
-| 查看多账号额度，切换编码客户端 | 部分覆盖 | 「账户与配额」支持独立数据源、按账号刷新、阈值提醒及菜单栏显示。Codex 和 Claude Code 的启动器可以切换独立登录档案。至少两份观测处于最近 15 分钟、窗口仍有效且覆盖一致时，栖光可比较各档案最低的剩余比例。OpenCode 按版本选择独立档案或原生账号，Go 订阅配额与 CLI 登录分别核对。提供商未给出的额度、重置时间或计费字段会影响可比较范围。[账号与真实来源](accounts.md) |
+| 查看多账号额度，切换编码客户端 | 部分覆盖 | 「账户与配额」支持独立数据源、按账号刷新、阈值提醒及菜单栏显示。Antigravity 可选择官方 CLI 的当前模型组额度，或使用已授权 Google 来源的五小时与每周额度。Codex 和 Claude Code 的启动器可以切换独立登录档案。至少两份观测处于最近 15 分钟、窗口仍有效且覆盖一致时，栖光可比较各档案最低的剩余比例。OpenCode 按版本选择独立档案或原生账号，Go 订阅配额与 CLI 登录分别核对。提供商未给出的额度、重置时间或计费字段会影响可比较范围。[账号与真实来源](accounts.md) |
 | 会话搜索、恢复、工具目录、用量分析 | 已覆盖 | 在三客户端的本地历史中检索正文、工具参数和错误，可恢复会话；项目 MCP 与 Skill 支持来源审阅、登记、撤销及调用覆盖分析；按项目、模型查看用量和有价格依据的费用。三者的账单与日志格式决定可读字段。[会话](session-history.md) · [工具目录和调用覆盖](agent-artifacts.md) |
+| 按日、客户端、模型和计量来源查看用量 | 已覆盖 | 首页、菜单栏和 MCP 共用五款客户端的使用证据。首页可切换月历与 26 周视图，点一天、一个客户端可查看逐模型的四类 Token。「用量分析」可查看最近 7/30 天的模型、提供商和计量覆盖，另列本机代理与托管 CPA 回执。OpenCode 支持早期 JSON 和两代 SQLite 会话格式，迁移的同一条消息只计一次。能归属的隔离档案提供本地账号用量，共用日志保留为未归属。缺少逐次计量、实际账单和不透明存储时均显示相应限制。[数据来源与口径](agent-usage-calendar.md) · [AIUsage 四客户端热力图](https://github.com/sylearn/AIUsage/blob/v0.17.0/AIUsage/Views/DashboardView.swift#L115-L139) |
 | 三客户端共用上游、请求间热切换 | 已覆盖 | 本机网关按所选方案分发上游，在每次请求开始时锁定节点，支持菜单栏切换、逐请求计量和自定义费率。原生转发按匹配协议运行，额外的协议转换可配置 LiteLLM。客户端直接使用官方登录时，切换档案在下次通过启动器启动时生效。[网关与计量](gateway-pool.md) · [协议转换](litellm-connector.md) |
-| 运行 CPA、发现模型和查看账号池归属 | 部分覆盖 | 可连接已有环回实例，或校验、安装、升级、回滚并启动官方 CPA。在托管实例内可以发起 Codex、Claude 授权；管理队列给出账号索引时可显示实际执行节点。AIUsage 另有 CPA 官方提供商插件管理、兼容 API 上游向导，以及按协议展示并分发模型的目录。[栖光托管 CPA](gateway-pool.md) · [上游 CPA 设计](https://github.com/sylearn/AIUsage/blob/v0.17.0/docs/CLIPROXYAPI_INTEGRATION_DESIGN.md) |
+| 运行托管 CPA、查询协议模型、配置上游及管理官方插件 | 已覆盖 | 可连接已有环回实例，或校验、安装、升级、回滚并启动官方 CPA。在托管实例内可以发起 Codex、Claude 授权；管理队列给出账号索引时可显示实际执行节点。可在停机时编辑 OpenAI 兼容上游，保存后下次启动生效。在托管实例可浏览、安装或移除官方商店提供商插件。发布前通过官方 v8.1.18 读取了 57 个提供商条目，并在隔离实例核对删除与重启保留。在线安装遇到 GitHub 限流，下载后的真实插件加载仍待核验。模型目录分别读取 Codex、Claude、OpenAI 与 Gemini 协议清单，保留实际 ID 和端点。[栖光托管 CPA](gateway-pool.md) · [上游 CPA 设计](https://github.com/sylearn/AIUsage/blob/v0.17.0/docs/CLIPROXYAPI_INTEGRATION_DESIGN.md) |
 | 账号中心向 CPA 同步凭据、批量迁移 | 部分覆盖 | 启动栖光托管 CPA 后，可选取最多 32 个 Codex 或 Antigravity 标准 CPA 账号导出 JSON。逐项预览重复、已存在、身份冲突和格式错误，勾选后只写入所选副本，失败项可以单独重试。AIUsage 另支持把账号中心已验证的客户端凭据直接复制到 CPA；栖光当前需用户提供导出文件，首次授权仍在客户端或 CPA 中完成。[导入实现](../Sources/DailyMac/CPAImport.swift) · [上游同步与导入语义](https://github.com/sylearn/AIUsage/blob/v0.17.0/docs/CLIPROXYAPI_INTEGRATION_DESIGN.md) |
 | 另一台 Mac 查看主机额度 | 已覆盖 | 在远端「另一台 Mac 的额度」开启共享，再在本机用受信任的 SSH 连接读取匿名快照。包括供应商、观测时间、可用计量、部分窗口及重置时间，最多 40 份档案、每份 8 项计量。主机需启用远程登录并安装 Apple Silicon Cask，连接需能免交互登录。AIUsage 使用地址、端口与共享令牌，栖光使用系统 SSH。[栖光读取器](../Sources/DailyMac/RemoteQuota.swift) · [AIUsage 远程设置](https://github.com/sylearn/AIUsage/blob/v0.17.0/AIUsage/Views/SettingsView%2BRemote.swift) |
 | Claude Desktop 及其他桌面客户端 | 部分覆盖 | 栖光可准备 Claude Desktop 的官方第三方网关配置、模型显示名与 1M 选项，保存恢复点并检查外部编辑。最终导入、退出和重开由用户在官方应用执行。AIUsage 还列有独立的 Claude Science 工作区，栖光没有该运行模式。[栖光 Desktop 配置](claude-desktop-gateway.md) · [上游产品范围](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) |
@@ -23,7 +24,7 @@
 | 清理系统和开发工具遗留文件，查看磁盘分布 | 已覆盖 | 内置工具箱提供扫描、应用卸载与残留检查、重复文件和相似照片、目录空间查看、开发缓存与软件更新。各工具支持的路径、更新来源和可执行操作见功能明细。[栖光工具箱](../FEATURES.md) · [上游模块](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#features) |
 | 解释 Agent 产物并按安全状态清理 | 部分覆盖 | 栖光按产品汇总可审阅字节、保留原因及部分统计。可预览、启停、更新、移除自己的 YAML 规则，核对来源声明、版本及文件 SHA-256。规则适用范围为指定的产品缓存目录，支持只统计或人工复核、回收与放回。Gargantua 规则格式及按类别组合清理配置另有约定，两套规则需分别编写。[栖光规则格式](maintenance-rules.md) · [上游用户规则](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#your-own-rules) |
 | 用 AI 解读扫描结果 | 部分覆盖 | 打开「解读这次检查」即可读到规则摘要。在系统模型就绪且支持中文的 macOS 26 及以上，可用 Apple Intelligence 一键生成文字，也可选本机 Ollama 模型。解读只接收产品及三项汇总数值。Gargantua 另有 MLX 和可选云端引擎。[栖光解读实现](../Sources/DailyMac/MaintenanceExplanation.swift) · [上游解释引擎](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#configuration) |
-| 从外部 Agent 查询和执行维护 | 部分覆盖 | 栖光通过 stdio 提供 13 个只读工具与 3 个提示。可查询各类本机观测、取得本轮维护的版本化链接，让用户在原生窗口确认，再按该轮标识查询回收、放回等收据状态。Gargantua 另有直接接受结果 ID 的清理工具及可选 SSE 通道。[栖光维护流程](agent-artifacts.md#在-mcp-中审阅维护建议) · [上游 MCP](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#mcp-server) |
+| 从外部 Agent 查询和执行维护 | 部分覆盖 | 栖光通过 stdio 提供 15 个只读工具与 4 个提示。可查询各类本机观测、取得本轮维护的版本化链接，让用户在原生窗口确认，再按该轮标识查询回收、放回等收据状态。Gargantua 另有直接接受结果 ID 的清理工具及可选 SSE 通道。[栖光维护流程](agent-artifacts.md#在-mcp-中审阅维护建议) · [上游 MCP](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#mcp-server) |
 | 定时后台检查 | 部分覆盖 | 菜单栏运行时可按所选时段和产品每日复查一次，候选字节达到用户设置的阈值后提示复核。工具箱另有自己的定期扫描。Gargantua 还支持独立 launchd/cron 计划、自选清理配置、跳过电池供电及定时模型审阅。[栖光每日复查](../Sources/DailyMac/MaintenanceSchedule.swift) · [上游定时功能](https://github.com/inceptyon-labs/gargantua/blob/v0.5.2/README.md#features) |
 
 ## CleanMyAgent

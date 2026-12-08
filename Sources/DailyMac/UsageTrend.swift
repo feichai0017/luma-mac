@@ -28,7 +28,7 @@ struct UsageTrend: View {
                 HStack {
                     if let day {
                         Text(day.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
-                        Text("\(day.amounts.total.formatted()) Token").foregroundStyle(LumaTheme.lavender)
+                        Text(day.amounts.events > 0 ? "\(day.amounts.total.formatted()) Token" : "缺少逐次计量").foregroundStyle(LumaTheme.lavender)
                             .accessibilityIdentifier("usage.trend.total")
                     } else {
                         Text("每日用量")
@@ -48,7 +48,7 @@ struct UsageTrend: View {
                         HStack(spacing: 5) {
                             Circle().fill(part.color).frame(width: 7, height: 7)
                             Text(part.name)
-                            if let day {
+                            if let day, day.amounts.events > 0 {
                                 Text(day.amounts[keyPath: part.field], format: .number.notation(.compactName))
                                     .foregroundStyle(LumaTheme.text).monospacedDigit()
                                     .accessibilityLabel(String(day.amounts[keyPath: part.field]))
@@ -74,7 +74,7 @@ struct UsageTrend: View {
                     .foregroundStyle(part.color.gradient)
                     .opacity(day == nil || day?.id == bucket.id ? 1 : 0.48)
                     .accessibilityLabel("\(bucket.date.formatted(date: .abbreviated, time: .omitted)) \(part.name)")
-                    .accessibilityValue(String(bucket.amounts[keyPath: part.field]))
+                    .accessibilityValue(bucket.amounts.events > 0 ? String(bucket.amounts[keyPath: part.field]) : "缺少逐次计量")
             }
         }
         .chartXAxis {

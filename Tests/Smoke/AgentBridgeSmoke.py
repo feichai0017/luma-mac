@@ -26,13 +26,20 @@ lines = [
     request(21, "tools/call", {"name":"luma_cleanup_result","arguments":{"revision":"wrong"}}),
     request(22, "tools/call", {"name":"luma_cleanup_result","arguments":{"revision":"0"*64}}),
     request(23, "prompts/get", {"name":"luma_cleanup_review","arguments":{"product":"codex"}}),
+    request(24, "tools/call", {"name":"luma_activity_calendar","arguments":{"period":"2025-02-30"}}),
+    request(25, "tools/call", {"name":"luma_activity_calendar","arguments":{"period":"2025-02-02"}}),
+    request(26, "tools/call", {"name":"luma_client_status"}),
+    request(27, "tools/call", {"name":"luma_usage","arguments":{"source":"dsh","days":7}}),
+    request(28, "tools/call", {"name":"luma_usage","arguments":{"basis":"gateway"}}),
+    request(30, "tools/call", {"name":"luma_activity_calendar","arguments":{"period":"26w"}}),
+    request(29, "tools/call", {"name":"luma_usage","arguments":{"basis":"gateway","source":"codex"}}),
 ]
-result = subprocess.run([sys.argv[1],"mcp"], input="\n".join(lines)+"\n",text=True,capture_output=True,timeout=20,check=True)
+result = subprocess.run([sys.argv[1],"mcp"], input="\n".join(lines)+"\n",text=True,capture_output=True,timeout=45,check=True)
 rows = [json.loads(line) for line in result.stdout.splitlines()]
 assert len(rows) == len(lines) - 1
 assert [r["error"]["code"] for r in rows[:3]] == [-32700, -32700, -32002]
 assert rows[3]["result"]["protocolVersion"] == "2025-06-18"
-assert {r["name"] for r in rows[4]["result"]["tools"]} == {"luma_inventory","luma_storage","luma_usage","luma_artifacts","luma_calls","luma_quota","luma_project_cost","luma_maintenance_review","luma_account_advice","luma_runtime","luma_worktrees","luma_project_growth","luma_cleanup_result"}
+assert {r["name"] for r in rows[4]["result"]["tools"]} == {"luma_inventory","luma_storage","luma_usage","luma_artifacts","luma_calls","luma_quota","luma_project_cost","luma_maintenance_review","luma_account_advice","luma_runtime","luma_worktrees","luma_project_growth","luma_cleanup_result","luma_client_status","luma_activity_calendar"}
 assert all(r["annotations"]["readOnlyHint"] for r in rows[4]["result"]["tools"])
 storage = json.loads(rows[5]["result"]["content"][0]["text"])
 assert storage["totalBytes"] >= storage["availableBytes"] >= 0
@@ -47,11 +54,24 @@ assert isinstance(advice["sharing"],bool) and isinstance(advice["clients"],list)
 review=json.loads(rows[16]["result"]["content"][0]["text"])
 assert len(review["candidateRevision"]) == 64 and all(row["id"] == "opencode" for row in review["products"])
 assert rows[3]["result"]["capabilities"]["prompts"]["listChanged"] is False
-assert {item["name"] for item in rows[17]["result"]["prompts"]} == {"luma_project_review","luma_agent_health","luma_cleanup_review"}
+assert {item["name"] for item in rows[17]["result"]["prompts"]} == {"luma_project_review","luma_agent_health","luma_cleanup_review","luma_usage_review"}
 assert rows[18]["result"]["messages"][-1]["content"]["type"] == "resource"
 assert all(row["error"]["code"] == -32602 for row in rows[19:22])
 receipt=json.loads(rows[22]["result"]["content"][0]["text"])
 assert receipt["revision"]=="0"*64 and receipt["recordedItems"]==0 and receipt["recordedPhases"]=={}
 assert json.loads(rows[23]["result"]["messages"][-1]["content"]["resource"]["text"])=={"product":"codex"}
 assert "product=opencode" in review["nextAction"] and review["candidateRevision"] in review["nextAction"]
-print("PASS stdio handshake, 13 read-only tools, local storage, invalid inputs, oversize recovery, notification silence")
+print("PASS stdio handshake, 15 read-only tools, local storage, invalid inputs, oversize recovery, notification silence")
+
+assert rows[24]["error"]["code"] == -32602
+calendar=json.loads(rows[25]["result"]["content"][0]["text"])
+assert [d["date"] for d in calendar["days"]]==["2025-02-02"]
+assert {c["source"] for c in calendar["days"][0]["sources"]}=={"codex","claude","opencode","antigravity","harness"}
+assert isinstance(json.loads(rows[26]["result"]["content"][0]["text"])["sharing"],bool)
+assert json.loads(rows[27]["result"]["content"][0]["text"])["coverage"][0]["source"]=="harness"
+
+assert rows[28]["result"].get("isError") != True and rows[-1]["error"]["code"] == -32602
+heat=json.loads(rows[-2]["result"]["content"][0]["text"])
+assert len(heat["dates"])==182 and len(heat["series"])==5
+assert all(len(s["states"])==len(s["tokens"])==182 for s in heat["series"])
+assert "modelDetails" in calendar["days"][0]

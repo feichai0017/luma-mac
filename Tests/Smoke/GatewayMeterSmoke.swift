@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 @main struct GatewayMeterSmoke {
     static func main() async throws {
@@ -46,6 +47,7 @@ import Foundation
         try await journal.append(r)
         let rows = try await journal.recent()
         precondition(rows.count == 1 && rows[0].id == r.id && rows[0].identity == id)
+        try await aggregateQA(root: URL(fileURLWithPath: CommandLine.arguments[1]))
         let saved = String(decoding:try JSONEncoder().encode(rows),as:UTF8.self)
         precondition(!saved.contains("private content") && !saved.contains("fixture-secret"))
         var chat = meter(.openRouter)
@@ -76,6 +78,59 @@ import Foundation
         if CommandLine.arguments.count == 4 {
             try await releaseQA(URL(fileURLWithPath:CommandLine.arguments[2]),port:UInt16(CommandLine.arguments[3])!)
         }
+    }
+
+    static func aggregateQA(root: URL) async throws {
+        let file = root.appendingPathComponent("aggregate.sqlite3")
+        let after = Date(timeIntervalSince1970: 1_798_289_422), before = after.addingTimeInterval(-31 * 86_400)
+        let absent = try GatewayUsageReport.read(days: 7, databaseURL: file, now: after)
+        precondition(!absent.available && !FileManager.default.fileExists(atPath: file.path))
+        let journal = GatewayJournal(url: file)
+        func receipt(_ cpa: Bool, input: Int?, output: Int?, real: Double?, estimate: Double?) -> GatewayReceipt {
+            var r = GatewayReceipt(identity: nil, provider: nil, track: .messages, requested: "PRIVATE-MARKER")
+            r.started = after
+            r.fromCPA = cpa
+            r.input = input
+            r.output = output
+            r.reportedUSD = real
+            r.estimatedUSD = estimate
+            r.cpaAccount = "PRIVATE-ACCOUNT"
+            return r
+        }
+        let a = receipt(false, input: 8, output: 2, real: 0, estimate: 0.5)
+        try await journal.append(a)
+        try await journal.append(a)
+        try await journal.append(receipt(false, input: 10, output: nil, real: nil, estimate: nil))
+        var dated = receipt(false, input: 100, output: 20, real: 7, estimate: nil)
+        dated.started = before
+        try await journal.append(dated)
+        var mid = receipt(true, input: 5, output: 9, real: nil, estimate: 0.125)
+        mid.started = after.addingTimeInterval(-12 * 86_400)
+        try await journal.append(mid)
+        var failure = receipt(true, input: 99, output: 77, real: nil, estimate: nil)
+        failure.complete = false
+        try await journal.append(failure)
+        let all = try GatewayUsageReport.read(days: 30, databaseURL: file, now: after)
+        let local = all.sources.first { $0.source == .localProxy }!, cpa = all.sources.first { $0.source == .managedCPA }!
+        precondition(all.available && !all.partial && local.requests == 2 && local.meteredRequests == 1 &&
+                     local.tokens == 10 && local.reportedUSD == 0 && local.estimatedUSD == nil && local.unpricedRequests == 1)
+        precondition(cpa.requests == 2 && cpa.meteredRequests == 1 && cpa.tokens == 14 && cpa.estimatedUSD == 0.125 && cpa.reportedUSD == nil)
+        let week = try GatewayUsageReport.read(days: 7, databaseURL: file, now: after)
+        precondition(week.sources.last?.requests == 1 && week.sources.last?.tokens == nil)
+        let exported = String(decoding: try JSONEncoder().encode(all), as: UTF8.self)
+        precondition(!exported.contains("PRIVATE") && !exported.contains(a.id.uuidString))
+        // Simulate malformed and over-retention input without generating thousands of disk syncs.
+        var opened: OpaquePointer?
+        precondition(sqlite3_open(file.path, &opened) == SQLITE_OK)
+        defer { sqlite3_close(opened) }
+        precondition(sqlite3_exec(opened, "INSERT INTO receipts(record) VALUES(X'FF');", nil, nil, nil) == SQLITE_OK)
+        let invalid = try GatewayUsageReport.read(days: 7, databaseURL: file, now: after)
+        precondition(invalid.partial)
+        let append = "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001) INSERT INTO receipts(record) SELECT (SELECT record FROM receipts WHERE seq=1) FROM n"
+        precondition(sqlite3_exec(opened, append, nil, nil, nil) == SQLITE_OK)
+        let capped = try GatewayUsageReport.read(days: 7, databaseURL: file, now: after)
+        precondition(capped.partial && capped.sources.first?.requests == 1 && capped.sources.last?.requests == 0)
+        print("PASS read-only, bounded session-independent gateway accounting, monetary provenance and partial coverage")
     }
 
     static func releaseQA(_ source: URL, port: UInt16) async throws {

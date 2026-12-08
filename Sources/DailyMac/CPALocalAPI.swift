@@ -33,8 +33,51 @@ struct CPALocalAPI {
         return id.range(of:"^[A-Za-z0-9][A-Za-z0-9_./:-]*$",options:.regularExpression) == id.startIndex..<id.endIndex
     }
 
-    func models() async throws -> [String] {
-        let url = URL(string:"http://127.0.0.1:" + String(port) + "/v1/models")!
+    enum Audience: String, CaseIterable {
+        case codex = "Codex", claude = "Claude Code", opencode = "OpenCode", gemini = "Gemini API"
+
+        var path: String {
+            switch self {
+            case .codex: return "/v1/models?client_version="
+            case .claude, .opencode: return "/v1/models"
+            case .gemini: return "/v1beta/models"
+            }
+        }
+    }
+
+    struct Catalog {
+        enum Evidence { case native, shared }
+        let ids: [String]
+        let evidence: Evidence
+        let partial: Bool
+        var generative: Set<String> = []
+    }
+
+    func endpoint(_ audience: Audience, model: String, catalog: Catalog) -> String? {
+        let base = "http://127.0.0.1:" + String(port)
+        switch audience {
+        case .codex: return base + "/v1/responses"
+        case .claude: return base + "/v1/messages"
+        case .opencode: return base + "/v1/chat/completions"
+        case .gemini:
+            guard model.hasPrefix("models/"), catalog.generative.contains(model), Self.validModel(model),
+                  model.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return nil }
+            return base + "/v1beta/" + model + ":generateContent"
+        }
+    }
+
+    func models() async throws -> [String] { try await catalog(for: .opencode).ids }
+
+    func catalog(for audience: Audience) async throws -> Catalog {
+        do { return try await listing(audience) }
+        catch CPAError.status(404) where audience == .codex || audience == .claude {
+            let shared = try await listing(.opencode)
+            return Catalog(ids: shared.ids, evidence: .shared, partial: shared.partial)
+        }
+    }
+
+    private func listing(_ audience: Audience) async throws -> Catalog {
+        let url = URL(string: "http://127.0.0.1:" + String(port) + audience.path)!
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -46,7 +89,13 @@ struct CPALocalAPI {
         let session = URLSession(configuration:config,delegate:CPANoRedirect(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData)
-        request.setValue("Bearer " + key,forHTTPHeaderField:"Authorization")
+        switch audience {
+        case .claude:
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case .gemini: request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        case .codex, .opencode: request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json",forHTTPHeaderField:"Accept")
         do {
             let (bytes,response) = try await session.bytes(for:request)
@@ -65,12 +114,37 @@ struct CPALocalAPI {
                 data.append(byte)
             }
             struct Listing: Decodable {
-                struct Model: Decodable { let id:String }
-                let data:[Model]
+                struct Model: Decodable {
+                    let id, slug, name, type: String?
+                    let supportedGenerationMethods: [String]?
+                }
+                let data, models: [Model]?
+                let has_more: Bool?
+                let nextPageToken: String?
             }
-            let listing = try JSONDecoder().decode(Listing.self,from:data)
-            guard listing.data.count <= 5_000 else { throw CPAError.invalidResponse }
-            return Array(Set(listing.data.map(\.id).filter(Self.validModel))).sorted()
+            let listing = try JSONDecoder().decode(Listing.self, from: data)
+            func ids(_ rows: [Listing.Model], key: KeyPath<Listing.Model, String?>) throws -> [String] {
+                guard rows.count <= 5_000 else { throw CPAError.invalidResponse }
+                let names = try rows.map { row -> String in
+                    guard let name = row[keyPath: key] else { throw CPAError.invalidResponse }
+                    return name
+                }
+                return Array(Set(names.filter(Self.validModel))).sorted()
+            }
+            if audience == .codex, let models = listing.models {
+                return Catalog(ids: try ids(models, key: \.slug), evidence: .native, partial: false)
+            }
+            switch audience {
+            case .gemini:
+                guard let rows = listing.models else { throw CPAError.invalidResponse }
+                let names = try ids(rows, key: \.name)
+                let supported = rows.filter { $0.supportedGenerationMethods?.contains("generateContent") == true }.compactMap(\.name)
+                return Catalog(ids: names, evidence: .native, partial: listing.nextPageToken?.isEmpty == false, generative: Set(supported))
+            default:
+                guard let rows = listing.data else { throw CPAError.invalidResponse }
+                let native = audience == .opencode || (audience == .claude && listing.has_more != nil && rows.allSatisfy { $0.type == "model" })
+                return Catalog(ids: try ids(rows, key: \.id), evidence: native ? .native : .shared, partial: listing.has_more == true)
+            }
         } catch let error as CPAError { throw error }
         catch is DecodingError { throw CPAError.invalidResponse }
         catch { throw CPAError.unavailable }

@@ -2,8 +2,7 @@ import Foundation
 import SQLite3
 
 actor GatewayJournal {
-    static let shared = GatewayJournal(url: FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-        .appendingPathComponent("Luma/Gateway/requests.sqlite3"))
+    static let shared = GatewayJournal(url: GatewayUsageReport.databaseURL)
     static let changed = Notification.Name("Luma.GatewayJournal.changed")
     private let url: URL
     private var database: OpaquePointer?

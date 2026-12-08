@@ -119,6 +119,7 @@ extension UsageLedger {
             case .codex:
                 let upstream = event.pricingProvider?.lowercased() ?? "openai"
                 provider = LocalGatewayProvider.allCases.first { $0.rawValue.lowercased() == upstream }
+            case .antigravity, .harness: provider = nil
             case .opencode:
                 provider = LocalGatewayProvider.allCases.first { $0.rawValue.lowercased() == event.provider.lowercased() }
             }
@@ -159,6 +160,7 @@ extension UsageLedger {
             coverage.append(info)
             for (i, event) in events.enumerated() {
                 if i.isMultiple(of: 256) { try Task.checkCancellation() }
+                guard !event.activityOnly else { continue }
                 let path = resolver.path(event.cwd)
                 let key = path ?? ""
                 let a = event.amounts

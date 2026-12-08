@@ -2,6 +2,7 @@ import SwiftUI
 
 struct UsageAnalyticsView: View {
     var ledger: UsageLedger = .shared
+    var gatewayURL: URL = GatewayUsageReport.databaseURL
     @State private var days = 7
     @State private var source: UsageAnalyticsSource?
     @State private var generation = 0
@@ -26,9 +27,9 @@ struct UsageAnalyticsView: View {
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                 Spacer()
                 Picker("来源", selection: $source) {
-                    Text("所有来源").tag(Optional<UsageAnalyticsSource>.none)
+                    Text("全部 Agent").tag(Optional<UsageAnalyticsSource>.none)
                     ForEach(UsageAnalyticsSource.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }.labelsHidden().fixedSize()
+                }.labelsHidden().fixedSize().accessibilityIdentifier("studio.usage.source")
                 Picker("时间范围", selection: $days) {
                     Text("7 天").tag(7)
                     Text("30 天").tag(30)
@@ -47,6 +48,7 @@ struct UsageAnalyticsView: View {
             } else {
                 ProgressView("正在读取本地计量…").controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
             }
+            GatewayUsageSummaryView(days: days, revision: generation, databaseURL: gatewayURL)
         }
         .padding(19)
         .lumaGlassSurface(tint: LumaTheme.lavender, radius: 18)
@@ -72,10 +74,10 @@ struct UsageAnalyticsView: View {
     private func summary(_ report: UsageAnalyticsReport) -> some View {
         let totals = report.totals
         return HStack(spacing: 8) {
-            metric("总 Token", count(totals.total), "sum", LumaTheme.lavender)
-            metric("输入（含缓存）", count(totals.uncachedInput + totals.cacheRead + totals.cacheWrite),
+            metric("已记录 Token", measured(totals.total, totals), "sum", LumaTheme.lavender)
+            metric("输入（含缓存）", measured(totals.uncachedInput + totals.cacheRead + totals.cacheWrite, totals),
                    "arrow.down.left", LumaTheme.mint)
-            metric("输出", count(totals.output), "arrow.up.right", LumaTheme.warm)
+            metric("输出", measured(totals.output, totals), "arrow.up.right", LumaTheme.warm)
             metric("已记录费用", totals.recordedUSD.map { $0.formatted(.currency(code: "USD").precision(.fractionLength(2...5))) } ?? "—",
                    "dollarsign", LumaTheme.secondary)
         }
@@ -148,9 +150,12 @@ struct UsageAnalyticsView: View {
             if !limited.isEmpty { Text("已达到读取上限，\(limited.joined(separator: "、")) 仅展示部分记录。") }
             if !unavailable.isEmpty { Text("未发现或无法完整读取本地来源：\(unavailable.joined(separator: "、"))。") }
             if unknown > 0 { Text("扫描样本中另有 \(unknown) 条计量缺少可核实的标识或增量。") }
-            Text("OpenCode 费用取自消息账本。DeepSeek Harness 的会话累计量见产品用量。")
+            let activityOnly = report.daily.flatMap(\.sources).reduce(0) { $0 + $1.activityOnlyEvents }
+            if activityOnly > 0 { Text("另有 \(activityOnly) 条活动记录未提供逐次 Token。") }
         }.font(.caption).foregroundStyle(.secondary)
     }
 
-    private func count(_ value: Int64) -> String { value.formatted(.number.notation(.compactName)) }
+    private func measured(_ value: Int64, _ totals: UsageAmounts) -> String {
+        totals.events > 0 ? value.formatted(.number.notation(.compactName)) : "—"
+    }
 }

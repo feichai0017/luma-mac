@@ -6,14 +6,30 @@ struct CPAManagedService {
     let config: URL
     let managementKey: String
     let binary: URL
+    var storeRoot: URL { config.deletingLastPathComponent() }
 
-    static func launch(store: CPAReleaseStore, port: UInt16, diagnostics: FileHandle = .nullDevice) throws -> Self {
+    static func launch(store: CPAReleaseStore, port: UInt16, diagnostics: FileHandle = .nullDevice,
+                       compatibleSecrets: any CPACompatibleSecrets = CPACompatibleKeychain()) throws -> Self {
         guard port >= 1024, let version = try store.load().current else { throw GatewayPoolError("请先安装 CPA 并选择有效的端口。") }
         let binary = try store.executable(version)
+        let upstreams = CPACompatibleStore(root: store.root, secrets: compatibleSecrets)
+        let lease = try upstreams.lease()
+        try upstreams.recoverKeyChange()
         let auth = store.root.appendingPathComponent("accounts",isDirectory:true)
         try FileManager.default.createDirectory(at:auth,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let key = try LocalGatewayHeader.localKey(), managementKey = try LocalGatewayHeader.localKey()
-        let config = store.root.appendingPathComponent("managed.yaml")
+        let config = store.root.appendingPathComponent(".luma-run-" + UUID().uuidString + ".yaml")
+        var started = false
+        defer { if !started { try? FileManager.default.removeItem(at: config); try? lease.close() } }
+        // Recover files left by a killed app/child after obtaining their exclusive service lease.
+        for file in try FileManager.default.contentsOfDirectory(at: store.root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) {
+            let name = file.lastPathComponent
+            if name.hasPrefix(".luma-run-"), name.hasSuffix(".yaml"),
+               UUID(uuidString: String(name.dropFirst(".luma-run-".count).dropLast(".yaml".count))) != nil {
+                let kind = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                if kind.isRegularFile == true, kind.isSymbolicLink != true { try FileManager.default.removeItem(at: file) }
+            }
+        }
         // YAML accepts JSON scalar quoting, including backslashes and non-ASCII home paths.
         let encoder = JSONEncoder(); encoder.outputFormatting = .withoutEscapingSlashes
         let path = String(decoding:try encoder.encode(auth.path),as:UTF8.self)
@@ -37,14 +53,22 @@ struct CPAManagedService {
             usage-statistics-enabled: true
             redis-usage-queue-retention-seconds: 3600
         """
-        try Data(text.utf8).write(to:config,options:.atomic)
-        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:config.path)
+        let full = try text + "\n" + upstreams.section() + "\n" + CPAProviderPluginConfig.section(in: store.root)
+        try CPACompatibleStore.writePrivate(Data(full.utf8), to: config)
         let process = Process()
         process.executableURL = binary; process.arguments = ["-config",config.path,"-local-model"]
         process.currentDirectoryURL = store.root
         process.environment = ["HOME":store.root.path,"PATH":"/usr/bin:/bin:/usr/sbin:/sbin","TMPDIR":NSTemporaryDirectory()]
-        process.standardInput = FileHandle.nullDevice; process.standardOutput = diagnostics; process.standardError = diagnostics
+        process.standardInput = lease; process.standardOutput = diagnostics; process.standardError = diagnostics
         try process.run()
+        started = true
+        let exited = DispatchSource.makeProcessSource(identifier: process.processIdentifier, eventMask: .exit, queue: .global())
+        exited.setEventHandler {
+            try? FileManager.default.removeItem(at: config)
+            try? lease.close()
+            exited.cancel()
+        }
+        exited.resume()
         return .init(process:process,api:try CPALocalAPI(port:port,key:key),config:config,managementKey:managementKey,binary:binary)
     }
     func waitUntilReady() async throws {

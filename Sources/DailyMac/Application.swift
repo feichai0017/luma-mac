@@ -48,6 +48,10 @@ struct LumaEntry {
             }
             dispatchMain()
         }
+        if arguments.count >= 3, arguments[1] == "agent", ["calendar", "connections", "usage"].contains(arguments[2]) {
+            Task.detached { exit(await AgentActivityQuery.cli(Array(arguments.dropFirst()))) }
+            dispatchMain()
+        }
         if let code = CPAClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = GatewayClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = AgentMaintenanceQuery.runCLI(Array(arguments.dropFirst())) { exit(code) }
@@ -88,12 +92,12 @@ private func renderPreview(page: String, destination: URL) throws {
     let env = ProcessInfo.processInfo.environment
     let fixtureHome = env["LUMA_PREVIEW_FIXTURE"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     let engine = MacEngine(home: fixtureHome ?? FileManager.default.homeDirectoryForCurrentUser)
-    let metrics = MenuTelemetry()
+    let metrics = MenuTelemetry(ledger: fixtureHome.map { UsageLedger(home: $0, environment: [:]) } ?? .shared)
     defer { metrics.closed() }
     let host: NSHostingView<AnyView>
     var bounds: NSRect
     if page == "menu" {
-        metrics.opened(engine: engine)
+        metrics.opened()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.8))
         host = NSHostingView(rootView: AnyView(MenuPanel(engine: engine, telemetry: metrics, openWindow: {}, quit: {}, openHealth: {})
             .background(LumaTheme.base)))
@@ -108,8 +112,8 @@ private func renderPreview(page: String, destination: URL) throws {
             initial = selected
         } else { throw PreviewError.unknownPage }
         let previewLedger: UsageLedger?
-        if sample, let path = ProcessInfo.processInfo.environment["LUMA_PREVIEW_FIXTURE"], path.hasPrefix("/") {
-            previewLedger = UsageLedger(home:URL(fileURLWithPath:path),environment:[:])
+        if let path = env["LUMA_PREVIEW_FIXTURE"], path.hasPrefix("/"), let fixtureHome {
+            previewLedger = UsageLedger(home: fixtureHome, environment: [:])
         } else if sample { throw PreviewError.unknownPage } else { previewLedger = nil }
         let compact = ProcessInfo.processInfo.environment["LUMA_PREVIEW_COMPACT"] == "1"
         bounds = NSRect(x: 0, y: 0, width: compact ? 940 : 1110, height: compact ? 650 : 740)

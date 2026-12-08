@@ -33,7 +33,7 @@ struct AccountLocalQuota: Codable, Equatable {
             let month = year.appendingPathComponent(String(format: "%02d", m), isDirectory: true)
             let day = month.appendingPathComponent(String(format: "%02d", d), isDirectory: true)
             guard directory(year), directory(month), directory(day),
-                  let listing = try? fm.contentsOfDirectory(at: day, includingPropertiesForKeys: Array(fileKeys), options: [.skipsHiddenFiles]) else { continue }
+                  let listing = try? fm.contentsOfDirectory(at: day, includingPropertiesForKeys: Array(fileKeys), options: []) else { continue }
             for url in listing where url.lastPathComponent.hasPrefix("rollout-") && url.pathExtension == "jsonl" {
                 guard let info = try? url.resourceValues(forKeys: fileKeys), info.isSymbolicLink != true,
                       info.isRegularFile == true, let updated = info.contentModificationDate else { continue }

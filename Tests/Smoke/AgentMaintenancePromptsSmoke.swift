@@ -5,7 +5,7 @@ import Foundation
     static func main() throws {
         let list = try AgentMaintenancePrompts.list(["_meta": [:] as Object])
         let items = list["prompts"] as! [Object]
-        precondition(items.compactMap { $0["name"] as? String } == ["luma_project_review", "luma_agent_health", "luma_cleanup_review"])
+        precondition(items.compactMap { $0["name"] as? String } == ["luma_project_review", "luma_agent_health", "luma_cleanup_review", "luma_usage_review"])
         let arguments = items[0]["arguments"] as! [Object]
         precondition(arguments.count == 2 && arguments[0]["required"] as? Bool == true && arguments[1]["required"] as? Bool == false)
         do {

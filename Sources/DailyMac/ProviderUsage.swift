@@ -64,6 +64,21 @@ enum ProviderUsage {
         }
         if source == .kiroCredits { request.setValue("AmazonCodeWhispererService.GetUsageLimits", forHTTPHeaderField: "X-Amz-Target") }
         if source == .warpCredits { request.setValue("luma-mac", forHTTPHeaderField: "x-warp-client-id") }
+        if source == .antigravityQuota {
+            // Keep the selected account and the existing Google origin for both APIs.
+            var summary = request
+            summary.url = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
+            let (data, status) = try await transport(summary)
+            switch status {
+            case 200..<300:
+                if let result = try groupedAntigravity(data, now: now) { return result }
+            case 400, 403, 404, 405, 501: break // This deployment or account lacks the summary.
+            case 401: throw AccountFailure.unauthorized
+            case 429: throw AccountFailure.limited
+            default: throw AccountFailure.server(status)
+            }
+            try Task.checkCancellation()
+        }
         let (data, status) = try await transport(request)
         switch status {
         case 200..<300:
@@ -79,13 +94,75 @@ enum ProviderUsage {
                 let names = Set(result.metrics.map(\.title))
                 let confirmed = buckets.metrics.filter { names.contains($0.title) }
                 guard !confirmed.isEmpty else { throw AccountFailure.incomplete }
-                return .init(updated: now, metrics: confirmed, notes: ["仅列出由该账号同名配额窗口复核的模型。"])
+                return .init(updated: now, metrics: confirmed, notes: ["分组窗口未提供，列出经账号配额复核的同名模型。"] + buckets.notes.filter { note in confirmed.contains { note.hasPrefix($0.title + " ") } })
             }
             return result
         case 401, 403: throw AccountFailure.unauthorized
         case 429: throw AccountFailure.limited
         default: throw AccountFailure.server(status)
         }
+    }
+
+    /// Google uses proto3 JSON. An active bucket with only a reset timestamp
+    /// represents zero remaining; a missing reading or disabled bucket does not.
+    private static func groupedAntigravity(_ data: Data, now: Date) throws -> AccountSnapshot? {
+        guard data.count <= 512 * 1024 else { throw AccountFailure.oversized }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? Object,
+              let groups = root["groups"] as? [Object] else { return nil }
+        var metrics: [AccountMetric] = [], notes: [String] = []
+        var readings: [String: AccountMetric] = [:]
+        var omitted = false
+        for group in groups {
+            guard let name = label(group["displayName"]), let buckets = group["buckets"] as? [Object] else {
+                omitted = true
+                continue
+            }
+            for bucket in buckets {
+                if bucket["disabled"] as? Bool == true { continue }
+                let id = label(bucket["bucketId"])
+                let window = label(bucket["window"])?.lowercased()
+                let position: String, title: String, minutes: Int?
+                if window == "5h" || (window == nil && id?.hasSuffix("-5h") == true) {
+                    (position, title, minutes) = ("5h", "5 小时", 300)
+                } else if window == "weekly" || (window == nil && id?.hasSuffix("-weekly") == true) {
+                    (position, title, minutes) = ("weekly", "每周", 10080)
+                } else if let windowName = label(bucket["displayName"]) ?? window ?? id {
+                    (position, title, minutes) = (id ?? windowName, windowName, nil)
+                } else {
+                    omitted = true
+                    continue
+                }
+                let reset = try? LiveQuota.date(bucket["resetTime"] as? String)
+                guard let fraction = antigravityFraction(bucket, reset: reset) else { omitted = true; continue }
+                let metric = AccountMetric(title: name + " · " + title + "已用", value: (1 - fraction) * 100,
+                                           unit: "%", kind: .percentage,
+                                           window: .init(pool: name, position: position, minutes: minutes), resetsAt: reset)
+                let key = id ?? metric.title
+                if let prior = readings[key] {
+                    guard prior == metric else { throw AccountFailure.response }
+                    continue
+                }
+                readings[key] = metric
+                metrics.append(metric)
+                notes.append(metric.title + (reset.map { " · 重置于 " + LiveQuota.dateLabel($0) } ?? " · 重置时间未提供"))
+            }
+        }
+        guard !metrics.isEmpty else { return nil }
+        if omitted { notes.append("部分分组窗口缺少可读的配额。") }
+        return .init(updated: now, metrics: metrics, notes: notes)
+    }
+
+    private static func label(_ value: Any?) -> String? {
+        guard let raw = value as? String else { return nil }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !text.isEmpty && text.utf8.count <= 160 && text.rangeOfCharacter(from: .controlCharacters) == nil ? text : nil
+    }
+
+    private static func antigravityFraction(_ row: Object, reset: Date?) -> Decimal? {
+        guard let value = row["remainingFraction"] else { return reset == nil ? nil : 0 }
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, (0...1).contains(number.doubleValue) else { return nil }
+        return number.decimalValue
     }
 
     static func decode(_ source: AccountSource, data: Data, now: Date) throws -> AccountSnapshot {
@@ -115,17 +192,22 @@ enum ProviderUsage {
                 buckets = rows
             } else {
                 guard let models = root["models"] as? [String: Object] else { throw AccountFailure.response }
+                notes.append("分组窗口未提供，显示各模型已用配额。")
                 buckets = models.compactMap { id, model in
-                    guard var quota = model["quotaInfo"] as? Object else { return nil }
+                    guard model["isInternal"] as? Bool != true, model["apiProvider"] as? String != "API_PROVIDER_INTERNAL",
+                          var quota = model["quotaInfo"] as? Object else { return nil }
                     quota["modelId"] = id
                     return quota
                 }
             }
             var lowest: [String: (Decimal, String?)] = [:]
             for row in buckets {
+                let remaining = source == .antigravityQuota
+                    ? antigravityFraction(row, reset: try? LiveQuota.date(row["resetTime"] as? String))
+                    : number(row, "remainingFraction")
                 guard let id = row["modelId"] as? String, !id.isEmpty, id.utf8.count <= 128,
                       id.range(of: #"\A[A-Za-z0-9._:/-]+\z"#, options: .regularExpression) != nil,
-                      let fraction = number(row, "remainingFraction") else { continue }
+                      let fraction = remaining else { continue }
                 guard fraction <= 1 else { throw AccountFailure.response }
                 if let prior = lowest[id], prior.0 <= fraction { continue }
                 lowest[id] = (fraction, row["resetTime"] as? String)

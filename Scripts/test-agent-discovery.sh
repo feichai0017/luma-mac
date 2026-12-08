@@ -4,6 +4,6 @@ cd "$(dirname "$0")/.."
 scratch="$(mktemp -d /private/tmp/luma-agent-discovery.XXXXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 xcrun swiftc -swift-version 5 -module-cache-path "$scratch/modules" \
-    Sources/DailyMac/{AgentDiscoveryMonitor,AgentDiscoveryInventory,AgentArtifactsCatalog,AccountAutoSetup,DefaultClientSwitch,DefaultClientIdentity,OpenCodeVersion,AccountBook,AccountSources,AccountLocalQuota,AccountMonitor,LiveQuota,QuotaProfile,ProviderUsage,CursorQuotaSession}.swift \
+    Sources/DailyMac/{AntigravityNativeQuota,AgentDiscoveryMonitor,AgentConnectionStatus,AgentDiscoveryInventory,AgentArtifactsCatalog,AccountAutoSetup,DefaultClientSwitch,DefaultClientIdentity,OpenCodeVersion,AccountBook,AccountSources,AccountLocalQuota,AccountMonitor,LiveQuota,QuotaProfile,ProviderUsage,CursorQuotaSession}.swift \
     Tests/Smoke/AgentDiscoverySmoke.swift -o "$scratch/test"
 "$scratch/test"

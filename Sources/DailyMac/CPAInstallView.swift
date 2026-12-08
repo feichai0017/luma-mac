@@ -139,6 +139,7 @@ struct CPAInstallView: View {
                     }
                 }
                 Text("官方 macOS 发行包经 SHA-256 校验后安装在栖光的应用支持目录。托管服务仅监听回环地址。").font(.caption).foregroundStyle(.secondary)
+                CPAProviderPluginView(service: manager.service).id(manager.service?.process.processIdentifier)
                 if let service = manager.service {
                     CPAImportView(service: service).id(service.process.processIdentifier)
                     GatewayJournalView(identities:[])

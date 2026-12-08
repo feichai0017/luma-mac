@@ -39,6 +39,12 @@
 
 组织在 Claude Desktop 使用受支持的第三方推理时，可在同一页面展开「Claude Desktop 第三方网关」，为拥有合法访问权的 HTTPS 服务导出 JSON，然后在 Desktop 的第三方推理设置中导入、复核并重启。交互式认证方案可避免把静态密钥写入导出文件；选择静态认证时，该文件包含用户填写的网关凭证。[Claude Desktop 导入配置](https://claude.com/docs/third-party/claude-desktop/in-app-configuration)
 
+## 托管 CPA 的上游与插件
+
+「CPA 订阅池」可添加 OpenAI 兼容上游。停机后填写服务名称、API 基址、密钥和 1 至 64 个模型 ID，保存后启动生效。密钥存入栖光钥匙串，更换地址时需要重新输入密钥。启动后可在模型目录核对服务端实际发布的模型 ID。
+
+在「本机安装与服务」展开官方提供商插件，可以查看已安装项和商店目录、选择一个官方条目安装，或移除已确认来源的插件。操作后会重新读取托管实例的状态。已安装和运行时加载分别显示。上游设置与插件记录均可在重启后保留。[CPA 官方 v8 管理接口](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.18/internal/api/server_management_v8.go#L69-L75)
+
 ## 查看每次转发的账号、模型与费用
 
 在「本地 API 网关 → 网关请求明细」查看最近 2,000 次转发。请求进入网关时锁定账号，长连接期间切换方案，明细仍归到本次实际转发的账号。表中分别显示请求模型、服务端返回模型、HTTP 状态、耗时、输入、输出和缓存。上游未提供的字段显示为「—」。未识别的模型 ID 归为「其他模型」。计数端点、提示词、答复、会话内容和密钥均不进入明细库。
@@ -59,6 +65,19 @@ Responses、Messages、Chat 的 JSON 和 SSE 可在传输过程中提取服务�
 
 运行 `Scripts/test-gateway-meter.sh` 可验证分片 SSE、上游金额、估算和本地明细。要验证真实发行包，可向该脚本传入含当前版本与 previous 子目录的测试目录以及空闲回环端口。两个目录均需包含官方 release.json、对应架构归档和 checksums.txt。
 
+
+## CPA 协议模型目录
+
+在「Agent 接入 → CPA 订阅池」连接服务，选择客户端后展开「协议模型目录」。可以搜索长清单、选取或复制模型 ID，并复制对应的请求端点。Codex、Claude Code、OpenCode 可带上所选 ID 在终端启动。Gemini API 提供端点和模型 ID 供其他客户端使用。
+
+| 客户端 | 模型目录及返回字段 | 请求端点 |
+| --- | --- | --- |
+| Codex | `GET /v1/models?client_version=` → `models[].slug` | `POST /v1/responses` |
+| Claude Code | 含 Anthropic 版本头的 `GET /v1/models` → `data[].id` | `POST /v1/messages` |
+| OpenCode | OpenAI Chat 兼容的 `GET /v1/models` → `data[].id` | `POST /v1/chat/completions` |
+| Gemini API | `GET /v1beta/models` → `models[].name` | 服务声明支持 `generateContent` 时展示模型专用端点 |
+
+CPA 可为同一个上游模型返回不同的客户端别名。栖光读取当前实例的目录，遇到通用清单会标注「当前协议未核实」。目录检查没有推理费用，实际调用取决于账号权限和上游可用性。服务声明有后续分页时，界面会提示当前显示范围。[CPA v8.1.18 协议路由](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.18/internal/api/server_routes.go)
 
 ## 批量加入托管 CPA 账号池
 

@@ -49,28 +49,36 @@ final class MenuTelemetry: ObservableObject {
     private var previousTicks: CPUTicks?
     private var previousNetwork: MenuNetworkReading?
     private var polling: Task<Void, Never>?
-    private var lastUsageRefresh: Date?
+    @Published private(set) var todayUsage: UsageDailyBucket?
+    @Published private(set) var partialSources = Set<UsageAnalyticsSource>()
+    @Published private(set) var usageFailed = false
+    private var usageTask: Task<Void, Never>?
+    private var usageUpdatedAt: Date?
+    private var usageZone: String?
+    private let ledger: UsageLedger
 
-    func opened(engine: MacEngine) {
+    init(ledger: UsageLedger = .shared) { self.ledger = ledger }
+
+    func opened() {
         closed()
         refresh()
         loginStatus = SMAppService.mainApp.status
-        if lastUsageRefresh.map({ Date().timeIntervalSince($0) >= 300 }) ?? true {
-            engine.loadUsage()
-            lastUsageRefresh = Date()
-        }
+        refreshUsageIfNeeded()
         polling = Task { [weak self] in
             var interval = 0.5
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(interval)) } catch { return }
                 guard let self else { return }
                 refresh()
+                refreshUsageIfNeeded()
                 interval = 5
             }
         }
     }
 
     func closed() {
+        usageTask?.cancel()
+        usageTask = nil
         polling?.cancel()
         polling = nil
         loadSamples.removeAll(keepingCapacity: true)
@@ -78,6 +86,35 @@ final class MenuTelemetry: ObservableObject {
         previousNetwork = nil
         cpu = nil
         networkRates = nil
+    }
+
+    private func refreshUsageIfNeeded() {
+        let now = Date()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let zone = calendar.timeZone.identifier
+        if usageZone != zone || todayUsage.map({ !calendar.isDate($0.date, inSameDayAs: now) }) == true {
+            todayUsage = nil
+            usageUpdatedAt = nil
+        }
+        let retryInterval: TimeInterval = usageFailed ? 60 : 300
+        guard usageTask == nil, usageUpdatedAt.map({ now.timeIntervalSince($0) >= retryInterval }) ?? true else { return }
+        usageZone = zone
+        usageTask = Task(priority: .utility) {
+            do {
+                let report = try await ledger.month(containing: now, now: now, calendar: calendar)
+                try Task.checkCancellation()
+                todayUsage = report.daily.last
+                partialSources = Set(report.coverage.filter { $0.limited || $0.unverifiedEvents > 0 }.map(\.source))
+                usageFailed = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                usageFailed = true
+                todayUsage = nil
+            }
+            usageUpdatedAt = now
+            usageTask = nil
+        }
     }
 
     private func refresh() {

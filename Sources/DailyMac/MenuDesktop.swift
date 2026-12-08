@@ -10,6 +10,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private let toolNavigation = ToolLibraryNavigation()
     private var didLaunch = false
     private var requestedTool: String?
+    private var requestedCalendarDate: Date?
     private var uninstallCandidate: URL?
     private let telemetry = MenuTelemetry()
     private let popover = NSPopover()
@@ -80,7 +81,9 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let event = NSAppleEventManager.shared().currentAppleEvent
         let loginItem = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         didLaunch = true
-        if let tool = requestedTool {
+        if let date = requestedCalendarDate {
+            showCalendar(date)
+        } else if let tool = requestedTool {
             showTool(tool, review: toolNavigation.reviewLink)
         } else if let flag = CommandLine.arguments.firstIndex(of:"--luma-section"),
                   CommandLine.arguments.indices.contains(flag+1), MacTool.named(CommandLine.arguments[flag+1]) != nil {
@@ -140,6 +143,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func application(_ application:NSApplication, open urls:[URL]) {
         for url in urls {
+            if let calendar = AgentCalendarLink(url: url) { showCalendar(calendar.date); return }
             guard let route = ToolEntry.route(url) else { continue }
             showTool(route, review: MaintenanceReviewLink(url: url))
             return
@@ -157,8 +161,18 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         showTool("apps")
     }
 
+    private func showCalendar(_ date: Date) {
+        requestedTool = nil
+        requestedCalendarDate = date
+        guard didLaunch else { return }
+        showMainWindow()
+        NotificationCenter.default.post(name: .lumaOpenPage, object: date)
+        requestedCalendarDate = nil
+    }
+
     private func showTool(_ route:String, review: MaintenanceReviewLink? = nil) {
         guard toolNavigation.open(route, review: review) else { return }
+        requestedCalendarDate = nil
         requestedTool = route
         guard didLaunch else { return }
         showMainWindow()
@@ -185,7 +199,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             newWindow.appearance = NSAppearance(named: .darkAqua)
             newWindow.isReleasedWhenClosed = false
             newWindow.minSize = NSSize(width: 940, height: 650)
-            newWindow.contentView = NSHostingView(rootView: RootView(initialPage: requestedTool == nil ? .overview : .tools, engine: engine, toolNavigation:toolNavigation).preferredColorScheme(.dark))
+            newWindow.contentView = NSHostingView(rootView: RootView(initialPage: requestedTool == nil ? .overview : .tools, engine: engine, initialCalendarDate: requestedCalendarDate, toolNavigation:toolNavigation).preferredColorScheme(.dark))
             newWindow.delegate = self
             newWindow.center()
             window = newWindow
@@ -201,7 +215,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            telemetry.opened(engine: engine)
+            telemetry.opened()
             popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }

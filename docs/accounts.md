@@ -8,6 +8,12 @@
 
 移除自动接入的账号后，后台会记得这个决定。需要恢复时，在「账号」点击「检测并接入已登录账号」。后台身份检查和配额刷新是两个独立选项，保留现有提醒、额度快照和手动选择的账号。
 
+### Antigravity 当前客户端额度
+
+选择跟踪 Antigravity 后，可以在「账户与配额 → 后台跟踪」另行开启「允许已登录的 agy 在后台读取模型额度」。栖光通过官方 CLI 的 `agy usage --json` 显示模型组、剩余百分比与重置时间，后台约每五分钟刷新，也可以手动刷新。CLI 需为已支持独立 usage 命令的 1.x（1.5.22 起）。旧版、未登录、Gemini API Key 模式、无法解析的响应会提示不可用。额度属于当前客户端，接口没有提供可用于命名账号的身份。[Google 官方额度命令](https://antigravity.google/docs/cli/commands/usage/) · [原生 JSON 输出记录](https://github.com/google-antigravity/antigravity-cli/issues/1801)
+
+DeepSeek Harness 桌面 0.2.2-rc.5 提供 profile 启动和插件管理。当前已核实的 CLI 命令可用于发现安装，登录身份需在 Harness 内确认。Antigravity 的登录身份也需在其客户端确认。两者的每日会话用量可以在栖光首页日历查看。[Harness CLI 参考](https://github.com/deepseek-ai/deepseek-harness/tree/master/apps/cli) · [Antigravity 命令参考](https://antigravity.google/docs/cli/reference/)
+
 ## 自动接入已有登录
 
 在「Agent 接入」的「自动接入」中点「检测并接入已登录账号」。栖光在后台并行询问已安装的 Codex、Claude Code 和 OpenCode，已确认的记录进入「账户与配额」。再次检测会更新同一条记录，保留原有名称、选中账号和提醒设置。尚未登录时点对应的「官方登录」，完成授权后回到栖光会自动复核。
@@ -33,7 +39,7 @@
 | GitHub Copilot | UTC 当月个人 AI Credits 消费及净计费 | 需要有权查询个人账单的身份；组织付款账单需在组织账户查看。 |
 | OpenCode Go | 滚动五小时、周和月窗口 | 以该订阅 API Key 读取个人或团队成员的用量和重置时间。[OpenCode Go 使用接口](https://opencode.ai/docs/console/go/#usage) |
 | Cursor | 套餐、Auto、API 使用率及已报告的按需费用 | 在该档案窗口登录 Cursor。栖光通过同一 WebKit 会话读取固定的用量页面。 |
-| Gemini CLI、Antigravity | 项目下各模型已用比例及服务端给出的重置时间 | 可提供 Google OAuth 访问令牌及项目 ID。桌面版也支持自有 OAuth 桌面客户端、浏览器同意、PKCE 及钥匙串内续期。两个产品分别请求配额。 |
+| Gemini CLI、Antigravity | Antigravity 优先显示模型组五小时和每周的已用比例、重置时间。旧响应按模型显示。Gemini 使用项目下各模型的配额。 | 可提供 Google OAuth 访问令牌及项目 ID。桌面版也支持自有 OAuth 桌面客户端、浏览器同意、PKCE 及钥匙串内续期。两个产品分别请求配额。已跟踪 Antigravity 的用户也可在后台跟踪中单独开启「当前客户端额度」。栖光通过受支持的 agy usage --json 查询，结果按客户端展示。 |
 | Kiro | 基础 Credits、本期用量和重置时间 | 需要获准调用 GetUsageLimits 的账号访问令牌。个人账号使用美国东部源，可通过 Profile ARN 指定受支持的美国或欧洲区域。赠送 Credits 无法拆分时保留原始计数。 |
 | Warp | 本期 Credits、月度上限及重置时间 | 使用 Warp 个人 API Key。此来源为实验性，第三方请求可能被限流，可在栖光直接打开 Warp 的 Billing and usage。无限额度账号只显示有依据的计数。 |
 | Factory Droid | Standard / Core 套餐窗口，或 Enterprise 成员本月的个人 FSC | 用个人 Factory API Key 建档，并按实际套餐选择一种来源。FSC 保留为 Credits。 |

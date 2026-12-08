@@ -1,8 +1,10 @@
 # 栖光 0.14.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.14.0（构建 16）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.15.0（构建 17）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## Agent 维护与运行观测
+
+0.15.0 的首页使用日历按 Mac 本地日期归集五款 Agent，区分可核实的 Token、有活动但缺计量、未发现记录和来源未知。月历、近 26 周热图和菜单栏共用日账本。点某天的客户端可展开模型及四项 Token。托管 CPA 增加协议目录、官方提供商插件管理和可持久化的兼容上游。「用量分析」提供模型排行、来源覆盖和独立的代理用量，账号页可查询已登记隔离档案的归属。[日历与用量](docs/agent-usage-calendar.md)
 
 0.14.0 在「产物清理 → 缓存」集中显示可复核空间、保留原因和清理记录。菜单栏和 MCP 链接可打开同一个复核页。数据位置、解读和定时设置按需展开；Codex 的归档管理可以从「会话库」进入。
 
@@ -12,7 +14,7 @@
 | 回收项目依赖和工作树 | 可复核闲置关联工作树里被 Git 忽略的 `node_modules`。工作树无修改、无忽略内容且本地保存的远端引用支持合并判断时，可连同登记移入废纸篓并成对放回。本地分支仍可使用。该检查使用本机引用，线上 PR 状态未知。[工作树与撤销](docs/agent-artifacts.md#git-工作树和依赖) |
 | 批量导入已有 CPA 账号 | 可向运行中的栖光托管 CPA 导入 Codex、Antigravity 的标准导出 JSON。预览区分相同文件、已有身份和身份冲突，允许单项重试。已检测的客户端登录仍按其官方授权范围接入。[与 AIUsage 的差异](docs/agent-maintenance-comparison.md) |
 | 跨 Mac 查额度 | 远端使用 Apple Silicon Cask，开启远程登录及独立共享开关后，本机通过受信任的 SSH 连接读取已记录的匿名额度、窗口和时间。实时程度取决于远端上次刷新。 |
-| 本地解读与 Agent 复核 | 系统模型就绪且支持中文的 macOS 26 及以上可以一键用 Apple Intelligence 解读；也可用规则或已安装的 Ollama 模型。模型只接收产品 ID、可复核字节、受保护项数和统计不完整项数。13 个只读 MCP 工具、3 个提示覆盖查询、打开原生确认页和查询回执。[复核用法](docs/agent-artifacts.md#在-mcp-中审阅维护建议) |
+| 本地解读与 Agent 复核 | 系统模型就绪且支持中文的 macOS 26 及以上可以一键用 Apple Intelligence 解读；也可用规则或已安装的 Ollama 模型。模型只接收产品 ID、可复核字节、受保护项数和统计不完整项数。15 个只读 MCP 工具、4 个提示覆盖查询、打开原生确认页和查询回执。[复核用法](docs/agent-artifacts.md#在-mcp-中审阅维护建议) |
 
 ## 各产品覆盖到哪里
 
@@ -121,7 +123,7 @@
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
 | 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。常规缓存扫描保护工作树、历史和还原点。Git 工作树与已归档 Codex 会话由各自入口单独核对。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
 | 模型仓库 | 按 Ollama 清单和 blob、Hugging Face 快照引用、LM Studio 模型目录盘点和去重。只有满足可复核条件的独占 LM Studio 模型提供清理预览，共享权重和未匹配引用分别展示。 |
-| 用量与费用 | Codex、Claude Code JSONL 和 OpenCode 的 SQLite 账本支持 7/30 天、每日堆叠、模型/提供商排行、缓存细分和来源覆盖量。OpenCode 报告已记录的 USD，缺少账单的请求保留缺失状态。Harness 累计单列。 |
+| 用量与费用 | 五来源本地会话支持自然月与 7/30 天趋势，显示有依据的模型、Token、费用及覆盖。另有本机转发/托管 CPA 的计量，避免同一请求被计入两次。 |
 | 调用分析 | 按 7、30、90 天或全部可读样本统计 Codex、Claude Code、OpenCode 的可见工具调用，按来源、日期和工具名汇总。可查看三个客户端各自的样本覆盖、明确调用计数，以及登记的 MCP 与 Skill 在当前样本中是否出现，无法确认的隐式使用标为未知。每次最多读取 80 个近期会话尾部；OpenCode 查询有时间和读取行数上限，部分结果会标记。 |
 | 会话库 | 三种来源均支持会话元数据、对话预览和恢复命令，能从头分页阅读或搜索已索引的正文、工具参数和报错。状态来自明确的日志事件，历史截断、来源未提供或证据不足时保留未知。 |
 | 账户与菜单栏 | 每个账号可独立刷新、计划刷新、设置阈值或固定到菜单栏。新增 Cursor、Gemini CLI、Antigravity、Kiro、Warp、Factory Droid、OpenCode Go；Google 桌面 OAuth 可在钥匙串内续期。显示实际观测时间，失败保留上次有效值。[各来源所需授权](docs/accounts.md) |

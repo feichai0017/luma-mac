@@ -3,8 +3,58 @@ import Foundation
 enum ProviderUsageCases {
     enum Failure: Error { case mismatch }
     static func check(_ condition: Bool) throws { if !condition { throw Failure.mismatch } }
+    static func antigravity(now: Date) async throws {
+        let root = "https://cloudcode-pa.googleapis.com/v1internal:"
+        let summary = "retrieveUserQuotaSummary", models = "fetchAvailableModels", verify = "retrieveUserQuota"
+        typealias Reply = (method: String, code: Int, body: String)
+        func run(_ replies: [Reply]) async throws -> AccountSnapshot {
+            var calls = 0
+            let snapshot = try await AccountAPI(transport: { request in
+                guard calls < replies.count else { throw Failure.mismatch }
+                let reply = replies[calls]
+                calls += 1
+                try check(request.url?.absoluteString == root + reply.method && request.httpMethod == "POST")
+                try check(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
+                let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: String]
+                try check(body == ["project": "fixture-project"])
+                return (Data(reply.body.utf8), reply.code)
+            }).snapshot(.antigravityQuota, key: "fixture", now: now, scope: "fixture-project")
+            try check(calls == replies.count)
+            return snapshot
+        }
+        let grouped = """
+        {"groups":[{"displayName":"Claude and GPT models","buckets":[
+          {"bucketId":"shared-5h","remainingFraction":0.25},
+          {"bucketId":"shared-5h","remainingFraction":0.25},
+          {"bucketId":"shared-weekly","window":"weekly","resetTime":"2026-11-09T00:00:00Z"},
+          {"bucketId":"paused-weekly","window":"weekly","disabled":true,"remainingFraction":0},
+          {"bucketId":"missing-5h","remainingFraction":null,"resetTime":"2026-11-09T00:00:00Z"},
+          {"bucketId":"bad-5h","remainingFraction":true},
+          {"bucketId":"no-data-5h"},{"bucketId":"bad-weekly","resetTime":"unreadable"}
+        ]}],"models":{"ignored":{"quotaInfo":{"remainingFraction":0}}}}
+        """
+        let result = try await run([(summary, 200, grouped)])
+        try check(result.metrics.map(\.value) == [75, 100])
+        try check(result.metrics.map { $0.window?.minutes } == [300, 10080])
+        try check(result.metrics.allSatisfy { $0.window?.pool == "Claude and GPT models" })
+        try check(result.metrics[0].resetsAt == nil && result.metrics[1].resetsAt != nil)
+        try check(result.notes.contains { $0.contains("重置时间未提供") } && result.notes.contains { $0.contains("缺少") })
+        let legacy = #"{"models":{"public":{"quotaInfo":{"resetTime":"2026-11-09T00:00:00Z"}},"internal":{"isInternal":true,"quotaInfo":{"remainingFraction":0.1}}}}"#
+        for first in [(summary, 404, "{}"), (summary, 403, "{}"), (summary, 200, #"{"groups":[]}"#)] {
+            let fallback = try await run([first, (models, 200, legacy)])
+            try check(fallback.metrics.map(\.value) == [100] && fallback.metrics.map(\.title) == ["public"])
+            try check(fallback.notes.contains { $0.contains("分组窗口未提供") })
+        }
+        let catalog = #"{"models":{"public":{"quotaInfo":{"remainingFraction":1}}}}"#
+        let verified = try await run([(summary, 404, "{}"), (models, 200, catalog),
+                                      (verify, 200, #"{"buckets":[{"modelId":"public","remainingFraction":0.5}]}"#)])
+        try check(verified.metrics.map(\.value) == [50])
+        do { _ = try await run([(summary, 401, "{}")]); throw Failure.mismatch } catch AccountFailure.unauthorized {}
+        do { _ = try await run([(summary, 429, "{}")]); throw Failure.mismatch } catch AccountFailure.limited {}
+    }
     static func run() async throws {
         let now = Date(timeIntervalSince1970: 1_770_000_000)
+        try await antigravity(now: now)
         let (start, end) = ProviderUsage.monthDates(now)
         let cases: [(AccountSource, String, [Decimal])] = [
             (.opencodeGo, #"{"usage":{"rolling":{"percent":17},"weekly":{"percent":21},"monthly":{"percent":26}}}"#, [17, 21, 26]),

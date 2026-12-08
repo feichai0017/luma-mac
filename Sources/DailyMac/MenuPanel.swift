@@ -14,10 +14,6 @@ struct MenuPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var agents: [LocalAgentUsage] {
-        engine.agents.filter { $0.installed || $0.hasLocalData }
-    }
-
     var body: some View {
         ScrollView {
           VStack(alignment: .leading, spacing: 11) {
@@ -118,31 +114,31 @@ struct MenuPanel: View {
                 HStack {
                     Button {
                         openWindow()
-                        DispatchQueue.main.async { NotificationCenter.default.post(name:.lumaOpenUsage,object:nil) }
+                        DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenPage, object: Date()) }
                     } label: {
-                        Label("Agent 用量", systemImage: "chart.xyaxis.line")
+                        Label("今日 Agent 用量", systemImage: "chart.xyaxis.line")
                             .font(.system(size: 13, weight: .semibold))
                             .padding(.vertical, 3)
-                    }.buttonStyle(WorkspaceRowStyle()).help("打开 AI 工作区").accessibilityIdentifier("menu.usage")
+                    }.buttonStyle(WorkspaceRowStyle()).help("查看今天的使用日历").accessibilityIdentifier("menu.usage")
                     Spacer()
                     Button("项目成本") { showPage(.projectCosts) }
                         .buttonStyle(WorkspaceRowStyle()).foregroundStyle(LumaTheme.warm).font(.caption)
-                    Text(engine.isLoadingUsage ? "正在读取…" : "本机记录").font(.caption2)
-                        .foregroundStyle(LumaTheme.secondary)
                 }
-                if agents.isEmpty {
-                    Text("尚未检测到本机 Agent").font(.caption).foregroundStyle(LumaTheme.secondary)
-                } else {
-                    ForEach(agents) { agent in
+                if let usage = telemetry.todayUsage {
+                    ForEach(usage.sources) { row in
                         HStack(spacing: 7) {
-                            Circle().fill(agent.inputTokens == nil ? LumaTheme.secondary.opacity(0.5) : LumaTheme.mint)
-                                .frame(width: 5, height: 5)
-                            Text(agent.title).font(.caption)
+                            let active = row.state == .metered || row.state == .activityOnly
+                            Circle().fill(active ? LumaTheme.mint : LumaTheme.secondary.opacity(0.5)).frame(width: 5, height: 5)
+                            Text(row.source.title).font(.caption)
                             Spacer()
-                            Text(usageText(agent)).font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
+                            Text(row.dayLabel(isPartial: telemetry.partialSources.contains(row.source)))
+                                .font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
                         }
-                        .help(agent.detail)
+                        .accessibilityIdentifier("menu.usage." + row.source.rawValue)
                     }
+                } else {
+                    Text(telemetry.usageFailed ? "暂时无法读取本机用量" : "正在读取今天的记录…")
+                        .font(.caption).foregroundStyle(LumaTheme.secondary)
                 }
             }
             .padding(12).lumaGlassSurface(tint: LumaTheme.mint)
@@ -252,14 +248,6 @@ struct MenuPanel: View {
         case .requiresApproval: return "在系统设置允许登录项"
         default: return "登录时启动"
         }
-    }
-
-    private func usageText(_ agent: LocalAgentUsage) -> String {
-        guard let input = agent.inputTokens, let output = agent.outputTokens else { return "暂无用量" }
-        let total = input + output
-        let number = total.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Locale(identifier: "zh_CN")))
-        let scope = agent.id == "deepseek-harness" ? "会话累计" : agent.sampledEvents == 0 ? "最近单条" : "近 7 天样本"
-        return scope + " · " + number + " token"
     }
 
     private func metric(_ title: String, value: String, fraction: Double, tint: Color,

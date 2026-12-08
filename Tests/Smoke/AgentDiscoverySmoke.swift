@@ -120,6 +120,13 @@ private final class DiscoveryFixture: @unchecked Sendable {
         gate.signal()
         try await until("stale probe discarded and pending generation completed") { monitor.accountStatus[.codex] == "resumed" }
         precondition(!names().contains("stale") && fixture.read { fixture.maximumConcurrent == 1 })
+        let privateReport = try AgentConnectionStatus.read(defaults: defaults, clients: ["codex"])
+        precondition(!privateReport.sharing && privateReport.clients.isEmpty)
+        defaults.set(true, forKey: AgentConnectionStatus.sharingKey)
+        try await until("anonymized status persisted") { monitor.observation(for: .codex)?.login == .confirmed }
+        let shared = try AgentConnectionStatus.read(defaults: defaults, clients: ["codex", "harness"])
+        let json = String(decoding: try JSONEncoder().encode(shared), as: UTF8.self)
+        precondition(shared.sharing && shared.clients.first?.tracked == true && !json.contains("resumed") && !json.contains("stale"))
         monitor.stop()
         precondition(events.callback == nil)
         _ = fixture.read { fixture.clients.insert(.gemini) }
@@ -154,12 +161,86 @@ private final class DiscoveryFixture: @unchecked Sendable {
         paused.start()
         precondition(!paused.preferences.enabled && paused.preferences.selected == [.opencode] && events.callback == nil)
         paused.stop()
+        try await nativeQuotaOptIn()
         try await realFilesystemSignals()
         print("PASS opt-in, whitelist, deduplication, non-selected install notices, wake, periodic fallback, persistence, stale-result rejection, nonoverlap and failure backoff")
     }
 }
 
 extension AgentDiscoverySmoke {
+    @MainActor static func nativeQuotaOptIn() async throws {
+        let json = #"""
+        {"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[
+        {"id":"g-week","name":"Weekly","remaining_fraction":0.84,"reset_time":"2026-12-13T00:00:00Z"},
+        {"id":"g-5h","name":"Five hour","remaining_fraction":0},{"id":"disabled","name":"Hidden","enabled":false,"remaining_fraction":1},
+        {"id":"missing","name":"Missing"},{"id":"invalid","name":"Invalid","remaining_fraction":1.4}]}]}}}
+        """#
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        let executable = temp.appendingPathComponent("fake-agy")
+        let log = temp.appendingPathComponent("args.log")
+        let version = temp.appendingPathComponent("version")
+        let output = temp.appendingPathComponent("quota.json")
+        try Data(json.utf8).write(to: output)
+        try Data("1.5.22".utf8).write(to: version)
+        let script = #"""
+        #!/bin/sh
+        echo "$*" >> "$HOME/args.log"
+        case "$*" in
+            "--version") cat "$HOME/version" ;;
+            "usage --json") cat "$HOME/quota.json" ;;
+            *) exit 12 ;;
+        esac
+        """#
+        try Data(script.utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let query: () throws -> AntigravityNativeQuota.Sample = {
+            try AntigravityNativeQuota.query(cli: executable, home: temp, env: ["HOME":temp.path, "PATH":"/usr/bin:/bin"])
+        }
+        let suite = "org.lumaworkbench.discovery.quota." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = AgentDiscoveryMonitor.Source(installed: { $0.intersection([.harness,.antigravity]) },
+            observe: { _ in fatalError("no identity probe expected") }, link: { _ in fatalError("no account should be linked") },
+            watch: { _,_,_ in nil }, nativeQuota: query)
+        let monitor = AgentDiscoveryMonitor(defaults: defaults, source: source,
+            timing: .init(periodic: 0.10, debounce: 0.01, minimumProbe: 0.03, retry: 0.04, maximumRetry: 0.1))
+        monitor.start()
+        monitor.configure(selected: [.harness,.antigravity], discoverNew: false)
+        try await until("selected agents observed") { monitor.observation(for: .harness)?.installed == true && monitor.observation(for: .antigravity)?.installed == true }
+        precondition(!monitor.antigravityQuotaEnabled && !fm.fileExists(atPath: log.path))
+        monitor.setAntigravityQuotaEnabled(true)
+        try await until("opted-in native quota") { monitor.antigravityQuota != nil }
+        precondition(monitor.antigravityQuota?.buckets.map(\.remainingFraction) == [0.84, 0])
+        precondition(monitor.antigravityQuota?.buckets.first?.reset != nil && monitor.antigravityQuota?.skipped == 2)
+        precondition(monitor.observation(for: .antigravity)?.login == nil && monitor.observation(for: .harness)?.login == nil)
+        for _ in 0..<5 { monitor.refreshAntigravityQuota() }
+        try await Task.sleep(for: .milliseconds(240))
+        let commands = try String(contentsOf: log, encoding: .utf8)
+        precondition(commands == "--version\nusage --json\n")
+        monitor.configure(selected: [.harness], discoverNew: false)
+        precondition(!monitor.antigravityQuotaEnabled && monitor.antigravityQuota == nil)
+        monitor.setAntigravityQuotaEnabled(true)
+        precondition(!monitor.antigravityQuotaEnabled)
+        monitor.stop()
+        try Data("1.5.21".utf8).write(to: version)
+        do { _ = try query(); preconditionFailure("old CLI invoked usage") } catch AntigravityNativeQuota.Issue.unsupported {}
+        let afterOld = try String(contentsOf: log, encoding: .utf8)
+        precondition(afterOld == commands + "--version\n")
+        try Data("1.5.26".utf8).write(to: version)
+        for bad in [#"{"status":"ERROR"}"#, #"{"status":"SUCCESS","response":"100%"}"#] {
+            try Data(bad.utf8).write(to: output)
+            do { _ = try query(); preconditionFailure("unverified output counted") } catch is AntigravityNativeQuota.Issue {}
+        }
+        do {
+            _ = try AntigravityNativeQuota.read(home: temp, environment: ["GEMINI_API_KEY":"fixture"])
+            preconditionFailure("key-mode request")
+        } catch AntigravityNativeQuota.Issue.apiKey {}
+        print("PASS Antigravity native quota opt-in, no identity inference, isolated CLI, freshness, explicit zero, invalid and unsupported data")
+    }
+
     @MainActor static func realFilesystemSignals() async throws {
         let files = FileManager.default
         let home = files.temporaryDirectory.appendingPathComponent("luma-discovery-wire-" + UUID().uuidString).resolvingSymlinksInPath()

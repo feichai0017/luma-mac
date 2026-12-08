@@ -43,9 +43,26 @@ private final class CPAFixtureServer {
                 if !eof && error == nil && data.count < 16384 { self.receive(c,data) } else { c.cancel() }
                 return
             }
-            precondition(text.hasPrefix("GET /v1/models HTTP/1.1\r\n"),"redirect followed or unexpected HTTP request")
+            let openAI = text.hasPrefix("GET /v1/models HTTP/1.1\r\n")
+            let codex = text.hasPrefix("GET /v1/models?client_version= HTTP/1.1\r\n")
+            let gemini = text.hasPrefix("GET /v1beta/models HTTP/1.1\r\n")
+            precondition(openAI || codex || gemini, "unexpected request or redirected secret")
             let status:String, body:String, headers:String
-            if text.lowercased().contains("\r\nauthorization: bearer fixture-good\r\n") {
+            let lower = text.lowercased()
+            if codex && lower.contains("\r\nauthorization: bearer fixture-catalog\r\n") {
+                status = "200 OK"; headers = ""; body = #"{"models":[{"slug":"codex.sample"}]}"#
+            } else if openAI && lower.contains("\r\nx-api-key: fixture-catalog\r\n") && lower.contains("\r\nanthropic-version: 2023-06-01\r\n") {
+                status = "200 OK"; headers = ""; body = #"{"has_more":false,"data":[{"id":"claude.sample","type":"model"}]}"#
+            } else if gemini && lower.contains("\r\nx-goog-api-key: fixture-catalog\r\n") {
+                status = "200 OK"; headers = ""
+                body = #"{"nextPageToken":"more","models":[{"name":"models/sample-alias","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}"#
+            } else if openAI && lower.contains("\r\nauthorization: bearer fixture-catalog\r\n") {
+                status = "200 OK"; headers = ""; body = #"{"data":[{"id":"sample-alias"}]}"#
+            } else if codex && lower.contains("\r\nauthorization: bearer fixture-shared\r\n") {
+                status = "404 Not Found"; headers = ""; body = ""
+            } else if openAI && (lower.contains("\r\nauthorization: bearer fixture-shared\r\n") || lower.contains("\r\nx-api-key: fixture-shared\r\n")) {
+                status = "200 OK"; headers = ""; body = #"{"data":[{"id":"shared-id"}]}"#
+            } else if openAI && text.lowercased().contains("\r\nauthorization: bearer fixture-good\r\n") {
                 status = "200 OK"; headers = ""
                 body = #"{"data":[{"id":"team/model"},{"id":"a"},{"id":"a"},{"id":"x;bad"}]}"#
             } else if text.lowercased().contains("\r\nauthorization: bearer fixture-redirect\r\n") {
@@ -62,8 +79,43 @@ private final class CPAFixtureServer {
 }
 
 @main struct CPASmoke {
+    static func verifyCatalog(_ port: UInt16, official: Bool) async throws {
+        let api = try CPALocalAPI(port: port, key: official ? "fixture-token" : "fixture-catalog")
+        let base = "http://127.0.0.1:" + String(port)
+        let codex = try await api.catalog(for: .codex)
+        let claude = try await api.catalog(for: .claude)
+        let open = try await api.catalog(for: .opencode)
+        let gemini = try await api.catalog(for: .gemini)
+        precondition([codex, claude, open, gemini].allSatisfy { $0.evidence == .native })
+        precondition(codex.ids == [official ? "sample-alias" : "codex.sample"] && open.ids == ["sample-alias"])
+        precondition(claude.ids.count == 1 && claude.ids != open.ids)
+        if !official { precondition(claude.ids == ["claude.sample"]) }
+        let id = claude.ids[0]
+        precondition(CPALaunchTicket(client: .claude, model: id, port: port, key: api.key).spec?.environment["ANTHROPIC_MODEL"] == id)
+        precondition(api.endpoint(.codex, model: codex.ids[0], catalog: codex) == base + "/v1/responses")
+        precondition(api.endpoint(.claude, model: id, catalog: claude) == base + "/v1/messages")
+        precondition(api.endpoint(.opencode, model: open.ids[0], catalog: open) == base + "/v1/chat/completions")
+        let googleID = "models/sample-alias"
+        precondition(gemini.ids.contains(googleID))
+        precondition(api.endpoint(.gemini, model: googleID, catalog: gemini) == base + "/v1beta/" + googleID + ":generateContent")
+        if !official {
+            precondition(gemini.partial && gemini.ids.contains("models/embed"))
+            precondition(api.endpoint(.gemini, model: "models/embed", catalog: gemini) == nil)
+            let older = try CPALocalAPI(port: port, key: "fixture-shared")
+            for audience in [CPALocalAPI.Audience.codex, .claude] {
+                let listing = try await older.catalog(for: audience)
+                precondition(listing.evidence == .shared && listing.ids == ["shared-id"])
+            }
+        }
+        print("PASS", official ? "official CPA v8" : "loopback fixture", "protocol model IDs, endpoints, Claude launch alias and catalog evidence")
+    }
+
     static func main() async throws {
         let args = Array(CommandLine.arguments.dropFirst())
+        if args.count == 2, args[0] == "--catalog-probe", let port = UInt16(args[1]) {
+            try await verifyCatalog(port, official: true)
+            return
+        }
         if let status = CPAClientLauncher.run(args) { exit(status) }
         if args.first == "--child-spec", let client = ConnectClient.allCases.first(where:{ $0.executable == args.last }) {
             let spec = GatewayClientSpec(client:client,port:8317,model:"chosen/model",key:"fixture-ephemeral-key")!
@@ -72,6 +124,7 @@ private final class CPAFixtureServer {
         let server = CPAFixtureServer()
         let port = try await server.start()
         defer { server.listener.cancel() }
+        try await verifyCatalog(port, official: false)
         let ids = try await CPALocalAPI(port:port,key:"fixture-good").models()
         precondition(ids == ["a","team/model"])
         do { _ = try await CPALocalAPI(port:port,key:"fixture-redirect").models(); preconditionFailure("redirect") } catch CPAError.redirect {}

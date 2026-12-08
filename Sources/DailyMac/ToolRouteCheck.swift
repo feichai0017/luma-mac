@@ -25,6 +25,14 @@ enum ToolRouteCheck {
         let fixturePaths = [".claude/cache", "Library/Caches/pip"]
         defer { try? FileManager.default.removeItem(at: fixture) }
         do {
+            let profile = fixture.appendingPathComponent(".claude/projects/sample")
+            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+            let turn: [String: Any] = [
+                "type": "assistant", "timestamp": ISO8601DateFormatter().string(from: Date()),
+                "message": ["id": "calendar-ui-example", "model": "sample-daily-model",
+                            "usage": ["input_tokens": 17, "output_tokens": 9, "cache_read_input_tokens": 8, "cache_creation_input_tokens": 4]]
+            ]
+            try JSONSerialization.data(withJSONObject: turn).write(to: profile.appendingPathComponent("sample.jsonl"))
             for path in fixturePaths {
                 let folder = fixture.appendingPathComponent(path)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -40,7 +48,7 @@ enum ToolRouteCheck {
                               styleMask:[.titled,.closable,.resizable], backing:.buffered, defer:false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView:RootView(initialPage:.tools,engine:engine,
-            previewLedger:UsageLedger(home:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), environment:[:]),
+            previewLedger:UsageLedger(home:fixture, environment:[:]),
             toolNavigation:navigation).defaultAppStorage(defaults).preferredColorScheme(.dark))
         window.orderFront(nil)
         defer { window.close() }
@@ -89,6 +97,14 @@ enum ToolRouteCheck {
                 URL(string:$0).flatMap(ToolEntry.route) == nil
               }), PureMacToolSession.routes.allSatisfy({ MacTool.named($0) != nil })
         else { return fail("Tool link validation failed") }
+
+        let calendarAddress = AgentCalendarLink.address("2024-02-29")
+        guard let calendarURL = URL(string: calendarAddress), AgentCalendarLink(url: calendarURL) != nil,
+              [calendarAddress + "&action=delete", calendarAddress + "#fragment",
+               AgentCalendarLink.address("2023-02-29")].allSatisfy({
+                  guard let url = URL(string: $0) else { return true }
+                  return AgentCalendarLink(url: url) == nil
+              }) else { return fail("Calendar link validation failed") }
 
         navigation.query = "重复"
         navigation.category = "存储"
@@ -159,6 +175,49 @@ enum ToolRouteCheck {
                   visibleWindows() == originalWindows, click("workspace.overview") else {
                 return fail("The overview could not open workspace " + page)
             }
+        }
+        let currentDay = Calendar.current.component(.day, from: Date())
+        guard waitFor({ control("calendar.detail.harness") != nil }), click("calendar.previous"),
+              waitFor({ control("calendar.next")?.isAccessibilityEnabled?() == true }), click("calendar.day.2"),
+              waitFor({ control("calendar.detail.antigravity") != nil }), click("calendar.today"),
+              waitFor({ control("calendar.day." + String(currentDay)) != nil && control("calendar.next")?.isAccessibilityEnabled?() == false })
+        else { return fail("Calendar month and day navigation failed") }
+        window.setContentSize(NSSize(width: 910, height: 740))
+        guard click("calendar.mode.heat"), waitFor({ control("calendar.heat.day.181") != nil })
+        else { return fail("Could not open 26 weeks of activity") }
+        guard click("calendar.heat.day.0"), waitFor({ control("calendar.detail.claude") != nil }),
+              click("calendar.heat.day.181"), waitFor({ control("calendar.detail.claude")?.accessibilityLabel?()?.contains("38") == true })
+        else { return fail("Could not select the first and last heatmap dates") }
+        guard click("calendar.detail.claude") else { return fail("The day source did not open its model table") }
+        guard waitFor({ control("calendar.models.row") != nil })
+        else { return fail("No daily model table row; observed " + (control("calendar.detail.claude")?.accessibilityLabel?() ?? "")) }
+        guard control("calendar.models.row")?.accessibilityLabel?()?.contains("sample-daily-model") == true
+        else { return fail("Unexpected daily model " + (control("calendar.models.row")?.accessibilityLabel?() ?? "")) }
+        window.setContentSize(NSSize(width: 1110, height: 740))
+        guard click("calendar.models.close"), click("calendar.mode.month"), waitFor({ control("calendar.day." + String(currentDay)) != nil }),
+              click("calendar.trends"), waitFor({ control("studio.usage.source") != nil })
+        else { return fail("Closing daily model details or opening recent usage failed") }
+        let calendar = Calendar.current
+        let firstOfMonth = calendar.dateInterval(of: .month, for: Date())!.start
+        let requestedDay = calendar.date(byAdding: .day, value: -2, to: firstOfMonth)!
+        func selectedDateLabel() -> String? {
+            guard let date = control("calendar.detail.date") as? NSObject else { return nil }
+            return ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"].compactMap { key -> String? in
+                guard date.responds(to: NSSelectorFromString(key)) else { return nil }
+                return date.value(forKey: key) as? String
+            }.first(where: { !$0.isEmpty })
+        }
+        func openRequestedDay() {
+            NotificationCenter.default.post(name: .lumaOpenPage, object: requestedDay)
+        }
+        openRequestedDay()
+        guard waitFor({ control("calendar.detail.harness") != nil && control("calendar.today")?.isAccessibilityEnabled?() == true })
+        else { return fail("Calendar link did not open its past month") }
+        guard let originalLabel = selectedDateLabel(), click("calendar.day.1"),
+              waitFor({ selectedDateLabel() != originalLabel }) else { return fail("The selected date did not change when picking a day") }
+        openRequestedDay()
+        guard waitFor({ selectedDateLabel() == originalLabel && control("calendar.detail.codex") != nil }) else {
+            return fail("Reopening the same calendar link did not restore its selected day")
         }
         guard click("workspace.agents"), waitFor({ control("studio.usage.refresh") != nil }),
               control("studio.openArtifacts") != nil, let dimension = control("studio.dimension"),

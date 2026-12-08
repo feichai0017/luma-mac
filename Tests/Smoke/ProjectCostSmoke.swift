@@ -69,7 +69,8 @@ import SQLite3
         let persisted = try ProjectBudgets(defaults: prefs).snapshot()
         precondition(persisted[repo.path] == budget)
         let week = try await ledger.projectCosts(.week, rates:[userRate], budgets:persisted, now:now, calendar:cal)
-        precondition(week.coverage.allSatisfy { !$0.limited && !$0.unavailable })
+        precondition(week.coverage.filter { [.codex, .claude, .opencode].contains($0.source) }.allSatisfy { !$0.limited && !$0.unavailable })
+        precondition(week.coverage.filter { [.antigravity, .harness].contains($0.source) }.allSatisfy { $0.unavailable })
         let project = week.rows.first { $0.path == repo.path }!
         let scoped = ProjectCostQuery(report: week, directory: sub.path)
         precondition(scoped.hasUsage && scoped.amounts.events == project.range.events && scoped.amounts.unknown == 1)

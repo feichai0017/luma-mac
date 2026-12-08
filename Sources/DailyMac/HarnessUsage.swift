@@ -69,13 +69,13 @@ enum HarnessUsage {
         guard folder >= 0 else { return }
         defer { close(folder) }
         guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [],
-                    options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles]) else { return }
+                    options: [.skipsSubdirectoryDescendants]) else { return }
         var candidates: [(name: String, modified: Int)] = []
         var incomplete = false
         for (index, item) in files.enumerated() {
             if index >= 4096 { incomplete = true; break }
             if Task.isCancelled { return }
-            guard let url = item as? URL, url.pathExtension == "json" else { continue }
+            guard let url = item as? URL, !url.lastPathComponent.hasPrefix("."), url.pathExtension == "json" else { continue }
             var info = stat()
             let name = url.lastPathComponent
             guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0,

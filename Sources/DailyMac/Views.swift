@@ -11,7 +11,7 @@ enum LumaPage: String, CaseIterable, Identifiable {
         case .growth: return ("空间增长排行", "chart.line.uptrend.xyaxis", "g", "项目 文件 增长 历史 磁盘 变化")
         case .recovery: return ("清理恢复", "arrow.uturn.backward.circle", "r", "撤销 放回 废纸篓 收据 恢复记录")
         case .projectCosts: return ("项目成本", "chart.bar.doc.horizontal", "p", "费用 AI 成本 预算 仓库 开销 budget")
-        case .overview: return ("总览", "square.grid.2x2", "1", "首页 日常 Mac")
+        case .overview: return ("总览", "square.grid.2x2", "1", "首页 日常 Mac 日历 每日 使用记录 calendar")
         case .storage: return ("空间清理", "internaldrive", "2", "磁盘 缓存 storage")
         case .agents: return ("用量分析", "chart.xyaxis.line", "3", "token 费用 AI Usage 模型 趋势 DeepSeek Harness")
         case .care: return ("文件与应用", "folder", "4", "应用管理 查重 文件")
@@ -43,6 +43,9 @@ struct RootView: View {
     let previewLedger: UsageLedger?
     @StateObject private var toolNavigation: ToolLibraryNavigation
     @State private var page: LumaPage
+    @State private var calendarFocus: Date?
+    @State private var calendarVisit = UUID()
+    @State private var scrollToCalendar: Bool
     @State private var selected = Set<String>()
     @State private var showingPlan = false
     @State private var reviewItems: [CacheItem] = []
@@ -56,12 +59,14 @@ struct RootView: View {
     @State private var forwardVisits: [WorkspaceVisit] = []
     @Namespace private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil,
+    init(initialPage: LumaPage = .overview, engine: MacEngine, initialCalendarDate: Date? = nil, previewLedger: UsageLedger? = nil,
          toolNavigation: ToolLibraryNavigation? = nil) {
         _toolNavigation = StateObject(wrappedValue: toolNavigation ?? ToolLibraryNavigation())
         self.previewLedger = previewLedger
         self.engine = engine
-        _page = State(initialValue: initialPage)
+        _calendarFocus = State(initialValue: initialCalendarDate)
+        _scrollToCalendar = State(initialValue: initialCalendarDate != nil)
+        _page = State(initialValue: initialCalendarDate == nil ? initialPage : .overview)
     }
 
     var body: some View {
@@ -91,7 +96,12 @@ struct RootView: View {
         .environment(\.locale,Locale(identifier:"zh_CN"))
         .foregroundStyle(LumaTheme.text).preferredColorScheme(.dark).tint(LumaTheme.lavender)
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenPage)) { event in
-            if let id = event.object as? String, let destination = LumaPage(rawValue: id) { go(destination) }
+            if let date = event.object as? Date {
+                calendarFocus = date
+                calendarVisit = UUID()
+                scrollToCalendar = true
+                go(.overview)
+            } else if let id = event.object as? String, let destination = LumaPage(rawValue: id) { go(destination) }
         }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenUsage)) { _ in go(.agents) }
         .onReceive(NotificationCenter.default.publisher(for:.lumaOpenTool)) { notice in
@@ -126,11 +136,27 @@ struct RootView: View {
     }
 
     private var scrollingWorkspace: some View {
+        ScrollViewReader { proxy in
+            workspaceScrollView.task(id: calendarVisit) {
+                guard page == .overview, scrollToCalendar else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo("overview.agent-calendar", anchor: .top)
+                scrollToCalendar = false
+            }
+        }
+    }
+
+    private var workspaceScrollView: some View {
         ScrollView {
             Group {
                 switch page {
                 case .overview:
-                    OverviewWorkspace(engine: engine) { go($0) }
+                    OverviewWorkspace(engine: engine, ledger: previewLedger ?? .shared, calendarFocus: calendarFocus,
+                                      calendarVisit: calendarVisit) { destination in
+                        if destination == .agents { analyticsSection = 0 }
+                        go(destination)
+                    }
                 case .storage:
                     StorageView(engine: engine, selected: $selected, scope: $storageScope) {
                         reviewItems = engine.items.filter { selected.contains($0.id) }
@@ -145,13 +171,14 @@ struct RootView: View {
                             .accessibilityIdentifier("studio.dimension")
                         Group {
                             if analyticsSection == 0 {
-                                UsageAnalyticsView(ledger: previewLedger ?? .shared)
+                                UsageAnalyticsView(ledger: previewLedger ?? .shared,
+                                    gatewayURL: previewLedger?.home.appendingPathComponent("Library/Application Support/Luma/Gateway/requests.sqlite3") ?? GatewayUsageReport.databaseURL)
                             } else if analyticsSection == 2 { AgentRuntimeView() } else {
                                 CallActivityView()
                             }
                         }
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: analyticsSection)
-                        DisclosureGroup("DeepSeek Harness 与各 Agent 的本机记录", isExpanded:$sourceDetails) {
+                        DisclosureGroup("本机数据位置与会话累计量", isExpanded:$sourceDetails) {
                             if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
                         }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }
                     }
@@ -398,6 +425,9 @@ struct RootView: View {
 
 private struct OverviewWorkspace: View {
     @ObservedObject var engine: MacEngine
+    let ledger: UsageLedger
+    let calendarFocus: Date?
+    let calendarVisit: UUID
     let go: (LumaPage) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
@@ -412,6 +442,9 @@ private struct OverviewWorkspace: View {
                 }
             }
             .frame(height: 258)
+            AgentUsageCalendarView(ledger: ledger, initialDate: calendarFocus) { go(.agents) }
+                .id(calendarVisit)
+                .id("overview.agent-calendar")
             StudioShortcuts { go($0) }
                 .offset(y: reduceMotion || appeared ? 0 : 6)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: appeared)

@@ -5,6 +5,7 @@ struct AccountsHubView: View {
     @State private var editor: AccountProfile?
     #if !LUMA_STORE
     @AppStorage(AgentQuotaReport.preference) private var shareCachedQuotas = false
+    @AppStorage(AgentConnectionStatus.sharingKey) private var shareLoginObservations = false
     #endif
     @State private var portal: AccountProfile?
     @State private var refreshingAll = false
@@ -28,18 +29,21 @@ struct AccountsHubView: View {
                 #if !LUMA_STORE
                 Button {
                     NotificationCenter.default.post(name: .lumaOpenTool, object: "agent-setup")
-                } label: { Label("自动接入", systemImage: "slider.horizontal.3") }
-                    .buttonStyle(LumaButton()).accessibilityIdentifier("accounts.autoSetup")
+                } label: { Label("自动检测本机账号", systemImage: "slider.horizontal.3") }
+                    .buttonStyle(LumaButton(primary: book.state.profiles.isEmpty)).accessibilityIdentifier("accounts.autoSetup")
                 #endif
                 Button { editor = AccountProfile(name: "", provider: .codex, source: AccountProvider.codex.sources[0]) } label: {
                     Label("添加账号", systemImage: "plus")
-                }.buttonStyle(LumaButton(primary: true))
+                }.buttonStyle(LumaButton())
             }
+            #if !LUMA_STORE
+            TrackedAgentAccounts()
+            #endif
             if book.state.profiles.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "person.crop.square.stack").font(.system(size: 27)).foregroundStyle(LumaTheme.mint)
                     Text("还没有账号").font(.headline)
-                    Text("添加工作或个人账号，为每个账号单独记录额度、连接数据源或设置提醒。")
+                    Text("已在终端登录？点「自动检测本机账号」。要连接其他订阅或 API 余额，点「添加账号」。")
                         .font(.callout).foregroundStyle(LumaTheme.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).accountPanel()
             } else if let active = book.active {
@@ -65,7 +69,7 @@ struct AccountsHubView: View {
                 VStack(alignment: .leading, spacing: 17) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(active.provider.title).font(.caption.weight(.semibold)).foregroundStyle(LumaTheme.mint)
+                            Text("正在查看 · " + active.provider.title).font(.caption.weight(.semibold)).foregroundStyle(LumaTheme.mint)
                             Text(active.name).font(.system(size: 24, weight: .bold, design: .rounded)).lineLimit(2)
                             if !active.plan.isEmpty { Text(active.plan).foregroundStyle(LumaTheme.secondary) }
                         }
@@ -91,6 +95,9 @@ struct AccountsHubView: View {
                     }
                     Button("在独立窗口打开此账号的官方用量页") { portal = active }
                     #if !LUMA_STORE
+                    if let source = UsageAnalyticsSource(rawValue: active.provider.rawValue) {
+                        AccountUsageSummary(profile: active.id, source: source).id(active.id)
+                    }
                     Toggle("在 Mac 菜单栏单独显示此账号", isOn: Binding(get: { active.pinnedToMenu == true }, set: { pinned in
                         do { try book.pinToMenu(active.id, pinned: pinned) } catch { errorText = error.localizedDescription }
                     }))
@@ -150,6 +157,8 @@ struct AccountsHubView: View {
             DefaultClientSwitchView(book:book)
             Toggle("允许本机 Agent 读取已记录的额度和时间",isOn:$shareCachedQuotas)
                 .help("本机 MCP 或 CLI 可读取额度、记录时间及同客户端档案的配额建议。账号名称、登录邮箱和凭证只保留在账户页。")
+            Toggle("允许本机 Agent 查询后台检测状态", isOn: $shareLoginObservations)
+                .help("共享客户端是否已安装、是否跟踪、最近一次登录核对结果及时间。")
             RemoteQuotaView()
             AccountLocalQuotaView()
             #endif

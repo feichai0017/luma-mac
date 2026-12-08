@@ -18,6 +18,7 @@ import Combine
         // nil means the first complete inventory has not established a baseline yet.
         var known: Set<Client>?
         var notices = Set<Client>()
+        var observations: [String: AgentConnectionStatus.Observation]?
     }
 
     struct Source {
@@ -25,6 +26,8 @@ import Combine
         var observe: (AccountProvider) throws -> [AccountAutoSetup.Reading]
         var link: @MainActor ([AccountAutoSetup.Reading]) throws -> [UUID]
         var watch: @MainActor (Set<Client>, Bool, @escaping ChangeHandler) -> (@MainActor () -> Void)?
+
+        var nativeQuota: () throws -> AntigravityNativeQuota.Sample = { try AntigravityNativeQuota.read() }
 
         @MainActor static func live() -> Self {
             Self(installed: { AgentDiscoveryInventory().installed(only: $0) },
@@ -47,7 +50,15 @@ import Combine
     }
 
     static let shared = AgentDiscoveryMonitor(defaults: .standard, source: .live())
-    static let storageKey = "agentDiscovery.preferences.v1"
+    static let storageKey = AgentConnectionStatus.discoveryKey
+    private static let quotaKey = "agentDiscovery.allowAntigravityQuota.v1"
+    @Published private(set) var antigravityQuotaEnabled: Bool
+    @Published private(set) var antigravityQuota: AntigravityNativeQuota.Sample?
+    @Published private(set) var antigravityQuotaError: String?
+    @Published private(set) var antigravityQuotaChecked: Date?
+    @Published private(set) var antigravityQuotaLoading = false
+    private var quotaRevision = 0
+    private var nextQuota = Date.distantPast
     @Published private(set) var preferences: Preferences
     @Published private(set) var installed = Set<Client>()
     @Published private(set) var newClients: Set<Client>
@@ -79,11 +90,16 @@ import Combine
         self.defaults = defaults
         self.source = source
         self.timing = timing
+        antigravityQuotaEnabled = defaults.bool(forKey: Self.quotaKey)
         let data = defaults.data(forKey: Self.storageKey)
         let saved = data.flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
         stored = saved
         preferences = saved.preferences
         newClients = saved.notices
+    }
+
+    func observation(for client: Client) -> AgentConnectionStatus.Observation? {
+        stored.observations?[client.rawValue]
     }
 
     func start() {
@@ -114,8 +130,20 @@ import Combine
     func configure(selected: Set<Client>, discoverNew: Bool) {
         let proposed = Preferences(hasConfigured: true, enabled: true, selected: selected, discoverNew: discoverNew)
         guard proposed != preferences else { return }
+        if !selected.contains(.antigravity) { setAntigravityQuotaEnabled(false) }
         var update = stored
         update.preferences = proposed
+        if var observations = update.observations {
+            for id in Array(observations.keys) {
+                guard let client = Client(rawValue: id) else { observations.removeValue(forKey: id); continue }
+                if !discoverNew && !selected.contains(client) { observations.removeValue(forKey: id) }
+                else if !selected.contains(client) || !preferences.selected.contains(client) {
+                    observations[id]?.login = nil
+                    observations[id]?.loginObservedAt = nil
+                }
+            }
+            update.observations = observations
+        }
         update.notices.subtract(selected.subtracting(preferences.selected))
         if preferences.discoverNew != discoverNew {
             update.known = nil
@@ -123,6 +151,28 @@ import Combine
         }
         save(update)
         resetWork()
+    }
+
+    func setAntigravityQuotaEnabled(_ enabled: Bool) {
+        guard antigravityQuotaEnabled != enabled, !enabled || preferences.selected.contains(.antigravity) else { return }
+        quotaRevision += 1
+        antigravityQuotaEnabled = enabled
+        defaults.set(enabled, forKey: Self.quotaKey)
+        antigravityQuota = nil
+        antigravityQuotaError = nil
+        antigravityQuotaChecked = nil
+        antigravityQuotaLoading = false
+        nextQuota = .distantPast
+        if enabled { refreshAntigravityQuota() }
+    }
+
+    func refreshAntigravityQuota() {
+        guard active, preferences.selected.contains(.antigravity), antigravityQuotaEnabled, !antigravityQuotaLoading else { return }
+        // An explicit refresh may follow a switch, while repeated clicks share one observation.
+        if let last = antigravityQuotaChecked, Date().timeIntervalSince(last) < 20 { return }
+        nextQuota = .distantPast
+        queued[.antigravity] = Date()
+        schedule()
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -162,6 +212,7 @@ import Combine
 
     private func resetWork() {
         generation += 1
+        antigravityQuotaLoading = false
         timer?.cancel()
         timer = nil
         timerDue = nil
@@ -240,6 +291,13 @@ import Combine
         if installed != updated { installed = updated }
         hasInventory = true
         lastChecked = Date()
+        var observations = stored.observations ?? [:]
+        for client in targets {
+            let installedNow = present.contains(client)
+            let previous = installedNow && preferences.selected.contains(client) ? observations[client.rawValue] : nil
+            observations[client.rawValue] = .init(installed: installedNow, observedAt: now,
+                login: previous?.login, loginObservedAt: previous?.loginObservedAt)
+        }
         if preferences.discoverNew {
             var update = stored
             if let previous = update.known {
@@ -248,6 +306,30 @@ import Combine
                 update.known = previous.subtracting(targets).union(present)
             } else if complete { update.known = present }
             save(update)
+        }
+        if targets.contains(.antigravity), !present.contains(.antigravity) {
+            antigravityQuota = nil; antigravityQuotaError = nil; antigravityQuotaChecked = nil
+            nextQuota = .distantPast
+        }
+        if present.contains(.antigravity), preferences.selected.contains(.antigravity), antigravityQuotaEnabled, Date() >= nextQuota {
+            let revision = quotaRevision, readQuota = source.nativeQuota
+            antigravityQuotaLoading = true
+            let result = await Task.detached(priority: .utility) { Result { try readQuota() } }.value
+            guard active, generation == version, !Task.isCancelled else { return }
+            if revision == quotaRevision, antigravityQuotaEnabled {
+                antigravityQuotaLoading = false
+                antigravityQuotaChecked = Date()
+                nextQuota = Date().addingTimeInterval(300)
+                switch result {
+                case .success(let sample): antigravityQuota = sample; antigravityQuotaError = nil
+                case .failure(let error):
+                    antigravityQuota = nil
+                    antigravityQuotaError = (error as? AntigravityNativeQuota.Issue ?? .unavailable).localizedDescription
+                }
+            }
+        }
+        if present.contains(.antigravity), preferences.selected.contains(.antigravity), antigravityQuotaEnabled, nextQuota > Date() {
+            queued[.antigravity] = min(nextQuota, queued[.antigravity] ?? .distantFuture)
         }
         for client in targets.subtracting(present) {
             accountStatus[client] = nil
@@ -266,10 +348,12 @@ import Combine
             let observe = source.observe
             let result = await Task.detached(priority: .utility) { Result { try observe(provider) } }.value
             guard active, generation == version, !Task.isCancelled else { return }
+            let login: AgentConnectionStatus.Login
             do {
                 let readings = try result.get()
                 let linked = try source.link(readings)
                 let activeNames = readings.filter(\.active).map(\.title)
+                login = readings.isEmpty ? .unconfirmed : (client == .opencode ? .connectionsOnly : .confirmed)
                 if readings.isEmpty { accountStatus[client] = "客户端尚未确认登录。" }
                 else if linked.isEmpty { accountStatus[client] = "已检测到登录，按已有设置保留账户列表。" }
                 else if activeNames.isEmpty { accountStatus[client] = "已发现 \(readings.count) 个连接。" }
@@ -277,14 +361,17 @@ import Combine
                 failures[client] = nil
                 nextProbe[client] = Date().addingTimeInterval(timing.minimumProbe)
             } catch DefaultClientFailure.missing {
+                login = .cliRequired
                 accountStatus[client] = "已找到桌面 App，跟踪登录需要安装对应的 CLI。"
                 failures[client] = nil
                 nextProbe[client] = Date().addingTimeInterval(timing.minimumProbe)
             } catch AccountAutoSetup.Issue.signedOut {
+                login = .unconfirmed
                 accountStatus[client] = "客户端尚未确认登录。"
                 failures[client] = nil
                 nextProbe[client] = Date().addingTimeInterval(timing.minimumProbe)
             } catch {
+                login = .checkFailed
                 let count = min(8, (failures[client] ?? 0) + 1)
                 failures[client] = count
                 let backoff = min(timing.maximumRetry, timing.retry * pow(2, Double(count - 1)))
@@ -293,6 +380,13 @@ import Combine
                 nextProbe[client] = due
                 queued[client] = min(due, queued[client] ?? .distantFuture)
             }
+            observations[client.rawValue]?.login = login
+            observations[client.rawValue]?.loginObservedAt = Date()
         }
+        guard active, generation == version, !Task.isCancelled else { return }
+        var current = stored
+        current.observations = observations
+        save(current)
+        lastChecked = Date()
     }
 }
