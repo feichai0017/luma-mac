@@ -135,7 +135,7 @@ struct SessionLibraryView: View {
             if !Task.isCancelled { paths = result ?? [:]; readingProjects = false }
         }
         .onChange(of:sessionProvider) { _,_ in resetSearch() }
-        .padding(20).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:18))
+        .padding(20).lumaGlassSurface(tint: LumaTheme.lavender, radius: 18)
         .task(id:scanKey) {
             guard scanKey > 0 else { return }
             resetSearch(); paths = [:]; projectFilter = "*"; projectRequest = 0; readingProjects = false; phases = [:]; activityKey = 0; checking = false; loading = true

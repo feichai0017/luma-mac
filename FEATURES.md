@@ -1,6 +1,6 @@
-# 栖光 0.11.0 功能对照
+# 栖光 0.12.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.11.0（构建 13）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.12.0（构建 14）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## 各产品覆盖到哪里
 
@@ -34,7 +34,7 @@
 
 | 功能 | 从哪里打开 | 实际覆盖 |
 | --- | --- | --- |
-| 工作区浏览和缓存筛选 | 主窗口左上角、总览和空间清理 | 可后退、前进，自选三个首页入口。缓存构成按已完成扫描计算，点击类别可筛选明细。总览显示近期扫描摘要。窗口材质和扫描动效跟随系统的降低透明度及减少动态效果设置。 |
+| 工作区浏览和缓存筛选 | 主窗口左上角、总览和空间清理 | 可后退、前进，自选三个首页入口。缓存构成按已完成扫描计算，点击类别可筛选明细。总览显示近期扫描摘要。工具箱、AI 工作区、菜单栏面板与总览共用玻璃材质，跟随系统的降低透明度及减少动态效果设置。 |
 | 整理活动 | 工具箱 → 整理活动 | 最近 90 次已完成的本机空间扫描，以及现有的 Agent 与云盘操作收据。可按来源筛选；候选空间、已回收和已放回分别显示。 |
 | 会话恢复和默认账号 | 会话库、账户与配额 | 全历史搜索命中可从对应系统、自定义或独立账号档案恢复，同一会话 ID 按原始档案区分。可选 Terminal、iTerm2、Ghostty、Warp、WezTerm、Kaku、kitty 和 Alacritty。默认账号支持 Fish，也可为允许指定程序的 IDE 或自动化复制启动器路径。 |
 | 启动项监测和病毒库 | 工具箱 → 恶意软件检查 | 可选每 5 分钟检查三个启动配置目录，记录新增、变更及消失，保留最近 50 条。可查看 ClamAV 每日签名库日期和版本并调用已安装的 FreshClam 更新。 |

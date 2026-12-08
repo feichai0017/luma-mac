@@ -139,8 +139,16 @@ struct RootView: View {
                         StudioHeader { go(.artifacts) }
                         Picker("分析维度",selection:$analyticsSection) {
                             Text("Token 与费用").tag(0); Text("工具调用").tag(1)
-                        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:300)
-                        if analyticsSection == 0 { UsageAnalyticsView(ledger:previewLedger ?? .shared) } else { CallActivityView() }
+                        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
+                            .accessibilityIdentifier("studio.dimension")
+                        Group {
+                            if analyticsSection == 0 {
+                                UsageAnalyticsView(ledger: previewLedger ?? .shared)
+                            } else {
+                                CallActivityView()
+                            }
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: analyticsSection)
                         DisclosureGroup("DeepSeek Harness 与各 Agent 的本机记录", isExpanded:$sourceDetails) {
                             if sourceDetails { AgentUsageView(engine: engine) { scope in go(.storage, scope:scope) } }
                         }.onChange(of:sourceDetails) { _,expanded in if expanded { engine.loadUsage() } }

@@ -25,7 +25,7 @@ Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的�
 
 ## 桌面导航与整理活动
 
-总览使用 macOS 窗口毛玻璃。「最近检查」会显示上次扫描的时间、位置数和缓存占用，重新打开栖光也能回看。切换表盘可以查看可用或已用空间。点「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
+总览、工具箱、AI 工作区和菜单栏面板共用一套 macOS 玻璃材质。用量图支持悬停查看单日数据，也可以用左右方向键切换日期。「最近检查」会显示上次扫描的时间、位置数和缓存占用，重新打开栖光也能回看。切换表盘可以查看可用或已用空间。点「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
 
 ## 项目工作区
 
@@ -65,7 +65,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.11.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.12.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

@@ -65,7 +65,7 @@ struct LocalModelsView: View {
             if let notice { Text(notice).foregroundStyle(.secondary).font(.callout) }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+        .lumaGlassSurface(tint: LumaTheme.mint, radius: 18)
         .task(id: stage) {
             guard stage > 0 else { return }
             busy = true

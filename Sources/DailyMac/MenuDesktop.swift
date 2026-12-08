@@ -190,6 +190,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             popover.performClose(nil)
         } else {
             telemetry.opened(engine: engine)
+            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }

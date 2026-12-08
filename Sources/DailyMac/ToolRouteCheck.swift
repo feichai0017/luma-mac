@@ -159,6 +159,15 @@ enum ToolRouteCheck {
                 return fail("The overview could not open workspace " + page)
             }
         }
+        guard click("workspace.agents"), waitFor({ control("studio.usage.refresh") != nil }),
+              control("studio.openArtifacts") != nil, let dimension = control("studio.dimension"),
+              let calls = find(in: [dimension], matching: {
+                  $0.accessibilityLabel?() == "工具调用" || $0.accessibilityTitle?() == "工具调用"
+              }) else { return fail("The AI workspace header and analysis selector are inaccessible") }
+        _ = calls.accessibilityPerformPress?()
+        guard waitFor({ control("studio.calls.refresh") != nil }), visibleWindows() == originalWindows else {
+            return fail("The AI workspace did not switch to tool calls in the same window")
+        }
         NotificationCenter.default.post(name: .lumaOpenTool, object: "activity")
         guard waitFor({ control("activity.refresh") != nil }) else { return fail("Activity timeline did not load") }
         NotificationCenter.default.post(name: .lumaOpenTool, object: "folder-space")

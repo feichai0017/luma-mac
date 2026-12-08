@@ -85,11 +85,12 @@ private func renderPreview(page: String, destination: URL) throws {
     let metrics = MenuTelemetry()
     defer { metrics.closed() }
     let host: NSHostingView<AnyView>
-    let bounds: NSRect
+    var bounds: NSRect
     if page == "menu" {
         metrics.opened(engine: engine)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.8))
-        host = NSHostingView(rootView: AnyView(MenuPanel(engine: engine, telemetry: metrics, openWindow: {}, quit: {})))
+        host = NSHostingView(rootView: AnyView(MenuPanel(engine: engine, telemetry: metrics, openWindow: {}, quit: {}, openHealth: {})
+            .background(LumaTheme.base)))
         bounds = NSRect(origin: .zero, size: host.fittingSize)
     } else {
         let sample = page == "studio-demo"
@@ -117,6 +118,13 @@ private func renderPreview(page: String, destination: URL) throws {
     host.frame = bounds
     window.displayIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: page == "studio-demo" ? 1.3 : 0.4))
+    if page == "menu" {
+        // The scroll view reports its content height after mounting to a window.
+        // Match the size that NSHostingController ultimately proposes to NSPopover.
+        bounds = NSRect(origin: .zero, size: host.fittingSize)
+        window.setContentSize(bounds.size)
+        host.frame = bounds
+    }
     host.layoutSubtreeIfNeeded()
     host.displayIfNeeded()
     guard let bitmap = host.bitmapImageRepForCachingDisplay(in: bounds) else { throw PreviewError.unavailableBitmap }

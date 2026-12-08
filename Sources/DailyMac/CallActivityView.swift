@@ -11,6 +11,7 @@ struct CallActivityView: View {
     @State private var busy = false
     @State private var error = ""
     @State private var unused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var client = "Codex"
     @State private var project: URL?
     var body: some View {
@@ -24,6 +25,7 @@ struct CallActivityView: View {
                     if panel.runModal() == .OK { project = panel.url; refresh += 1 }
                 }.disabled(busy)
                 Button(busy ? "统计中…" : result == nil ? "从本机统计" : "刷新") { refresh += 1 }.disabled(busy)
+                    .accessibilityIdentifier("studio.calls.refresh")
             }
             HStack {
                 Picker("时间范围", selection: $days) {
@@ -81,14 +83,15 @@ struct CallActivityView: View {
                 Text(busy ? "正在本机统计工具调用…" : error.isEmpty ? "按来源查看工具、MCP 和 Skill 调用次数，以及所选时段的调用趋势。" : error)
                     .foregroundStyle(LumaTheme.secondary)
             }
-        }.padding(18).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:16))
+        }.padding(18).lumaGlassSurface(tint: LumaTheme.mint, radius: 18)
         .task(id:refresh) {
             guard refresh > 0 else { return }; busy = true; error = ""
             let directory = project, duration = days, selectedSource = source == "全部客户端" ? nil : source
             let worker = Task.detached(priority:.utility) { try CallActivity.report(project:directory, days:duration, source:selectedSource) }
             do {
                 let report = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
-                try Task.checkCancellation(); result = report
+                try Task.checkCancellation()
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { result = report }
             } catch { if !Task.isCancelled { self.error = "读取未完成，可重新统计。" } }
             if !Task.isCancelled { busy = false }
         }

@@ -15,31 +15,44 @@ struct StudioHeader: View {
         return url.flatMap(NSImage.init(contentsOf:))
     }()
     var body: some View {
-        ZStack(alignment:.leading) {
-            GeometryReader { g in
-                ZStack {
-                    Color(red:0.085,green:0.064,blue:0.107)
-                    if let artwork = Self.artwork {
-                        Image(nsImage:artwork).resizable().scaledToFit()
-                            .frame(width:min(g.size.width,g.size.height*3),height:g.size.height)
-                            .scaleEffect(hovered && !reduceMotion ? 1.015 : 1)
-                            .mask(LinearGradient(stops:[.init(color:.clear,location:0),.init(color:.white,location:0.28)],startPoint:.leading,endPoint:.trailing))
-                            .frame(maxWidth:.infinity,alignment:.trailing)
-                    }
+        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+        ZStack(alignment: .leading) {
+            GeometryReader { geometry in
+                if let artwork = Self.artwork {
+                    Image(nsImage: artwork)
+                        .resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: min(geometry.size.width * 0.55, 405), height: geometry.size.height)
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                     .init(color: .white, location: 0.38)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .scaleEffect(hovered && !reduceMotion ? 1.025 : 1, anchor: .trailing)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-            }.accessibilityHidden(true)
-            VStack(alignment:.leading,spacing:8) {
-                Text("Agent 工作台").font(.system(size:33,weight:.bold)).tracking(-1.1)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Agent 工作台").font(.system(size: 31, weight: .bold)).tracking(-1)
                 Text("查看本机用量与工具调用").font(.callout).foregroundStyle(LumaTheme.secondary)
-                Button(action:openArtifacts) {
-                    HStack(spacing:7) { Text("检查 Agent 产物"); Image(systemName:"arrow.right") }
-                        .font(.caption.weight(.medium)).padding(.horizontal,12).padding(.vertical,7)
-                        .background(.white.opacity(0.09),in:Capsule())
-                }.buttonStyle(.plain).padding(.top,3)
-            }.padding(.leading,24)
-        }.frame(height:135).clipShape(RoundedRectangle(cornerRadius:18))
-        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(.white.opacity(0.12),lineWidth:0.7))
-        .onHover { hovered = $0 }.animation(reduceMotion ? nil : .easeOut(duration:0.25),value:hovered)
+                Button(action: openArtifacts) {
+                    HStack(spacing: 8) {
+                        Text("检查 Agent 产物")
+                        Image(systemName: "arrow.right").font(.caption2.weight(.semibold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 11).frame(height: 27)
+                    .modifier(WorkspaceToolbarMaterial())
+                }
+                .buttonStyle(LumaGlassPressStyle())
+                .accessibilityIdentifier("studio.openArtifacts")
+                .padding(.top, 2)
+            }
+            .padding(.leading, 22)
+        }
+        .frame(height: 132).clipShape(shape)
+        .lumaGlassSurface(tint: LumaTheme.mint, radius: 19, highlighted: hovered)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hovered)
     }
 }
 
@@ -107,7 +120,6 @@ private struct ProjectShortcut: View {
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private var hint: String {
         switch page {
@@ -144,29 +156,14 @@ private struct ProjectShortcut: View {
             }
             .padding(.horizontal, 15).padding(.vertical, 13)
             .frame(maxWidth: .infinity, alignment: .leading).frame(height: 105)
-            .background {
-                ZStack(alignment: .topTrailing) {
-                    if reduceTransparency {
-                        shape.fill(LumaTheme.panel)
-                    } else {
-                        shape.fill(.thinMaterial)
-                        shape.fill(LumaTheme.panel.opacity(0.54))
-                    }
-                    shape.fill(LinearGradient(colors: [.clear, tint.opacity(hover ? 0.21 : 0.13)],
-                                              startPoint: .bottomLeading, endPoint: .topTrailing))
-                    tile(tint: tint)
-                        .padding(.top, 10).padding(.trailing, 17)
-                }
-                .clipShape(shape)
-                .accessibilityHidden(true)
+            .lumaGlassSurface(tint: tint, radius: 16, highlighted: hover)
+            .overlay(alignment: .topTrailing) {
+                tile(tint: tint).padding(.top, 10).padding(.trailing, 17)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .overlay(shape.strokeBorder(LinearGradient(
-                colors: [tint.opacity(contrast == .increased || hover ? 0.72 : 0.35),
-                         .white.opacity(0.085), tint.opacity(0.22)],
-                startPoint: .topTrailing, endPoint: .bottomLeading), lineWidth: 1))
             .contentShape(shape)
         }
-        .buttonStyle(ShortcutPressStyle())
+        .buttonStyle(LumaGlassPressStyle())
         .offset(y: hover && !reduceMotion ? -2 : 0)
         .onHover { hover = $0 }
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.12), value: hover)
@@ -196,17 +193,6 @@ private struct ProjectShortcut: View {
                 .offset(x: lifts ? -1 : 0, y: lifts ? -2 : 0)
         }
         .frame(width: 41, height: 36)
-    }
-}
-
-private struct ShortcutPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .brightness(configuration.isPressed ? 0.045 : 0)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.983 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

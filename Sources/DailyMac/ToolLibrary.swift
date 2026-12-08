@@ -136,9 +136,8 @@ struct ToolLibrary: View {
                 destination(tool)
                     .id(tool.id)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                    .background(LumaTheme.panel)
-                    .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
-                    .overlay { RoundedRectangle(cornerRadius:18,style:.continuous).strokeBorder(LumaTheme.line,lineWidth:1).allowsHitTesting(false) }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .lumaGlassSurface(tint: tool.tint, radius: 18)
                     .padding(.horizontal,24).padding(.bottom,20)
                     .accessibilityElement(children:.contain)
                     .accessibilityIdentifier("tool.detail." + tool.id)
@@ -159,60 +158,93 @@ struct ToolLibrary: View {
     }
 
     private var directory: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:16) {
-                if let featured {
-                    featuredCard(featured)
-                }
-                HStack(spacing:8) {
-                    ForEach(categories,id:\.self) { category in
-                        Button {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration:0.16)) { navigation.category = category }
-                        } label: {
-                            Text(category).font(.system(size:12,weight:.semibold))
-                                .foregroundStyle(navigation.category == category ? LumaTheme.lavender : LumaTheme.secondary)
-                                .padding(.horizontal,10).frame(height:28)
-                                .background {
-                                    if navigation.category == category {
-                                        Capsule().fill(LumaTheme.lavender.opacity(0.16))
-                                            .overlay { Capsule().strokeBorder(LumaTheme.lavender.opacity(0.22),lineWidth:0.7) }
-                                            .matchedGeometryEffect(id:"tool.category.selected",in:categoryTransition)
-                                    }
-                                }
-                        }.buttonStyle(WorkspaceRowStyle())
-                            .accessibilityIdentifier("tool.category." + category)
-                            .accessibilityAddTraits(navigation.category == category ? .isSelected : [])
+        VStack(spacing: 13) {
+            filterBar
+                .padding(.horizontal, 28)
+                .frame(maxWidth: 1180)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let featured {
+                        featuredCard(featured)
                     }
-                    Spacer(minLength:0)
-                    HStack(spacing:7) {
-                        Image(systemName:"magnifyingglass").font(.caption).foregroundStyle(LumaTheme.secondary)
-                        TextField("搜索工具",text:$navigation.query)
-                            .textFieldStyle(.plain).focused($searchFocused)
-                            .accessibilityIdentifier("tool.search")
-                            .onSubmit { if filtered.count == 1, let tool = filtered.first { open(tool) } }
-                        if !navigation.query.isEmpty {
-                            Button { navigation.query = ""; searchFocused = true } label: {
-                                Image(systemName:"xmark.circle.fill").font(.caption).foregroundStyle(LumaTheme.secondary)
-                            }.buttonStyle(.plain).accessibilityLabel("清空工具搜索")
+                    let tools = filtered.filter { $0.id != featured?.id }
+                    if tools.isEmpty {
+                        let emptyFavorites = navigation.category == "收藏" && navigation.query.isEmpty
+                        ContentUnavailableView(emptyFavorites ? "还没有收藏的工具" : "没有匹配的工具",
+                                               systemImage: emptyFavorites ? "star" : "magnifyingglass")
+                            .frame(maxWidth: .infinity, minHeight: 170)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 274), spacing: 12)], spacing: 12) {
+                            ForEach(tools) { tool in toolCard(tool) }
                         }
-                    }.padding(.horizontal,10).frame(width:154,height:31)
-                        .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:9))
-                        .overlay { RoundedRectangle(cornerRadius:9).strokeBorder(searchFocused ? LumaTheme.lavender.opacity(0.6) : LumaTheme.line,lineWidth:1).allowsHitTesting(false) }
-                }
-                let tools = filtered.filter { $0.id != featured?.id }
-                if tools.isEmpty {
-                    ContentUnavailableView(navigation.category == "收藏" && navigation.query.isEmpty ? "还没有收藏的工具" : "没有匹配的工具",
-                        systemImage:navigation.category == "收藏" && navigation.query.isEmpty ? "star" : "magnifyingglass")
-                        .frame(maxWidth:.infinity,minHeight:170)
-                } else {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:274),spacing:12)],spacing:12) {
-                        ForEach(tools) { tool in toolCard(tool) }
                     }
+                }
+                .padding(.horizontal, 28).padding(.top, 2).padding(.bottom, 24)
+                .frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("tool.catalog")
+        }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 3) {
+                ForEach(categories, id: \.self) { category in
+                    let selected = navigation.category == category
+                    Button {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.21)) {
+                            navigation.category = category
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if category == "收藏" {
+                                Image(systemName: "star").font(.system(size: 10, weight: .semibold))
+                                    .accessibilityHidden(true)
+                            }
+                            Text(category).font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(selected ? LumaTheme.text : LumaTheme.secondary)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background {
+                            if selected {
+                                let tab = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                tab.fill(LumaTheme.lavender.opacity(0.19))
+                                    .overlay { tab.strokeBorder(LumaTheme.lavender.opacity(0.40), lineWidth: 0.75) }
+                                    .matchedGeometryEffect(id: "tool.category.selected", in: categoryTransition)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(WorkspaceRowStyle())
+                    .accessibilityIdentifier("tool.category." + category)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal,28).padding(.top,2).padding(.bottom,24)
-            .frame(maxWidth:1180,alignment:.leading).frame(maxWidth:.infinity)
-        }.accessibilityIdentifier("tool.catalog")
+            .padding(3)
+            .lumaGlassSurface(radius: 11)
+            Spacer(minLength: 0)
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").font(.caption)
+                    .foregroundStyle(searchFocused ? LumaTheme.lavender : LumaTheme.secondary)
+                TextField("搜索工具", text: $navigation.query)
+                    .textFieldStyle(.plain).focused($searchFocused)
+                    .accessibilityIdentifier("tool.search")
+                    .onSubmit { if filtered.count == 1, let tool = filtered.first { open(tool) } }
+                if !navigation.query.isEmpty {
+                    Button {
+                        navigation.query = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(LumaTheme.secondary)
+                    }
+                    .buttonStyle(LumaGlassPressStyle())
+                    .accessibilityLabel("清空工具搜索")
+                }
+            }
+            .padding(.horizontal, 10).frame(width: 154, height: 34)
+            .lumaGlassSurface(radius: 11, highlighted: searchFocused)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: searchFocused)
+        }
     }
 
     @ViewBuilder
@@ -279,42 +311,60 @@ struct ToolLibrary: View {
                     Spacer(minLength:0)
                 }.padding(.leading,13).padding(.vertical,12).frame(maxWidth:.infinity,minHeight:75,alignment:.leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(WorkspaceRowStyle()).accessibilityIdentifier("tool.open." + tool.id)
+            }.buttonStyle(LumaGlassPressStyle()).accessibilityIdentifier("tool.open." + tool.id)
                 .accessibilityLabel(tool.title).accessibilityHint(tool.detail)
             favorite(tool).padding(.trailing,6)
         }
         .modifier(ToolCardSurface(tint:tool.tint))
     }
 
+    private func featuredCard(_ tool: MacTool) -> some View {
+        ZStack(alignment: .leading) {
+            ToolBannerArt()
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tool.title).font(.system(size: 28, weight: .bold)).tracking(-0.8)
+                Text("查看多个清理分类的扫描结果，再选择要整理的项目。")
+                    .font(.callout).foregroundStyle(LumaTheme.secondary)
+                HStack(spacing: 8) {
+                    Button { open(tool) } label: { Label("打开综合扫描", systemImage: "viewfinder") }
+                        .buttonStyle(LumaButton(primary: true)).accessibilityIdentifier("tool.open.overview")
+                    favorite(tool)
+                }
+                .padding(.top, 3)
+            }
+            .padding(.leading, 22)
+        }
+        .frame(height: 148)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .lumaGlassSurface(radius: 18)
+    }
+}
+
+private struct ToolBannerArt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
     private static let artwork: NSImage? = {
-        let url = Bundle.main.url(forResource:"Art",withExtension:"png") ?? Bundle.module.url(forResource:"Art",withExtension:"png")
+        let url = Bundle.main.url(forResource: "Art", withExtension: "png")
+            ?? Bundle.module.url(forResource: "Art", withExtension: "png")
         return url.flatMap(NSImage.init(contentsOf:))
     }()
 
-    private func featuredCard(_ tool:MacTool) -> some View {
-        ZStack(alignment:.leading) {
-            Color(red:0.115,green:0.1,blue:0.19)
-            GeometryReader { geometry in
-                if let art = Self.artwork {
-                    Image(nsImage:art).resizable().scaledToFill()
-                        .frame(width:geometry.size.width*0.54,height:geometry.size.height)
-                        .clipped().mask(LinearGradient(colors:[.clear,.white,.white],startPoint:.leading,endPoint:.trailing))
-                        .frame(maxWidth:.infinity,alignment:.trailing)
-                }
-            }.accessibilityHidden(true)
-            VStack(alignment:.leading,spacing:8) {
-                Text(tool.title).font(.system(size:28,weight:.bold)).tracking(-0.8)
-                Text("查看多个清理分类的扫描结果，再选择要整理的项目。").font(.callout).foregroundStyle(LumaTheme.secondary)
-                HStack(spacing:8) {
-                    Button { open(tool) } label: { Label("打开综合扫描",systemImage:"viewfinder") }
-                        .buttonStyle(LumaButton(primary:true)).accessibilityIdentifier("tool.open.overview")
-                    favorite(tool)
-                }.padding(.top,3)
-            }.padding(.horizontal,22)
+    var body: some View {
+        GeometryReader { geometry in
+            if let art = Self.artwork {
+                let size = geometry.size
+                Image(nsImage: art).resizable().scaledToFill()
+                    .frame(width: size.width * 0.51, height: size.height)
+                    .scaleEffect(hovered && !reduceMotion ? 1.035 : 1, anchor: .center)
+                    .clipped()
+                    .mask(LinearGradient(colors: [.clear, .white, .white], startPoint: .leading, endPoint: .trailing))
+                    .contentShape(Rectangle())
+                    .onHover { hovered = $0 }
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: hovered)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
-        .frame(height:145)
-        .clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
-        .overlay { RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(LumaTheme.line,lineWidth:0.8).allowsHitTesting(false) }
+        .accessibilityHidden(true)
     }
 }
 
@@ -324,20 +374,11 @@ private struct ToolCardSurface: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
         content
-            .background {
-                shape.fill(LumaTheme.panel)
-                shape.fill(LinearGradient(colors:[tint.opacity(hovered ? 0.12 : 0.047), .clear],
-                                          startPoint:.topLeading,endPoint:.bottomTrailing))
-            }
-            .overlay {
-                shape.strokeBorder(hovered ? tint.opacity(0.50) : LumaTheme.line,lineWidth:0.8)
-                    .allowsHitTesting(false)
-            }
-            .offset(y: hovered && !reduceMotion ? -1 : 0)
+            .lumaGlassSurface(tint: tint, radius: 14, highlighted: hovered)
+            .offset(y: hovered && !reduceMotion ? -1.5 : 0)
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration:0.15),value:hovered)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.19), value: hovered)
     }
 }
 

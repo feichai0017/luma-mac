@@ -102,3 +102,52 @@ struct WorkspaceRowStyle: ButtonStyle {
         }
     }
 }
+
+extension View {
+    func lumaGlassSurface(tint: Color = LumaTheme.lavender, radius: CGFloat = 14,
+                          highlighted: Bool = false) -> some View {
+        modifier(LumaGlassSurface(tint: tint, radius: radius, highlighted: highlighted))
+    }
+}
+
+private struct LumaGlassSurface: ViewModifier {
+    let tint: Color
+    let radius: CGFloat
+    let highlighted: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(LumaTheme.panel)
+                } else {
+                    shape.fill(.thinMaterial)
+                    shape.fill(LumaTheme.panel.opacity(0.54))
+                }
+                shape.fill(LinearGradient(colors: [.clear, tint.opacity(highlighted ? 0.21 : 0.13)],
+                                          startPoint: .bottomLeading, endPoint: .topTrailing))
+            }
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [
+                    tint.opacity(contrast == .increased || highlighted ? 0.72 : 0.35),
+                    .white.opacity(contrast == .increased ? 0.32 : 0.085), tint.opacity(0.22)
+                ], startPoint: .topTrailing, endPoint: .bottomLeading), lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+struct LumaGlassPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? 0.045 : 0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.983 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}

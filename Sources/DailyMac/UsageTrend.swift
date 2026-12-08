@@ -62,6 +62,12 @@ struct UsageTrend: View {
 
     private var chart: some View {
         Chart(report.daily) { bucket in
+            if day?.id == bucket.id {
+                RuleMark(x: .value("所选日期", bucket.date, unit: .day))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    .foregroundStyle(LumaTheme.lavender.opacity(0.6))
+                    .accessibilityHidden(true)
+            }
             ForEach(Self.parts, id: \.name) { part in
                 BarMark(x: .value("日期", bucket.date, unit: .day),
                         y: .value("Token", bucket.amounts[keyPath: part.field]), width: .ratio(0.64))
@@ -90,7 +96,9 @@ struct UsageTrend: View {
                         .frame(width: plot.width, height: plot.height)
                         .onContinuousHover { phase in
                             switch phase {
-                            case .active(let location): hovered = date(at: location.x, in: proxy)
+                            case .active(let location):
+                                let next = date(at: location.x, in: proxy)
+                                if hovered != next { hovered = next }
                             case .ended: hovered = nil
                             }
                         }

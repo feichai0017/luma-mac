@@ -311,9 +311,7 @@ private struct AccountEditor: View {
 
 extension View {
     fileprivate func accountPanel() -> some View {
-        padding(18).background(RoundedRectangle(cornerRadius: 19).fill(
-            LinearGradient(colors: [LumaTheme.panel, LumaTheme.mint.opacity(0.055)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(LumaTheme.line))
+        padding(18).lumaGlassSurface(tint: LumaTheme.mint, radius: 19)
     }
 }
 

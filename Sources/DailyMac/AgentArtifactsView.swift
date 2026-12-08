@@ -141,9 +141,7 @@ struct AgentArtifactsView: View {
             }
         }
         .padding(20)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(LinearGradient(colors: [LumaTheme.mint.opacity(0.075), LumaTheme.panel], startPoint: .topLeading, endPoint: .center)))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LumaTheme.line))
+        .lumaGlassSurface(tint: LumaTheme.mint, radius: 20)
         .task { if !scanned && !busy { refresh() } }
         .sheet(item: $approval) { plan in
             VStack(alignment: .leading, spacing: 16) {

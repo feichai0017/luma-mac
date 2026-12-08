@@ -62,6 +62,7 @@ struct ProjectBuildReviewView: View {
                     .font(.caption).foregroundStyle(item.moved ? LumaTheme.mint : LumaTheme.secondary)
             }
         }
+        .padding(18).lumaGlassSurface(tint: LumaTheme.mint, radius: 18)
         .sheet(isPresented: $confirm) {
             VStack(alignment: .leading, spacing: 13) {
                 Text("将所选项目归档移入废纸篓？").font(.title2.weight(.semibold))

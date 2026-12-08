@@ -40,7 +40,7 @@ struct AgentSetupView: View {
                             .background(selected == task ? LumaTheme.mint.opacity(0.16) : Color.white.opacity(0.04),
                                         in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(selected == task ? LumaTheme.mint : LumaTheme.secondary)
+                    }.buttonStyle(LumaGlassPressStyle()).foregroundStyle(selected == task ? LumaTheme.mint : LumaTheme.secondary)
                         .accessibilityAddTraits(selected == task ? .isSelected : [])
                         .accessibilityIdentifier("setup.tab." + task.identifier)
                 }
@@ -63,8 +63,7 @@ struct AgentSetupView: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(17)
-            .background(LinearGradient(colors: [LumaTheme.mint.opacity(0.065), LumaTheme.panel],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
+            .lumaGlassSurface(tint: LumaTheme.mint, radius: 18)
             .onReceive(NotificationCenter.default.publisher(for: .lumaOpenTool)) { notice in
                 if notice.object as? String == "agent-setup" { selected = .discovery }
             }

@@ -34,7 +34,7 @@ struct UsageAnalyticsView: View {
                     Text("30 天").tag(30)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 104)
                 Button { generation += 1 } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).disabled(loading).symbolEffect(.bounce, options:.nonRepeating, value:reduceMotion ? 0 : generation).help("重新读取本机计量记录").accessibilityLabel("刷新用量")
+                    .buttonStyle(.borderless).disabled(loading).symbolEffect(.bounce, options:.nonRepeating, value:reduceMotion ? 0 : generation).help("重新读取本机计量记录").accessibilityLabel("刷新用量").accessibilityIdentifier("studio.usage.refresh")
             }
             if let report, report.days == days, loadedSource == source {
                 summary(report)
@@ -49,9 +49,7 @@ struct UsageAnalyticsView: View {
             }
         }
         .padding(19)
-        .background(RoundedRectangle(cornerRadius: 17, style: .continuous)
-            .fill(LinearGradient(colors: [.purple.opacity(0.13), .white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.primary.opacity(0.10)))
+        .lumaGlassSurface(tint: LumaTheme.lavender, radius: 18)
         .task(id: Selection(days: days, source: source, generation: generation), priority: .utility) {
             loading = true
             failure = nil
@@ -91,7 +89,11 @@ struct UsageAnalyticsView: View {
                 .contentTransition(reduceMotion ? .identity : .numericText())
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
-        .background(color.opacity(0.066), in: RoundedRectangle(cornerRadius: 11))
+        .background(color.opacity(0.085), in: RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11).strokeBorder(color.opacity(0.15), lineWidth: 0.8)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .combine)
     }
 

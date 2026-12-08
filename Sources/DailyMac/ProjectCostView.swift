@@ -62,9 +62,7 @@ struct ProjectCostView: View {
             }
         }
         .padding(20)
-        .background(LinearGradient(colors: [LumaTheme.mint.opacity(0.09), LumaTheme.panel, LumaTheme.lavender.opacity(0.09)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LumaTheme.line))
+        .lumaGlassSurface(tint: LumaTheme.warm, radius: 18)
         .task(id: Request(period: period, revision: revision), priority: .utility) {
             report = nil; failure = nil; limit = 12
             do {

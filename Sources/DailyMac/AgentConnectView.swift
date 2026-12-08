@@ -91,7 +91,7 @@ struct AgentConnectView: View {
                   primaryButton:.default(Text("在终端启动")) {
                       if let command = profile.command { Task { feedback = await SessionTerminal.launch(command:command) ? "已将启动命令交给终端。" : "终端未接受命令。" } }
                   },secondaryButton:.cancel(Text("取消")))
-        }.padding(20).background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:18))
+        }.padding(20).lumaGlassSurface(tint: LumaTheme.mint, radius: 18)
         .onChange(of:config) { _,_ in copied = false }
         .onChange(of:client) { _,next in
             endpoint = next == .claude ? "https://api.anthropic.com" : "https://api.openai.com/v1"
