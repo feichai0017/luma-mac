@@ -169,7 +169,9 @@ enum ToolRouteCheck {
             }
         }
         guard click("workspace.accounts"), waitFor({ control("accounts.autoSetup") != nil }),
-              click("accounts.autoSetup"), waitFor({ control("setup.tab.accounts") != nil }),
+              click("accounts.autoSetup"), waitFor({ control("discovery.panel") != nil }),
+              control("setup.tab.discovery") != nil, click("setup.tab.accounts"),
+              waitFor({ control("autoSetup.accounts.detect") != nil }),
               click("setup.tab.harness"), waitFor({ control("setup.harness.panel") != nil }),
               click("workspace.connect"), waitFor({ control("setup.tab.models") != nil }),
               click("setup.tab.mcp"), visibleWindows() == originalWindows else {

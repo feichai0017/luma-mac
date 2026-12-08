@@ -129,9 +129,10 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     }
 }
 
-struct AccountBookState: Codable {
+struct AccountBookState: Codable, Equatable {
     var profiles: [AccountProfile] = []
     var activeID: UUID?
+    var excludedNativeBindings: Set<String>?
 }
 
 @MainActor final class AccountBook: ObservableObject {
@@ -223,22 +224,40 @@ struct AccountBookState: Codable {
 
     #if !LUMA_STORE
     @discardableResult
-    func linkNative(_ readings: [AccountAutoSetup.Reading]) throws -> [UUID] {
+    func linkNative(_ readings: [AccountAutoSetup.Reading], background: Bool = false) throws -> [UUID] {
         var new = state
         var linked: [UUID] = []
         for reading in readings {
+            if let managed = reading.managedProfileID {
+                // This profile already has its own quota source, schedule and identity checks.
+                if new.profiles.contains(where: { $0.id == managed && $0.provider == reading.provider }) { linked.append(managed) }
+                continue
+            }
+            if new.excludedNativeBindings?.contains(reading.binding) == true {
+                if background { continue }
+                new.excludedNativeBindings?.remove(reading.binding)
+            }
             let index = new.profiles.firstIndex { $0.source == .nativeLogin && $0.provider == reading.provider && $0.nativeBinding == reading.binding }
             var profile = index.map { new.profiles[$0] } ?? AccountProfile(name: reading.title, provider: reading.provider, source: .nativeLogin, nativeBinding: reading.binding)
-            profile.snapshot = reading.snapshot
-            profile.failedAttempts = nil
-            if let minutes = profile.refreshMinutes { profile.nextRefresh = now().addingTimeInterval(Double(minutes * 60)) }
+            guard !removing.contains(profile.id) else { continue }
+            if background {
+                // Identity-only probes preserve the latest quota observation and its timestamp.
+                // The account refresh scheduler owns nextRefresh, backoff and threshold notifications.
+                if profile.snapshot == nil || (reading.provider != .codex && profile.snapshot?.notes != reading.snapshot.notes) {
+                    profile.snapshot = reading.snapshot
+                }
+            } else {
+                profile.snapshot = reading.snapshot
+                profile.failedAttempts = nil
+                if let minutes = profile.refreshMinutes { profile.nextRefresh = now().addingTimeInterval(Double(minutes * 60)) }
+            }
             profile = try profile.validated()
             if let index { new.profiles[index] = profile } else { new.profiles.append(profile) }
             if new.activeID == nil { new.activeID = profile.id }
             linked.append(profile.id)
         }
-        try persist(new)
-        linked.forEach(invalidate)
+        if new != state { try persist(new) }
+        if !background { linked.forEach(invalidate) }
         return linked
     }
     #endif
@@ -259,6 +278,11 @@ struct AccountBookState: Codable {
         guard let profile = state.profiles.first(where: { $0.id == id }) else { return }
         if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin { try vault.remove(id) }
         var new = state
+        if profile.source == .nativeLogin, let binding = profile.nativeBinding {
+            var excluded = new.excludedNativeBindings ?? []
+            excluded.insert(binding)
+            new.excludedNativeBindings = excluded
+        }
         new.profiles.removeAll { $0.id == id }
         if new.activeID == id { new.activeID = new.profiles.first?.id }
         try persist(new)

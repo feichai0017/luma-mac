@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// Ask the installed CLI about its own default login. Only a label, a binding,
@@ -10,6 +11,8 @@ struct AccountAutoSetup {
         let title: String
         let binding: String
         let snapshot: AccountSnapshot
+        var active = true
+        var managedProfileID: UUID?
     }
     enum Issue: LocalizedError {
         case signedOut, unsupported, timeout, scope
@@ -79,23 +82,52 @@ struct AccountAutoSetup {
     }
 
     func observe(_ provider: AccountProvider) throws -> [Reading] {
-        let cli = try executable(provider)
-        let (env, scope) = try context(provider, cli: cli)
-        func reading(_ identity: String, title: String, note: String, metrics: [AccountMetric] = [], notes: [String] = []) -> Reading {
+        try observe(provider, includeQuota: true, managedProfileID: nil)
+    }
+
+    func observeForDiscovery(_ provider: AccountProvider) throws -> [Reading] {
+        let clean = DefaultClientSwitch.discoveryEnvironment(environment)
+        let defaults = DefaultClientSwitch(home: home, environment: clean, forDiscovery: true)
+        guard let client = DefaultClientSwitch.Client(rawValue: provider.rawValue) else { throw Issue.unsupported }
+        let selection = try defaults.choice(client).current
+        var env = clean
+        if let selection {
+            let folder = defaults.profile(selection)
+            var info = stat()
+            guard folder.resolvingSymlinksInPath().standardizedFileURL.path == folder.standardizedFileURL.path,
+                  lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                  info.st_uid == getuid(), info.st_mode & 0o077 == 0 else { throw Issue.scope }
+            for key in DefaultClientSwitch.removed(client) { env.removeValue(forKey: key) }
+            env[DefaultClientSwitch.variable(client)] = folder.path
+        }
+        let scoped = AccountAutoSetup(home: home, environment: env)
+        let readings = try scoped.observe(provider, includeQuota: false, managedProfileID: selection, discoveredCLI: defaults.executable(client))
+        guard try defaults.choice(client).current == selection else { throw DefaultClientFailure.changed }
+        return readings
+    }
+
+    private func observe(_ provider: AccountProvider, includeQuota: Bool, managedProfileID: UUID?, discoveredCLI: URL? = nil) throws -> [Reading] {
+        let cli = try discoveredCLI ?? executable(provider)
+        let (contextEnvironment, scope) = try context(provider, cli: cli)
+        let env = discoveredCLI == nil ? contextEnvironment : DefaultClientSwitch.discoveryEnvironment(contextEnvironment)
+        func reading(_ identity: String, title: String, note: String, metrics: [AccountMetric] = [], notes: [String] = [], active: Bool = true) -> Reading {
             let key = [provider.rawValue, scope, identity].joined(separator: "\u{1F}")
             let hash = SHA256.hash(data: Data(key.utf8)).map { String(format:"%02x",$0) }.joined()
             return Reading(provider: provider, title: String(title.prefix(80)), binding: hash,
-                           snapshot: .init(updated: Date(), metrics: metrics, notes: [note] + notes))
+                           snapshot: .init(updated: Date(), metrics: metrics, notes: [note] + notes), active: active, managedProfileID: managedProfileID)
         }
         do {
             switch provider {
             case .codex:
                 return [try QuotaProfile.withCodexAccount(cli: cli, folder: home, timeout: 14, diagnostics: .nullDevice,
-                                                        nativeEnvironment: env) { account, limits in
+                                                        nativeEnvironment: env, profileFileCredentials: managedProfileID != nil) { account, limits in
                     if account["type"] as? String == "apiKey" {
                         return reading("local-api", title:"Codex · 本机 API 登录", note:"Codex 已报告 API Key 登录。此入口跟随本机登录，官方未提供账号标识或订阅窗口。")
                     }
                     guard account["type"] as? String == "chatgpt", let email = Self.email(account["email"]) else { throw Issue.unsupported }
+                    if !includeQuota {
+                        return reading("user:" + email.lowercased(), title: "Codex · " + email, note: "Codex 已确认订阅登录。")
+                    }
                     let quota = try? QuotaProfile.codexLimits(limits(), now:Date(), identity:nil)
                     return reading("user:" + email.lowercased(), title:"Codex · " + email,
                                    note:quota == nil ? "Codex 已确认订阅登录；本次未取得配额窗口。" : "Codex 已确认订阅登录。",
@@ -124,7 +156,7 @@ struct AccountAutoSetup {
                     return connections.map { connection in
                         let base = connection.provider + " · " + connection.label
                         return reading("connection:" + connection.id, title: "OpenCode · " + base,
-                                       note: connection.active ? "官方 CLI 已登记此连接，当前用于该服务商。" : "官方 CLI 已登记此连接。")
+                                       note: connection.active ? "官方 CLI 已登记此连接，当前用于该服务商。" : "官方 CLI 已登记此连接。", active: connection.active)
                     }
                 }
 

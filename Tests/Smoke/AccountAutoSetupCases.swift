@@ -53,6 +53,31 @@ extension AccountSmoke {
         precondition(book.active?.id == legacy.id)
         let stored = String(decoding:defaults.data(forKey:AccountBook.storageKey)!,as:UTF8.self)
         precondition(!stored.contains("SECRET-VALUE") && !stored.contains("opaque1") && !stored.contains("opaque2") && !stored.contains("must-not-leak"))
+        let backgroundCodex = try backend.observeForDiscovery(.codex)
+        precondition(backgroundCodex.count == 1 && backgroundCodex[0].snapshot.metrics.isEmpty)
+        let backgroundIDs = try book.linkNative(backgroundCodex, background: true)
+        precondition(backgroundIDs == [linked[0]] && book.state.profiles.first(where: { $0.id == linked[0] })?.snapshot == codex[0].snapshot)
+        let originalState = book.state
+        _ = try book.linkNative(try backend.observeForDiscovery(.claude), background: true)
+        precondition(book.state == originalState && openCode.map(\.active) == [true, false])
+
+        let selected = AccountProfile(name: "Selected terminal profile", provider: .claude, source: .claudeStatus)
+        try book.save(selected, credential: "")
+        let switches = DefaultClientSwitch(home: home, environment: [:])
+        try switches.select(.claude, id: selected.id, expected: .init())
+        try tool("claude", body: """
+        #!/bin/sh
+        test "$CLAUDE_CONFIG_DIR" = "\(switches.profile(selected.id).path)" || exit 2
+        echo '{"loggedIn":true,"email":"selected@example.invalid","authMethod":"claude.ai"}'
+        """)
+        let managed = try backend.observeForDiscovery(.claude)
+        let managedIDs = try book.linkNative(managed, background: true)
+        precondition(managed.count == 1 && managed.first?.managedProfileID == selected.id && managedIDs == [selected.id])
+        precondition(book.state.profiles.count == 6 && book.active?.id == selected.id)
+        try switches.select(.claude, id: nil, expected: switches.choice(.claude))
+        try book.delete(selected.id)
+        try book.activate(legacy.id)
+        try tool("claude", body: "#!/bin/sh\necho '{\"loggedIn\":true,\"email\":\"test@example.invalid\",\"orgId\":\"123\"}'\n")
         let differentContext = AccountAutoSetup(home:home, environment:["CLAUDE_CONFIG_DIR":home.appendingPathComponent("alternate").path])
         let second = try differentContext.observe(.claude)
         precondition(second[0].binding != claude[0].binding)
@@ -107,6 +132,12 @@ extension AccountSmoke {
         guard fromBun.path.hasSuffix("/.bun/bin/claude") else { throw NSError(domain: "Bun discovery selected " + fromBun.path + " over " + real.path, code: 1) }
         print("PASS Bun and custom PATH, executable regular files, wrapper symlink and hardlink exclusion, runtime lookup.")
         try book.delete(linked[0]); precondition(book.active?.id == legacy.id)
+        let restored = AccountBook(defaults: defaults)
+        let suppressed = try restored.linkNative(backgroundCodex, background: true)
+        precondition(suppressed.isEmpty && restored.state.profiles.allSatisfy { $0.nativeBinding != codex[0].binding })
+        let reconnected = try restored.linkNative(codex)
+        let detectedAgain = try restored.linkNative(backgroundCodex, background: true)
+        precondition(reconnected.count == 1 && detectedAgain == reconnected)
         print("PASS native account discovery: three CLIs, structured and legacy OpenCode, Codex quota, context binding, no secret copy, no duplicate profiles, preserved active account.")
     }
 }

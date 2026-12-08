@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import Combine
 import SwiftUI
 import PureMacKit
 
@@ -13,6 +14,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private let telemetry = MenuTelemetry()
     private let popover = NSPopover()
     private var pinnedAccounts: AccountStatusItems?
+    private var discoveryBadge: AnyCancellable?
     private var item: NSStatusItem?
     private var window: NSWindow?
     private let checkLifecycle: Bool
@@ -53,6 +55,17 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             button.target = self
             button.action = #selector(togglePanel)
         }
+        if !checkLifecycle {
+            let discovery = AgentDiscoveryMonitor.shared
+            let workspace = NSWorkspace.shared.notificationCenter
+            workspace.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+            workspace.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+            discoveryBadge = discovery.$preferences.combineLatest(discovery.$newClients)
+                .map { preferences, notices in preferences.enabled && preferences.discoverNew ? notices.count : 0 }
+                .removeDuplicates()
+                .sink { [weak self] in self?.showDiscoveryCount($0) }
+            discovery.start()
+        }
         popover.behavior = .transient
         popover.delegate = self
         popover.appearance = NSAppearance(named: .darkAqua)
@@ -83,7 +96,25 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if !checkLifecycle { DownloadProtection.shared.disable(persist:false) }
+        if !checkLifecycle {
+            NSWorkspace.shared.notificationCenter.removeObserver(self)
+            AgentDiscoveryMonitor.shared.stop()
+            discoveryBadge = nil
+            DownloadProtection.shared.disable(persist:false)
+        }
+    }
+
+    @objc private func willSleep(_ notification: Notification) { AgentDiscoveryMonitor.shared.sleep() }
+    @objc private func didWake(_ notification: Notification) { AgentDiscoveryMonitor.shared.wake() }
+
+    private func showDiscoveryCount(_ count: Int) {
+        guard let item, let button = item.button else { return }
+        item.length = count == 0 ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        button.imagePosition = count == 0 ? .imageOnly : .imageLeading
+        button.title = count == 0 ? "" : String(count)
+        let detail = count == 0 ? "栖光 · 本机概览" : "栖光 · 新发现 \(count) 个 Agent"
+        button.toolTip = detail
+        button.setAccessibilityLabel(detail)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

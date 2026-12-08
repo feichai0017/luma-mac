@@ -119,6 +119,10 @@ struct MenuPanel: View {
             }
             .padding(.horizontal, 2)
 
+            AgentDiscoveryMenuButton {
+                openWindow()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .lumaOpenTool, object: "agent-setup") }
+            }
             SessionRecentMenu { showPage(.sessions) }
             GrowthMenuSummary(open: { showPage(.growth) })
             AccountMenuSummaryView()

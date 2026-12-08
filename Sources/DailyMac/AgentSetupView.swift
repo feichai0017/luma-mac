@@ -5,9 +5,10 @@ struct AgentSetupView: View {
     var showsTitle = true
 
     private enum TaskKind: String, CaseIterable {
-        case accounts = "账号", tools = "MCP 工具", local = "本地模型", harness = "DeepSeek Harness"
+        case discovery = "后台发现", accounts = "账号", tools = "MCP 工具", local = "本地模型", harness = "DeepSeek Harness"
         var icon: String {
             switch self {
+            case .discovery: return "antenna.radiowaves.left.and.right"
             case .accounts: return "person.crop.circle"
             case .tools: return "wrench.and.screwdriver"
             case .local: return "cpu"
@@ -15,11 +16,11 @@ struct AgentSetupView: View {
             }
         }
         var identifier: String {
-            switch self { case .accounts: return "accounts"; case .tools: return "mcp"; case .local: return "models"; case .harness: return "harness" }
+            switch self { case .discovery: return "discovery"; case .accounts: return "accounts"; case .tools: return "mcp"; case .local: return "models"; case .harness: return "harness" }
         }
     }
 
-    @State private var selected: TaskKind = .accounts
+    @State private var selected: TaskKind = .discovery
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -34,6 +35,7 @@ struct AgentSetupView: View {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { selected = task }
                     } label: {
                         Label(task.rawValue, systemImage: task.icon).font(.callout.weight(.medium))
+                            .lineLimit(1).minimumScaleFactor(0.78)
                             .frame(maxWidth: .infinity).padding(.vertical, 9)
                             .background(selected == task ? LumaTheme.mint.opacity(0.16) : Color.white.opacity(0.04),
                                         in: RoundedRectangle(cornerRadius: 10))
@@ -45,6 +47,7 @@ struct AgentSetupView: View {
             }
             Group {
                 switch selected {
+                case .discovery: AgentDiscoveryView()
                 case .accounts:
                     VStack(alignment: .leading, spacing: 14) {
                         AccountAutoSetupView()
@@ -62,6 +65,9 @@ struct AgentSetupView: View {
         }.padding(17)
             .background(LinearGradient(colors: [LumaTheme.mint.opacity(0.065), LumaTheme.panel],
                                        startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
+            .onReceive(NotificationCenter.default.publisher(for: .lumaOpenTool)) { notice in
+                if notice.object as? String == "agent-setup" { selected = .discovery }
+            }
     }
 }
 

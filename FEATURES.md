@@ -1,6 +1,6 @@
-# 栖光 0.9.0 功能对照
+# 栖光 0.10.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.9.0（构建 11）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.10.0（构建 12）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## 各产品覆盖到哪里
 
@@ -11,6 +11,12 @@
 | CleanMyMac 健康监控 | 菜单栏和「Mac 健康」显示空间、电池、可读取的蓝牙设备电量、热状态、内存压力、电池持续高耗电、挂载盘剩余空间及未响应应用，支持可选后台检查与通知。 | 设备须向 macOS 报告电量。应用响应检测依赖辅助功能权限并重复采样。[健康监控实现](Sources/DailyMac/SystemHealth.swift) |
 | AIUsage 账号与网关 | 多账号隔离配额、三客户端按请求切换、实际节点账本、CPA 官方包校验、升级、回滚和模型发现。Claude Desktop 可导出带模型排序、名称与 1M 选项的配置，备份旧配置并验证端点。 | 每个供应商及计划可返回的字段不同，Warp 第三方访问可能受限，缺少价格时保留空值。Desktop 导入和重启由官方应用完成。云端登录及订阅权限由所属账号决定。[账号数据源](docs/accounts.md) · [网关](docs/gateway-pool.md) · [Desktop](docs/claude-desktop-gateway.md) |
 | AIUsage 会话和工具 | 三客户端会话可按正文、工具参数、错误检索，从事件区分运行、等待和结束。工具目录支持项目级 MCP 和 Skill 的发现、审阅、登记及撤销。 | 缺少可识别信号的会话标为未知。MCP 在线登记支持 HTTPS Streamable HTTP。Skills.sh 可按词检索，支持的 GitHub 来源可固定提交、逐文件核验并登记。[来源与覆盖](docs/agent-artifacts.md) |
+
+### 0.10 的后台发现
+
+- 首次选择跟踪范围后，栖光在菜单栏运行期间观察安装位置和登录变更。支持 18 种客户端；对选中的 Codex、Claude Code 和 OpenCode，还会调用官方客户端确认身份。未选客户端可以在「新发现」中加入跟踪。
+- 文件变化会触发合并检查，每五分钟复查。睡眠时暂停，唤醒后重新核对，重新打开栖光会恢复之前的选择。只有客户端报告了可区分的身份，栖光才能分辨两个账号。OpenCode 1.x 只报告已保存的连接数量。
+- 同一身份重复出现会沿用已有记录。已删除的自动接入记录在后台保持排除，用户可从「账号」手动重新接入。MCP 写入、模型启动和系统登录项各有独立入口。
 
 ### 0.9 的 Agent 自动接入
 
@@ -98,7 +104,7 @@
 
 ## AIUsage 与 Agent 功能
 
-| 功能 | 栖光 0.9 的可用范围 |
+| 功能 | 栖光 0.10 的可用范围 |
 | --- | --- |
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
 | 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |

@@ -6,7 +6,9 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 ## 让本机 Agent 自动接入
 
-打开侧栏「Agent 接入 → 自动接入」，也可以按 ⌘K 搜索「Agent 自动接入」。
+第一次打开「Agent 接入 → 自动接入 → 后台发现」，勾选要跟踪的客户端，点「开启后台发现」。也可以提前选中尚未安装的 Agent。关掉主窗口后，栖光会留在菜单栏，继续检测所选客户端的登录和安装变化。想在重启 Mac 后自动恢复，可在菜单栏面板开启「登录时启动」。
+
+后台跟踪 Codex、Claude Code 和 OpenCode 的登录状态。其他 15 种客户端可跟踪安装，包括 DeepSeek Harness、Aider、Goose、Crush 和 Qwen Code。开启「提示新安装的 Agent」后，新安装会显示在菜单栏计数中，点开即可查看、加入或忽略。选「账号」仍可立即检测一次。
 
 | 我想做什么 | 在栖光里怎么操作 |
 | --- | --- |
@@ -17,7 +19,7 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的登录检查提供身份信息，配额由独立档案的会话状态栏提供。OpenCode 2.x 可逐个登记服务商连接，1.x 会登记一条本机状态，并显示已保存登录的数量。已安装的 Gemini CLI 和 Antigravity 也可从「账号」打开官方登录，两者的配额授权在「账户与配额」单独完成。[账号接入与配额来源](docs/accounts.md)
 
-<img src="docs/agent-setup.jpg" alt="栖光的 Agent 自动接入页面，包含账号、MCP 工具、本地模型和 DeepSeek Harness 四个入口" width="950">
+<img src="docs/agent-setup.jpg" alt="栖光的 Agent 自动接入页面，可选跟踪的账号客户端、开源 Agent 和新安装提醒" width="950">
 
 ## 桌面导航与整理活动
 
@@ -63,7 +65,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.9.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.10.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

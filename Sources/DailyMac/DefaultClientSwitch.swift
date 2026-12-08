@@ -28,8 +28,13 @@ struct DefaultClientSwitch {
     let home: URL
     let environmentConfigHome: String?
     let executablePath: [String]
+    private let packageBins: [URL]
+    private let forDiscovery: Bool
+    let nodeVersions: URL
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-         environment: [String: String] = ProcessInfo.processInfo.environment) {
+         environment: [String: String] = ProcessInfo.processInfo.environment, forDiscovery: Bool = false) {
+        self.forDiscovery = forDiscovery
+        let environment = forDiscovery ? Self.discoveryEnvironment(environment) : environment
         // Keep paths in the launchers stable across restarts, including /tmp ↔ /private/tmp.
         func canonical(_ url: URL) -> URL {
             if let path = realpath(url.path,nil) {
@@ -46,6 +51,15 @@ struct DefaultClientSwitch {
             path.hasPrefix("/") && path.rangeOfCharacter(from: .controlCharacters) == nil &&
                 URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path != wrapperDirectory
         }
+        func absolute(_ key: String) -> URL? {
+            guard let value = environment[key], value.hasPrefix("/"), value.count < 4096,
+                  value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
+        }
+        let nvm = absolute("NVM_DIR") ?? self.home.appendingPathComponent(".nvm")
+        nodeVersions = nvm.appendingPathComponent("versions/node")
+        packageBins = ["UV_TOOL_BIN_DIR","PNPM_HOME","NVM_BIN","GOBIN"].compactMap(absolute)
+            + ["NPM_CONFIG_PREFIX","npm_config_prefix","BUN_INSTALL","CARGO_HOME"].compactMap { absolute($0)?.appendingPathComponent("bin") }
         if let path = environment["XDG_CONFIG_HOME"], path.hasPrefix(home.path + "/") {
             environmentConfigHome = self.home.path + String(path.dropFirst(home.path.count))
         } else {
@@ -259,23 +273,89 @@ struct DefaultClientSwitch {
         throw DefaultClientFailure.timeout
     }
 
+    // GUI discovery can inherit a transient project PATH when Luma was started by an npm script or virtualenv.
+    static func discoveryEnvironment(_ environment: [String: String]) -> [String: String] {
+        var clean = environment
+        clean["PATH"] = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+            .filter { usableDiscoveryDirectory($0) }.joined(separator: ":")
+        return clean
+    }
+
+    private static func usableDiscoveryDirectory(_ path: String) -> Bool {
+        guard path.hasPrefix("/"), path.utf8.count < 4096, path.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
+        let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        for dir in Set([url, url.resolvingSymlinksInPath().standardizedFileURL]) {
+            let padded = dir.path + "/"
+            if padded.contains("/node_modules/.bin/") || padded.contains("/.venv/") || padded.contains("/venv/bin/") { return false }
+            if dir.lastPathComponent == "bin", FileManager.default.fileExists(atPath: dir.deletingLastPathComponent().appendingPathComponent("pyvenv.cfg").path) { return false }
+            guard trustedAncestors(of: dir) else { return false }
+        }
+        return true
+    }
+
+    private static func trustedAncestors(of directory: URL) -> Bool {
+        var current = directory
+        while current.path != "/" {
+            var info = stat()
+            if stat(current.path, &info) == 0 {
+                guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid() || info.st_uid == 0 else { return false }
+                if info.st_mode & 0o002 != 0 {
+                    // Private installation directories in /private/tmp are safe to inspect. The shared directory itself is not.
+                    guard current != directory, info.st_uid == 0, info.st_mode & S_ISVTX != 0 else { return false }
+                }
+            } else if errno != ENOENT { return false }
+            current.deleteLastPathComponent()
+        }
+        return true
+    }
+
+    func cliDirectories(system: [URL] = [URL(fileURLWithPath: "/opt/homebrew/bin"), URL(fileURLWithPath: "/usr/local/bin")]) -> [URL] {
+        let common = [".local/bin", ".opencode/bin", ".bun/bin"].map { home.appendingPathComponent($0) }
+        let packageDefaults = [".npm-global/bin", "Library/pnpm", ".local/share/pnpm", ".volta/bin", ".cargo/bin", "go/bin"].map { home.appendingPathComponent($0) }
+        // Finder-launched GUI apps do not inherit shell initialization for nvm.
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: nodeVersions.path)) ?? []
+        let nodes = versions.filter { $0.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil }
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }.prefix(64)
+            .map { nodeVersions.appendingPathComponent($0).appendingPathComponent("bin") }
+        var seen = Set<String>()
+        let shellDirectories = executablePath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        return (common + shellDirectories + system + packageBins + packageDefaults + nodes).filter {
+            seen.insert($0.path).inserted && (!forDiscovery || Self.usableDiscoveryDirectory($0.path))
+        }
+    }
+
     func executable(_ client: Client) throws -> URL {
-        let userBins = [".local/bin", ".opencode/bin", ".bun/bin"].map { home.appendingPathComponent($0).path }
-        let fallback = ["/opt/homebrew/bin", "/usr/local/bin"] + (client == .codex ? ["/Applications/Codex.app/Contents/Resources"] : [])
+        var dirs = cliDirectories()
+        if client == .codex {
+            dirs.append(contentsOf: [home.appendingPathComponent("Applications"), URL(fileURLWithPath: "/Applications")]
+                .map { $0.appendingPathComponent("Codex.app") }
+                .filter { Bundle(url: $0)?.bundleIdentifier == "com.openai.codex" }
+                .map { $0.appendingPathComponent("Contents/Resources") })
+        }
+        guard let file = executable(named: client.rawValue, in: dirs) else { throw DefaultClientFailure.missing }
+        return file
+    }
+
+    func executable(named name: String, in directories: [URL]) -> URL? {
         let wrapperRoot = bin.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-        let wrapper = bin.appendingPathComponent(client.rawValue)
+        let wrapper = bin.appendingPathComponent(name)
         var wrapperStat = stat()
         let hasWrapper = stat(wrapper.path, &wrapperStat) == 0
-        for directory in userBins + executablePath + fallback {
-            let file = URL(fileURLWithPath: directory).appendingPathComponent(client.rawValue)
+        for directory in directories {
+            let file = directory.appendingPathComponent(name)
             var info = stat()
             guard stat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, access(file.path, X_OK) == 0 else { continue }
             let resolved = file.resolvingSymlinksInPath().standardizedFileURL
+            if forDiscovery {
+                // Accept normal npm/uv/Homebrew links while checking the ownership of the executable target.
+                guard info.st_uid == getuid() || info.st_uid == 0, info.st_mode & 0o002 == 0,
+                      Self.usableDiscoveryDirectory(directory.path), Self.trustedAncestors(of: resolved.deletingLastPathComponent()) else { continue }
+            }
             guard !resolved.path.hasPrefix(wrapperRoot),
                   !hasWrapper || info.st_dev != wrapperStat.st_dev || info.st_ino != wrapperStat.st_ino else { continue }
             return file
         }
-        throw DefaultClientFailure.missing
+        return nil
     }
     private func selection(_ client: Client) -> URL { root.appendingPathComponent(client.rawValue + ".selection") }
     func choice(_ client: Client) throws -> Choice {
