@@ -10,6 +10,7 @@ enum AgentBridge {
         ("luma_inventory", "List supported agent products and their installed status.", [:]),
         ("luma_artifacts", "Inspect local agent artifacts and cleanup eligibility. Sizes may be partial.", ["product":["type":"string"]]),
         ("luma_quota", "Read opt-in, cached account quota metrics with their observation times. No network requests or account names.", [:]),
+        ("luma_project_cost", "Read local AI cost totals for one absolute project directory. Separates recorded USD, estimated USD and unpriced events.", ["project":["type":"string"], "period":["type":"string","enum":["week","30d","month"]]]),
         ("luma_calls", "Get bounded 7-day counts of local tool, Skill, and MCP invocations. No prompts, arguments, or results are returned.", [:]),
         ("luma_usage", "Read local token and recorded cost totals, grouped by day, model, and source.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":["codex","claude","opencode"]]])
     ]
@@ -61,13 +62,15 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.7.0"], "capabilities":["tools":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.8.0"], "capabilities":["tools":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {
         case "tools/list":
             return result(["tools": tools.map { name,description,properties -> Object in
-                ["name":name,"description":description,"inputSchema":["type":"object","properties":properties,"additionalProperties":false] as Object,
+                var schema: Object = ["type":"object","properties":properties,"additionalProperties":false]
+                if name == "luma_project_cost" { schema["required"] = ["project"] }
+                return ["name":name,"description":description,"inputSchema":schema,
                  "annotations":["readOnlyHint":true,"destructiveHint":false,"openWorldHint":false]]
             }])
         case "tools/call":
@@ -83,6 +86,11 @@ enum AgentBridge {
                 case "luma_artifacts":
                     guard args["product"] == nil || args["product"] is String else { return error(id,-32602,"Invalid product") }
                     payload = try AgentArtifactsAPI.artifactsJSON(product:args["product"] as? String)
+                case "luma_project_cost":
+                    guard let path = usageDirectory(args["project"] as? String),
+                          let period = ProjectCostPeriod(argument: args["period"] == nil ? "month" : args["period"] as? String)
+                    else { return error(id,-32602,"Expected an absolute project path and week, 30d or month") }
+                    payload = try await ProjectCostQuery.json(path: path, period: period)
                 case "luma_calls":
                     let encoder = JSONEncoder()
                     encoder.dateEncodingStrategy = .iso8601

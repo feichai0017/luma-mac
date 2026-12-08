@@ -68,11 +68,13 @@ private final class CloudWire {
         let wrong: Object = ["user":["permissionId":"second","displayName":"second"]]
         google.step("GET",idPath,wrong)
         do { try await restarted.reconcile(restarted.accountRecords[0]); preconditionFailure("wrong account") } catch CloudTrashError.wrongAccount {}
+        google.step("GET",filePath,sample())
+        do { try await google.api.trash(chosen); preconditionFailure("Missing ETag allowed") } catch CloudTrashError.uncertain {}
         google.step("GET",filePath,sample("a","9"))
         do { try await google.api.trash(chosen); preconditionFailure("stale preview") } catch CloudTrashError.changed {}
         google.step("GET",listPath,["files":[sample("lost")]])
         try await restarted.browse()
-        google.step("GET",idPath,me); google.step("GET",listPath+"/lost",sample("lost"))
+        google.step("GET",idPath,me); google.step("GET",listPath+"/lost",sample("lost"), etag:"lost1")
         google.steps.append { req,_ in precondition(req.httpMethod == "PATCH"); throw URLError(.networkConnectionLost) }
         do { try await restarted.move(restarted.entries); preconditionFailure("expected reply loss") } catch {}
         let pending = restarted.accountRecords[0]
@@ -86,6 +88,35 @@ private final class CloudWire {
         let locked = try journal.lease()
         do { _ = try journal.lease(); preconditionFailure("double lease") } catch CloudTrashError.journal {}
         close(locked)
+        let probe = UUID(), probeName = CloudTrashClient.probeName(probe)
+        let probePath = listPath + "/probe"
+        func checkFile(_ revision: String, _ trashed: Bool) -> Object {
+            var file = sample("probe", revision, trashed)
+            file["size"] = "0"; file["name"] = probeName
+            return file
+        }
+        google.step("GET", idPath, me)
+        google.step("POST", listPath, ["id":"probe", "name":probeName]) { _, body in
+            precondition(body["name"] as? String == probeName)
+        }
+        google.step("GET", probePath, checkFile("1", false))
+        google.step("GET", idPath, me)
+        google.step("GET", probePath, checkFile("1", false), etag:"p1")
+        google.step("PATCH", probePath, ["id":"probe","trashed":true])
+        google.step("GET", probePath, checkFile("2", true))
+        google.step("GET", idPath, me)
+        google.step("GET", listPath, ["files":[]])
+        google.step("GET", probePath, checkFile("2", true), etag:"p2")
+        google.step("PATCH", probePath, ["id":"probe","trashed":false])
+        google.step("GET", probePath, checkFile("3", false))
+        try await restarted.verifyRecovery(probe: probe, expected: restarted.owner!)
+        precondition(restarted.accountRecords.first?.phase == .restored && restarted.feedback.contains(probeName))
+        google.step("GET", idPath, me)
+        google.step("POST", listPath, ["id":"collision","name":"another-file"])
+        do {
+            try await restarted.verifyRecovery(probe: UUID(), expected: restarted.owner!)
+            preconditionFailure("Unrelated file accepted for recovery check")
+        } catch CloudTrashError.invalid {}
         google.done()
         let persisted = try String(contentsOf:journal.url,encoding:.utf8)
         precondition(!persisted.contains(google.secret))

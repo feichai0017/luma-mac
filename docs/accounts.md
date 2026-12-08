@@ -27,9 +27,11 @@ Codex 和 Claude 的 CLI 登录档案留在本机的栖光应用支持目录。�
 
 打开「账号与配额 → 默认客户端账号」。Codex 和 Claude Code 可以使用已在各自官方 CLI 登录的独立档案。先在对应的栖光账号中点「登录此档案」。OpenCode 1.x 在这个面板提供专属登录按钮。
 
-1. 选择客户端和终端启动文件，点「接入终端」。栖光向所选文件添加一个带标记的 PATH 段。macOS 默认 zsh 使用 `.zshrc`。选择 Bash 登录文件时沿用已有的 `.bash_profile`、`.bash_login` 或 `.profile`。使用自定义 ZDOTDIR 或其他 shell 时，可按面板显示的路径手动接入。
+1. 选择客户端和终端启动文件，点「接入终端」。栖光向所选文件添加一个带标记的 PATH 段。macOS 默认 zsh 使用 `.zshrc`。选择 Bash 登录文件时沿用已有的 `.bash_profile`、`.bash_login` 或 `.profile`。Fish 3.2 及以上使用 `~/.config/fish/config.fish`，或应用环境中位于个人目录内的 `XDG_CONFIG_HOME/fish/config.fish`。Fish 仅在交互会话中调整 PATH。自定义 ZDOTDIR、以符号链接管理配置或使用其他 shell 时，可以手动接入。[Fish 启动配置](https://fishshell.com/docs/current/index.html#configuration)
 2. 首次接入后打开一个新终端。点工作或个人档案的「设为默认」，首次绑定时核对官方身份。从普通终端直接输入 `codex`、`claude` 或 `opencode` 即使用所选档案。在已接入的终端，之后每次启动都会读取新的选择。正在生成回复的进程继续使用它启动时的环境。
 3. 「恢复原客户端默认」恢复此前的命令和环境。「切回」可重新选择上一个档案。「移除接入」删除对应的 shell 配置段，重新打开终端后仅使用原有 PATH。移除正在使用的栖光账号也会解除其默认选择。
+
+IDE 或定时任务如支持自定义 CLI 可执行文件，可点「复制供 IDE 或自动化使用的启动路径」。将绝对路径填入工具后，即使没有加载交互 shell 配置，每次启动也会读取所选档案。
 
 | 客户端 | 栖光核对的身份 | 配置、历史与适用范围 |
 | --- | --- | --- |

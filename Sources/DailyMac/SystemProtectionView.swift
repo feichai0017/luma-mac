@@ -11,6 +11,8 @@ struct SystemProtectionView: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
+            LaunchItemWatchView()
+            Divider()
             Label("系统执行防护",systemImage:"shield.checkered").font(.headline)
             Text(defense.installation).font(.callout)
             if defense.embedded {

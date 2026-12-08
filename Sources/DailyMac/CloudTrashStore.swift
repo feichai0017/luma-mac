@@ -105,12 +105,12 @@ struct CloudTrashTokenStore {
         self.journal = journal; self.defaults = defaults; clientFactory = factory
         saved = defaults.data(forKey:savedKey).flatMap { try? JSONDecoder().decode([CloudTrashIdentity].self,from:$0) } ?? []
     }
-    func run(_ action: @escaping () async throws -> Void) {
+    func run(errorContext: String = "", _ action: @escaping () async throws -> Void) {
         guard !busy else { return }; busy = true; feedback = ""
         Task {
             defer { busy = false }
             do { try await action() }
-            catch { feedback = (error as? CloudTrashError)?.localizedDescription ?? "操作未完成。请核对网络、授权或本机操作记录。" }
+            catch { feedback = errorContext + ((error as? CloudTrashError)?.localizedDescription ?? "操作未完成。请核对网络、授权或本机操作记录。") }
         }
     }
     func connect(_ provider: CloudTrashProvider, token: String, remember: Bool, expected: CloudTrashIdentity? = nil, credential: CloudTrashCredential? = nil) async throws {
@@ -174,27 +174,64 @@ struct CloudTrashTokenStore {
         try await client.checkIdentity(owner)
         var count = 0
         for item in chosen {
-            if accountRecords.contains(where:{ $0.item.id == item.id && [.trashPending,.restorePending].contains($0.phase) }) { throw CloudTrashError.uncertain }
-            var record = CloudTrashReceipt(owner:owner,item:item,phase:.trashPending)
-            try save(record)
-            do {
-                try await client.trash(item); record.phase = .trashed; try save(record); count += 1
-                entries.removeAll { $0.id == item.id }
-            } catch {
-                record.detail = (error as? CloudTrashError)?.localizedDescription ?? CloudTrashError.uncertain.localizedDescription
-                try save(record); throw error
-            }
+            _ = try await trashWithReceipt(item, client: client, owner: owner)
+            entries.removeAll { $0.id == item.id }
+            count += 1
         }
         feedback = "已将 \(count) 项移入云端回收站。"
     }
+    private func trashWithReceipt(_ item: CloudTrashEntry, client: CloudTrashClient, owner: CloudTrashIdentity) async throws -> CloudTrashReceipt {
+        if accountRecords.contains(where: { $0.item.id == item.id && [.trashPending, .restorePending].contains($0.phase) }) {
+            throw CloudTrashError.uncertain
+        }
+        var record = CloudTrashReceipt(owner: owner, item: item, phase: .trashPending)
+        try save(record)
+        do {
+            try await client.trash(item)
+            record.phase = .trashed
+            try save(record)
+            return record
+        } catch {
+            record.detail = (error as? CloudTrashError)?.localizedDescription ?? CloudTrashError.uncertain.localizedDescription
+            try save(record)
+            throw error
+        }
+    }
+
+    func verifyRecovery(probe: UUID, expected: CloudTrashIdentity) async throws {
+        guard let owner, owner == expected, let client else { throw CloudTrashError.wrongAccount }
+        guard owner.supportsRestore else { throw CloudTrashError.unsupported }
+        guard loadedJournal else { throw CloudTrashError.journal }
+        let lock = try journal.lease()
+        defer { close(lock) }
+        try await client.checkIdentity(owner)
+        let item = try await client.createRecoveryProbe(probe)
+        try await client.checkIdentity(owner)
+        let record = try await trashWithReceipt(item, client: client, owner: owner)
+        guard try await client.reconcile(record) == .trashed else { throw CloudTrashError.uncertain }
+        try await client.checkIdentity(owner)
+        try await restoreWithReceipt(record, client: client, verifyProbe: true)
+        feedback = "已核实回收和恢复。测试文件留在原位：" + item.name
+    }
+
     func recover(_ receipt: CloudTrashReceipt) async throws {
         guard let owner, let client, accountRecords.contains(receipt), [.trashed,.restorePending].contains(receipt.phase) else { throw CloudTrashError.changed }
         let lock = try journal.lease(); defer { close(lock) }
         try await client.checkIdentity(owner)
+        try await restoreWithReceipt(receipt, client: client)
+    }
+
+    private func restoreWithReceipt(_ receipt: CloudTrashReceipt, client: CloudTrashClient, verifyProbe: Bool = false) async throws {
         var row = receipt
         row.phase = .restorePending; try save(row)
         do {
-            row.restoredID = try await client.restore(row) { id in row.stagedID = id; try self.save(row) }
+            let restoredID = try await client.restore(row) { id in row.stagedID = id; try self.save(row) }
+            row.restoredID = restoredID
+            if verifyProbe {
+                let (verified, _) = try await client.metadata(restoredID)
+                guard verified.id == restoredID, verified.name == row.item.name, verified.parent == row.item.parent,
+                      verified.bytes == 0, !verified.folder, !verified.trashed else { throw CloudTrashError.uncertain }
+            }
             row.phase = .restored; row.detail = ""; try save(row)
             entries.removeAll { $0.trashed && $0.id == row.item.id }; feedback = "已恢复文件。"
         } catch {

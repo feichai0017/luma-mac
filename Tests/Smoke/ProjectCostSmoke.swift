@@ -71,6 +71,12 @@ import SQLite3
         let week = try await ledger.projectCosts(.week, rates:[userRate], budgets:persisted, now:now, calendar:cal)
         precondition(week.coverage.allSatisfy { !$0.limited && !$0.unavailable })
         let project = week.rows.first { $0.path == repo.path }!
+        let scoped = ProjectCostQuery(report: week, directory: sub.path)
+        precondition(scoped.hasUsage && scoped.amounts.events == project.range.events && scoped.amounts.unknown == 1)
+        let payload = String(decoding: try JSONEncoder().encode(scoped), as: UTF8.self)
+        precondition(!payload.contains(repo.path) && !payload.contains("models") && !payload.contains("null"))
+        let absent = ProjectCostQuery(report: week, directory: "/fixture-with-no-accounted-usage")
+        precondition(!absent.hasUsage && absent.amounts.recordedUSD == nil && absent.amounts.events == 0)
         precondition(week.rows.count == 2 && project.sources.count == 3)
         precondition(project.range.events == 5 && project.range.tokens == 2100)
         precondition(project.range.recordedUSD == 0.005 && project.range.unknown == 1)

@@ -236,6 +236,7 @@ struct CloudTrashClient {
         guard fresh == item else { throw CloudTrashError.changed }
         switch provider {
         case .google:
+            guard let tag, !tag.isEmpty else { throw CloudTrashError.uncertain }
             let (r,_) = try await call("PATCH",url(["drive","v3","files",item.id],query:[.init(name:"fields",value:"id,trashed")]),body:["trashed":true],match:tag)
             guard r["id"] as? String == item.id, r["trashed"] as? Bool == true else { throw CloudTrashError.uncertain }
         case .microsoft:
@@ -244,5 +245,44 @@ struct CloudTrashClient {
             let (r,_) = try await call("POST",url(["2","files","delete_v2"]),body:["path":item.id,"parent_rev":item.revision])
             guard let removed = r["metadata"] as? Object, removed["id"] as? String == item.id else { throw CloudTrashError.uncertain }
         }
+    }
+}
+
+extension CloudTrashClient {
+    static func probeName(_ id: UUID) -> String { "luma-recovery-check-" + id.uuidString.lowercased() + ".txt" }
+
+    func createRecoveryProbe(_ probe: UUID) async throws -> CloudTrashEntry {
+        let name = Self.probeName(probe)
+        let id: String
+        switch provider {
+        case .google:
+            let url = try url(["drive", "v3", "files"], query: [.init(name: "fields", value: "id,name")])
+            let (created, _) = try await call("POST", url, body: ["name": name, "mimeType": "text/plain"])
+            guard created["name"] as? String == name, let fileID = created["id"] as? String else { throw CloudTrashError.invalid }
+            id = fileID
+        case .dropbox, .microsoft:
+            let endpoint = provider == .dropbox ? "https://content.dropboxapi.com/2/files/upload"
+                : "https://graph.microsoft.com/v1.0/me/drive/root:/" + name + ":/content?%40microsoft.graph.conflictBehavior=fail"
+            var req = URLRequest(url: URL(string: endpoint)!)
+            req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Data()
+            if provider == .dropbox {
+                req.httpMethod = "POST"
+                let args: [String: Any] = ["path": "/" + name, "mode": "add", "autorename": false, "strict_conflict": true]
+                req.setValue(String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self), forHTTPHeaderField: "Dropbox-API-Arg")
+            } else {
+                req.httpMethod = "PUT"
+                req.setValue("*", forHTTPHeaderField: "If-None-Match")
+            }
+            let reply = try await send(req)
+            guard reply.status == (provider == .dropbox ? 200 : 201),
+                  let created = try JSONSerialization.jsonObject(with: reply.data) as? [String: Any],
+                  created["name"] as? String == name, let fileID = created["id"] as? String else { throw CloudTrashError.uncertain }
+            id = fileID
+        }
+        let (item, _) = try await metadata(id)
+        guard item.id == id, item.name == name, item.bytes == 0, item.mayTrash, !item.folder, !item.trashed else { throw CloudTrashError.changed }
+        return item
     }
 }

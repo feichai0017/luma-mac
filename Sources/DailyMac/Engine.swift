@@ -81,7 +81,7 @@ final class MacEngine: ObservableObject {
     }
 
     func cancelScan() {
-        guard isScanning else { return }
+        guard isScanning, scanTask != nil else { return }
         scanTask?.cancel()
         scanTask = nil
         scanID = UUID()
@@ -107,15 +107,24 @@ final class MacEngine: ObservableObject {
         self.phase = phase
     }
 
-    private func finishScan(_ request: UUID, results: [CacheItem], disk: DiskSnapshot) {
+    private func finishScan(_ request: UUID, results: [CacheItem], disk: DiskSnapshot) async {
         guard scanID == request else { return }
+        scanTask = nil
+        phase = "正在保存扫描摘要"
+        let completed = CompletedSpaceScan(id: request, date: Date(), locations: results.count,
+                                           bytes: results.reduce(0) { $0 + $1.bytes },
+                                           partial: results.contains(where: \.partial))
+        let store = ScanActivityStore(home: home)
+        let saved = await Task.detached(priority: .utility) {
+            Result { try store.append(completed) }
+        }.value
         items = results
         self.disk = disk
-        lastScan = Date()
+        lastScan = completed.date
         progress = 1
-        phase = results.contains(where: \.partial) ? "扫描完成 · 部分目录为下限" : "扫描完成"
+        phase = completed.partial ? "扫描完成 · 部分目录为下限" : "扫描完成"
+        if case .failure = saved { phase += " · 活动记录未保存" }
         isScanning = false
-        scanTask = nil
     }
 
     private func finishUsage(_ reports: [LocalAgentUsage]) {

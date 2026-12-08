@@ -127,6 +127,12 @@ import SQLite3
         check(all.count == 6 && Set(all.map { $0.doc.key }).count == 6)
         for match in all {
             let original = try index.original(match,home:home,environment:env,profiles:profiles)
+            let script = try index.resumeScript(match,home:home,environment:env,profiles:profiles,temporary:home)
+            let plan = try String(contentsOf:script,encoding:.utf8)
+            let owner = profiles.first(where: { match.doc.key.contains($0.id.uuidString.lowercased()) })!
+            check(plan.contains(owner.id.uuidString.lowercased()) && plan.contains(match.doc.session.lowercased()))
+            check(plan.contains("unset ") && plan.contains(DefaultClientSwitch.variable(DefaultClientSwitch.Client(rawValue:owner.provider)!)))
+            try fm.removeItem(at:script)
             check(original.contains(match.snippet))
         }
         let removed = profiles.removeLast()
@@ -134,6 +140,7 @@ import SQLite3
         _ = try index.sync(home:home,environment:env,profiles:profiles)
         check(try search("切换档案").count == 5 && search("本次修改","OpenCode").count == 1)
         let removedResult = all.first { $0.doc.key.contains(removed.id.uuidString.lowercased()) }!
+        do { _ = try index.resumeScript(removedResult,home:home,environment:env,profiles:profiles,temporary:home); preconditionFailure("resume removed profile") } catch HistoryError.missing {}
         do { _ = try index.original(removedResult,home:home,environment:env,profiles:profiles); preconditionFailure("unregistered profile") } catch HistoryError.missing {}
         try index.purge()
         check(!fm.fileExists(atPath:index.folder.path) && fm.fileExists(atPath:archived.path))

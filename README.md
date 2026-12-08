@@ -4,6 +4,12 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 栖光是面向 macOS 的开源日常管家。单击菜单栏的四角星即可查看 CPU、内存、可用磁盘、电量、网络和 Agent 用量，也可以直接扫描空间或打开文件夹空间构成。关闭主窗口后四角星继续可用。在面板右下角点「退出栖光」可退出进程，左下角可选择登录时启动。
 
+## 桌面导航与整理活动
+
+点总览的「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
+
+<img src="docs/overview.jpg" alt="栖光总览的扫描入口、双色磁盘表盘与三个可自定义的工作区入口" width="950">
+
 ## 项目工作区
 
 | 在总览打开 | 日常用法 |
@@ -42,7 +48,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.7.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.8.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -66,10 +72,11 @@ luma-mac-cli toolbox --help
 luma-mac-cli agent inventory --json
 luma-mac-cli agent artifacts --json --product codex
 luma-mac-cli agent quota --json
+luma-mac-cli agent project-cost --json --project "$PWD" --period month
 luma-mac-cli mcp
 ```
 
-可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls` 和 `luma_quota`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
+可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota` 和 `luma_project_cost`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
 
 ## 构建
 

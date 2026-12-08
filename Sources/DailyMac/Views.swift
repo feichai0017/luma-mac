@@ -39,7 +39,7 @@ enum LumaPage: String, CaseIterable, Identifiable {
 }
 
 struct RootView: View {
-    @ObservedObject private var engine: MacEngine
+    private let engine: MacEngine
     let previewLedger: UsageLedger?
     @StateObject private var toolNavigation: ToolLibraryNavigation
     @State private var page: LumaPage
@@ -52,6 +52,8 @@ struct RootView: View {
     @State private var artifactSection = 0
     @State private var searching = false
     @State private var nextPageBelow = true
+    @State private var backVisits: [WorkspaceVisit] = []
+    @State private var forwardVisits: [WorkspaceVisit] = []
     @Namespace private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(initialPage: LumaPage = .overview, engine: MacEngine, previewLedger: UsageLedger? = nil,
@@ -107,7 +109,7 @@ struct RootView: View {
                 }
             }
         }
-        .onChange(of: engine.lastScan) { _,_ in selected.removeAll() }
+        .onReceive(engine.$lastScan.dropFirst()) { _ in selected.removeAll() }
         .sheet(isPresented: $showingPlan) {
             CleanupPreview(items: reviewItems) { changed in
                 showingPlan = false
@@ -126,7 +128,7 @@ struct RootView: View {
             Group {
                 switch page {
                 case .overview:
-                    overview
+                    OverviewWorkspace(engine: engine) { go($0) }
                 case .storage:
                     StorageView(engine: engine, selected: $selected, scope: $storageScope) {
                         reviewItems = engine.items.filter { selected.contains($0.id) }
@@ -168,12 +170,50 @@ struct RootView: View {
         .scrollIndicators(.automatic)
     }
 
+    private struct WorkspaceVisit {
+        let page: LumaPage
+        let scope: StorageScope
+        let tool: String?
+    }
+
+    private var currentVisit: WorkspaceVisit {
+        WorkspaceVisit(page: page, scope: storageScope, tool: page == .tools ? toolNavigation.route : nil)
+    }
+
     private func go(_ next: LumaPage, scope: StorageScope = .all) {
-        if next == .storage && storageScope != scope { selected.removeAll(); storageScope = scope }
-        guard next != page else { return }
+        if page != next {
+            backVisits.append(currentVisit)
+            if backVisits.count > 40 { backVisits.removeFirst() }
+            forwardVisits.removeAll()
+        }
+        display(WorkspaceVisit(page: next, scope: scope, tool: next == .tools ? toolNavigation.route : nil))
+    }
+
+    private func stepBack() {
+        guard let destination = backVisits.popLast() else { return }
+        forwardVisits.append(currentVisit)
+        display(destination)
+    }
+
+    private func stepForward() {
+        guard let destination = forwardVisits.popLast() else { return }
+        backVisits.append(currentVisit)
+        display(destination)
+    }
+
+    private func display(_ visit: WorkspaceVisit) {
+        if visit.page == .tools, toolNavigation.route != visit.tool {
+            if let tool = visit.tool { toolNavigation.open(tool) }
+            else { toolNavigation.backToLibrary() }
+        }
+        if visit.page == .storage && storageScope != visit.scope {
+            selected.removeAll()
+            storageScope = visit.scope
+        }
+        guard visit.page != page else { return }
         let pages = LumaPage.mac + LumaPage.studio
-        nextPageBelow = (pages.firstIndex(of: next) ?? 0) > (pages.firstIndex(of: page) ?? 0)
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { page = next }
+        nextPageBelow = (pages.firstIndex(of: visit.page) ?? 0) > (pages.firstIndex(of: page) ?? 0)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.21)) { page = visit.page }
     }
 
     private var sidebar: some View {
@@ -254,7 +294,14 @@ struct RootView: View {
     }
 
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
+            HStack(spacing: 1) {
+                historyButton(back: true, destination: backVisits.last?.page, action: stepBack)
+                historyButton(back: false, destination: forwardVisits.last?.page, action: stepForward)
+            }
+            .padding(2)
+            .background(LumaTheme.panel, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(LumaTheme.line, lineWidth: 0.7) }
             if page == .tools, let tool = toolNavigation.tool {
                 Button { toolNavigation.back() } label: {
                     HStack(spacing:4) {
@@ -310,7 +357,29 @@ struct RootView: View {
         }.padding(.horizontal,30).padding(.top,24).padding(.bottom,20)
     }
 
-    private var overview: some View {
+    private func historyButton(back: Bool, destination: LumaPage?, action: @escaping () -> Void) -> some View {
+        let title = back ? "上个工作区" : "下个工作区"
+        return Button(action: action) {
+            Image(systemName: back ? "chevron.backward" : "chevron.forward")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(destination == nil ? LumaTheme.secondary.opacity(0.33) : LumaTheme.text)
+                .frame(width: 23, height: 23)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceRowStyle())
+        .disabled(destination == nil)
+        .keyboardShortcut(back ? .leftArrow : .rightArrow, modifiers: [.command, .option])
+        .accessibilityLabel(title + (destination.map { "，" + $0.label } ?? ""))
+        .accessibilityIdentifier(back ? "workspace.back" : "workspace.forward")
+        .help(title + (destination.map { " · " + $0.label } ?? "") + (back ? "  ⌥⌘←" : "  ⌥⌘→"))
+    }
+}
+
+private struct OverviewWorkspace: View {
+    @ObservedObject var engine: MacEngine
+    let go: (LumaPage) -> Void
+
+    var body: some View {
         VStack(alignment:.leading,spacing:20) {
             GeometryReader { geometry in
                 HStack(spacing: 14) {
@@ -347,7 +416,7 @@ private struct OverviewHero: View {
     @ObservedObject var engine: MacEngine
     let results: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift: CGFloat = 0
+    @State private var hovered = false
     private static let art: NSImage? = {
         guard let u = Bundle.main.url(forResource: "Art",withExtension:"png") ?? Bundle.module.url(forResource: "Art",withExtension:"png") else { return nil }
         return NSImage(contentsOf:u)
@@ -363,14 +432,15 @@ private struct OverviewHero: View {
                     Image(nsImage:art).resizable().aspectRatio(contentMode:.fill)
                         .frame(width:artWidth,height:h,alignment:.center).clipped()
                         .mask(LinearGradient(stops:[.init(color:.clear,location:0),.init(color:.white,location:0.24),.init(color:.white,location:1)],startPoint:.leading,endPoint:.trailing))
-                        .offset(x:w-artWidth + drift,y:0).accessibilityHidden(true)
+                        .scaleEffect(hovered && !reduceMotion ? 1.025 : 1, anchor: .trailing)
+                        .offset(x:w-artWidth).accessibilityHidden(true)
                 } else {
                     RadialGradient(colors:[.purple.opacity(0.64),.clear],center:.trailing,startRadius:16,endRadius:w*0.7)
                 }
                 let backdrop=Color(red:0.137,green:0.111,blue:0.217)
                 LinearGradient(stops:[.init(color:backdrop,location:0),.init(color:backdrop,location:0.26),.init(color:backdrop.opacity(0.94),location:0.36),.init(color:backdrop.opacity(0.43),location:0.52),.init(color:backdrop.opacity(0.04),location:0.72),.init(color:.clear,location:1)],startPoint:.leading,endPoint:.trailing)
                 if engine.isScanning && !reduceMotion {
-                    ScanSweep().opacity(0.68).allowsHitTesting(false)
+                    ScanSweep(progress: engine.progress).allowsHitTesting(false)
                 }
                 VStack(alignment:.leading,spacing:0) {
                     HStack(spacing:7) {
@@ -406,29 +476,26 @@ private struct OverviewHero: View {
             .frame(width:w,height:h,alignment:.leading)
             .clipShape(RoundedRectangle(cornerRadius:21,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:21,style:.continuous).stroke(.white.opacity(0.125),lineWidth:0.8))
-            .onContinuousHover { phase in
-                guard !reduceMotion else { return }
-                switch phase {
-                case .active(let point): drift = (point.x/max(1,w)-0.5)*5
-                case .ended: drift=0
-                }
-            }.animation(reduceMotion ? nil : .easeOut(duration:0.25),value:drift)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration:0.3),value:hovered)
             .animation(reduceMotion ? nil : .easeInOut(duration:0.23),value:engine.isScanning)
         }
     }
 }
 
 private struct ScanSweep: View {
-    @State private var began=Date()
+    let progress: Double
+
     var body: some View {
-        TimelineView(.animation(minimumInterval:1.0/24.0)) { t in
-            GeometryReader { g in
-                let cycle=t.date.timeIntervalSince(began).truncatingRemainder(dividingBy:2.6)/2.6
-                LinearGradient(colors:[.clear,LumaTheme.lavender.opacity(0.18),.clear],startPoint:.leading,endPoint:.trailing)
-                    .frame(width:g.size.width*0.22,height:g.size.height*1.4)
-                    .rotationEffect(.degrees(15)).offset(x:g.size.width*(0.40+cycle*0.73),y:-g.size.height*0.20)
-            }
-        }.accessibilityHidden(true)
+        GeometryReader { geometry in
+            let size = geometry.size
+            LinearGradient(colors: [.clear, LumaTheme.lavender.opacity(0.18), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: size.width * 0.24, height: size.height * 1.4)
+                .rotationEffect(.degrees(15))
+                .offset(x: size.width * (0.38 + min(max(0, progress), 1) * 0.67), y: -size.height * 0.2)
+        }
+        .animation(.easeInOut(duration: 0.28), value: progress)
+        .accessibilityHidden(true)
     }
 }
 
@@ -442,6 +509,7 @@ struct DiskPanel: View {
         let free = min(capacity, max(0, disk.availableBytes))
         let bytes = showsAvailable ? free : capacity - free
         let fraction = capacity > 0 ? Double(bytes) / Double(capacity) : 0
+        let freeFraction = capacity > 0 ? Double(free) / Double(capacity) : 0
         let tint = showsAvailable ? LumaTheme.mint : LumaTheme.lavender
 
         VStack(spacing: 9) {
@@ -454,19 +522,22 @@ struct DiskPanel: View {
             }
             Spacer(minLength: 0)
             ZStack {
-                Circle().stroke(.white.opacity(0.08), lineWidth: 7)
-                Circle()
-                    .trim(from: 0, to: fraction)
-                    .stroke(AngularGradient(colors:[tint.opacity(0.52), tint, tint.opacity(0.52)],center:.center),
-                            style:StrokeStyle(lineWidth:7,lineCap:.round))
-                    .rotationEffect(.degrees(-90))
-                Circle().strokeBorder(tint.opacity(0.12),style:StrokeStyle(lineWidth:2,dash:[1,5]))
-                    .padding(6)
-                Text(capacity > 0 ? fraction.formatted(.percent.precision(.fractionLength(0))) : "—")
-                    .font(.system(size:22,weight:.semibold,design:.rounded)).monospacedDigit()
-                    .contentTransition(reduceMotion ? .identity : .numericText())
+                Circle().stroke(.white.opacity(0.065), lineWidth: 8)
+                if capacity > 0 {
+                    diskArc(from: 0, to: freeFraction, color: LumaTheme.mint, active: showsAvailable)
+                    diskArc(from: freeFraction, to: 1, color: LumaTheme.lavender, active: !showsAvailable)
+                }
+                Circle().strokeBorder(tint.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [1, 5]))
+                    .padding(7)
+                VStack(spacing: 1) {
+                    Text(capacity > 0 ? fraction.formatted(.percent.precision(.fractionLength(0))) : "—")
+                        .font(.system(size: 25, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                    Text(showsAvailable ? "可用" : "已用")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(LumaTheme.secondary)
+                }
             }
-            .frame(width:82,height:82)
+            .frame(width: 95, height: 95)
             .accessibilityHidden(true)
             Text(capacity > 0 ? lumaBytes(bytes) : "容量未提供")
                 .font(.system(size:24,weight:.semibold,design:.rounded)).monospacedDigit()
@@ -489,5 +560,15 @@ struct DiskPanel: View {
             card.strokeBorder(LumaTheme.line,lineWidth:1)
         }
         .animation(reduceMotion ? nil : .smooth(duration:0.3), value:showsAvailable)
+    }
+    private func diskArc(from start: Double, to end: Double, color: Color, active: Bool) -> some View {
+        // Reserve a small gap between segments without erasing very small readings.
+        let gap = end - start == 1 ? 0 : min(0.005, (end - start) * 0.15)
+        return Circle()
+            .trim(from: start + gap, to: end - gap)
+            .stroke(AngularGradient(colors: [color.opacity(0.66), color, color.opacity(0.66)], center: .center),
+                    style: StrokeStyle(lineWidth: active ? 9 : 5, lineCap: .butt))
+            .opacity(active ? 1 : 0.42)
+            .rotationEffect(.degrees(-90))
     }
 }

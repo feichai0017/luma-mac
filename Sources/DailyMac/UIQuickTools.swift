@@ -2,12 +2,13 @@ import SwiftUI
 import AppKit
 
 enum StorageScope: Equatable {
-    case all, agents, product(String)
+    case all, agents, developer, product(String)
 
     var title: String {
         switch self {
         case .all: return "全部位置"
         case .agents: return "Agent 产物"
+        case .developer: return "开发工具"
         case .product(let name): return name
         }
     }
@@ -15,6 +16,7 @@ enum StorageScope: Equatable {
     func includes(_ item: CacheItem) -> Bool {
         switch self {
         case .all: return true
+        case .developer: return item.agentProduct == nil
         case .agents: return item.agentProduct != nil
         case .product(let name):
             guard let product = item.agentProduct else { return false }

@@ -228,6 +228,14 @@ private struct HistoryOriginalView:View {
     @State private var text:String?
     @State private var start:String.Index?
     @State private var error = ""
+    @AppStorage("luma.sessionResumeTerminal.v1") private var preferredTerminal = SessionTerminalChoice.terminal.rawValue
+    @State private var terminals = [SessionTerminalChoice]()
+    @State private var confirmResume = false
+    @State private var launching = false
+    @State private var launchMessage = ""
+    private var terminal: SessionTerminalChoice {
+        terminals.first { $0.rawValue == preferredTerminal } ?? .terminal
+    }
     private let fragment = 4096
     @Environment(\.dismiss) private var dismiss
     var body:some View {
@@ -248,7 +256,34 @@ private struct HistoryOriginalView:View {
             }
             else if !error.isEmpty { Text(error) } else { ProgressView() }
             Spacer()
+            if text != nil {
+                HStack {
+                    Picker("终端",selection: Binding(get: { terminal }, set: { preferredTerminal = $0.rawValue })) {
+                        ForEach(terminals,id: \.self) { Text($0.rawValue).tag($0) }
+                    }.fixedSize()
+                    Spacer()
+                    Button(launching ? "正在核对原始档案…" : "在终端恢复") { confirmResume = true }
+                        .buttonStyle(LumaButton(primary:true)).disabled(launching || terminals.isEmpty)
+                        .accessibilityIdentifier("sessions.history.resume")
+                }
+                if !launchMessage.isEmpty { Text(launchMessage).font(.caption).foregroundStyle(.secondary) }
+            }
         }.padding(22).frame(width:650,height:470)
+        .onAppear { terminals = SessionTerminalChoice.installed }
+        .alert("从原始档案恢复此会话？", isPresented: $confirmResume) {
+            Button("取消",role:.cancel) {}
+            Button("在终端恢复") {
+                let chosen = terminal, hit = self.hit
+                launching = true
+                Task {
+                    defer { launching = false }
+                    do {
+                        try await chosen.launch { try SessionHistoryStore.local.resumeScript(hit) }
+                        launchMessage = "已交给 " + chosen.rawValue + "。"
+                    } catch { launchMessage = error.localizedDescription }
+                }
+            }
+        } message: { Text("将核对命中原文，再使用保存这份记录的客户端档案。如果同一会话仍在另一处运行，请先结束那边的回复。") }
         .task {
             let job = Task.detached(priority:.userInitiated) { try SessionHistoryStore.local.original(hit) }
             do {

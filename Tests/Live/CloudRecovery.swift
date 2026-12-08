@@ -13,38 +13,9 @@ import Foundation
         let client = CloudTrashClient(provider: provider, token: credential)
         let owner = try await client.identity()
         guard owner.supportsRestore else { throw CloudTrashError.unsupported }
-        let name = "luma-recovery-check-" + UUID().uuidString.lowercased() + ".txt"
+        let probe = UUID(), name = CloudTrashClient.probeName(probe)
         print("测试文件", name)
-        let id: String
-        switch provider {
-        case .google:
-            let url = try client.url(["drive", "v3", "files"], query: [.init(name: "fields", value: "id,name")])
-            let (created, _) = try await client.call("POST", url, body: ["name": name, "mimeType": "text/plain"])
-            guard created["name"] as? String == name, let fileID = created["id"] as? String else { throw CloudTrashError.invalid }
-            id = fileID
-        case .dropbox, .microsoft:
-            let endpoint = provider == .dropbox ? "https://content.dropboxapi.com/2/files/upload"
-                : "https://graph.microsoft.com/v1.0/me/drive/root:/" + name + ":/content?%40microsoft.graph.conflictBehavior=fail"
-            var req = URLRequest(url: URL(string: endpoint)!)
-            req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            req.httpBody = Data()
-            if provider == .dropbox {
-                req.httpMethod = "POST"
-                let args: [String: Any] = ["path": "/" + name, "mode": "add", "autorename": false, "strict_conflict": true]
-                req.setValue(String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self), forHTTPHeaderField: "Dropbox-API-Arg")
-            } else {
-                req.httpMethod = "PUT"
-                req.setValue("*", forHTTPHeaderField: "If-None-Match")
-            }
-            let reply = try await client.send(req)
-            guard reply.status == (provider == .dropbox ? 200 : 201),
-                  let created = try JSONSerialization.jsonObject(with: reply.data) as? [String: Any],
-                  created["name"] as? String == name, let fileID = created["id"] as? String else { throw CloudTrashError.uncertain }
-            id = fileID
-        }
-        let (item, _) = try await client.metadata(id)
-        guard item.id == id, item.name == name, item.bytes == 0, item.mayTrash, !item.folder, !item.trashed else { throw CloudTrashError.changed }
+        let item = try await client.createRecoveryProbe(probe)
         try await client.checkIdentity(owner)
         try await client.trash(item)
         var receipt = CloudTrashReceipt(owner: owner, item: item, phase: .trashed)

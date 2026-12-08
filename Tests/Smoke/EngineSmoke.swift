@@ -134,6 +134,16 @@ private struct EngineSmoke {
         model.cancelScan()
         model.startScan()
         try await waitUntil("second scan") { !model.isScanning && model.lastScan != nil }
+        let history = ScanActivityStore(home: home)
+        try await waitUntil("persisted scan activity") { (try? history.read().count) == 1 }
+        let saved = try history.read()[0]
+        try require(saved.date == model.lastScan && saved.locations == model.items.count &&
+                    saved.bytes == model.items.reduce(0) { $0 + $1.bytes },
+                    "Only the completed scan should be persisted, with measured candidate bytes")
+        try history.append(saved)
+        let sameScanCount = try history.read().count
+        try require(sameScanCount == 1, "Replayed scan should not create a second event")
+
         guard let brew = model.items.first(where: { $0.path.contains("Homebrew/downloads") }) else {
             throw Failure("Fixture cache not detected")
         }

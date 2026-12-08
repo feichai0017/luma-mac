@@ -45,13 +45,53 @@ struct StudioHeader: View {
 
 struct StudioShortcuts: View {
     let go: (LumaPage) -> Void
+    @AppStorage("workspace.overview.shortcuts") private var stored = ""
+    private let defaults: [LumaPage] = [.growth, .recovery, .projectCosts]
+    private var choices: [LumaPage] { (LumaPage.mac + LumaPage.studio).filter { $0 != .overview } }
+
+    private var pages: [LumaPage] {
+        let saved = stored.split(separator: ",").compactMap { LumaPage(rawValue: String($0)) }
+        guard saved.count == defaults.count, Set(saved).count == saved.count,
+              saved.allSatisfy(choices.contains) else { return defaults }
+        return saved
+    }
+
+    private func replace(_ old: LumaPage, with new: LumaPage) {
+        var updated = pages
+        guard let index = updated.firstIndex(of: old) else { return }
+        if let other = updated.firstIndex(of: new) { updated.swapAt(index, other) }
+        else { updated[index] = new }
+        stored = updated.map(\.rawValue).joined(separator: ",")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("项目工作台").font(.headline)
+            HStack {
+                Text("工作台快捷入口").font(.headline)
+                Spacer()
+                Menu {
+                    ForEach(pages) { current in
+                        Menu("替换「" + current.label + "」") {
+                            ForEach(choices) { candidate in
+                                Button { replace(current, with: candidate) } label: {
+                                    if current == candidate { Label(candidate.label, systemImage: "checkmark") }
+                                    else { Text(candidate.label) }
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("恢复默认入口") { stored = "" }.disabled(pages == defaults)
+                } label: {
+                    Label("编辑入口", systemImage: "slider.horizontal.3").font(.caption)
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityIdentifier("overview.shortcuts.edit")
+            }
             HStack(spacing: 12) {
-                ProjectShortcut(page: .growth, hint: "追踪文件与项目占用", open: go)
-                ProjectShortcut(page: .recovery, hint: "查看收据并放回文件", open: go)
-                ProjectShortcut(page: .projectCosts, hint: "核对 AI 开销与预算", open: go)
+                ForEach(pages) { page in
+                    ProjectShortcut(page: page, open: go)
+                }
             }
         }
     }
@@ -59,24 +99,41 @@ struct StudioShortcuts: View {
 
 private struct ProjectShortcut: View {
     let page: LumaPage
-    let hint: String
     let open: (LumaPage) -> Void
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hint: String {
+        switch page {
+        case .growth: return "比较近 7 天与 30 天的占用"
+        case .recovery: return "查看收据并放回文件"
+        case .projectCosts: return "核对 AI 开销与预算"
+        case .agents: return "查看 Token 与工具调用"
+        case .sessions: return "搜索、导出或继续会话"
+        case .accounts: return "查看额度与切换账号"
+        case .artifacts: return "盘点缓存、模型与归档"
+        case .connect: return "管理本地网关与客户端"
+        case .storage: return "检查本机已知缓存"
+        case .care: return "整理文件与管理应用"
+        case .tools: return "使用 Mac 维护工具"
+        case .overview: return ""
+        }
+    }
 
     var body: some View {
         let tint = page.accent
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         Button { open(page) } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Image(systemName: page.icon)
-                        .font(.system(size: 21, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
-                        .symbolEffect(.bounce, options: .nonRepeating, value: hover && !reduceMotion)
+                        .frame(width: 33, height: 33)
+                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tint.opacity(hover ? 1 : 0.65))
+                        .foregroundStyle(tint.opacity(hover ? 1 : 0.7))
                         .offset(x: hover && !reduceMotion ? 2 : 0, y: hover && !reduceMotion ? -2 : 0)
                 }.padding(.bottom, 8)
                 Text(page.label).font(.system(size: 16, weight: .semibold))
@@ -84,26 +141,25 @@ private struct ProjectShortcut: View {
             }
             .padding(15).frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                shape.fill(LinearGradient(colors: [tint.opacity(0.16), LumaTheme.panel],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.fill(LumaTheme.panel)
+                shape.fill(LinearGradient(colors: [tint.opacity(0.06), tint.opacity(0.15)],
+                                          startPoint: .bottomLeading, endPoint: .topTrailing))
                 GeometryReader { bounds in
-                    ZStack {
-                        ForEach(0..<3) { index in
-                            Circle().stroke(tint.opacity(hover ? 0.17 : 0.09), lineWidth: 1)
-                                .frame(width: CGFloat(56 + index * 25), height: CGFloat(56 + index * 25))
-                        }
-                    }
-                    .position(x: bounds.size.width - 18, y: 4)
-                    .scaleEffect(hover && !reduceMotion ? 1.12 : 1, anchor: .topTrailing)
-                }.clipShape(shape).accessibilityHidden(true)
+                    Image(systemName: page.icon)
+                        .font(.system(size: 93, weight: .ultraLight))
+                        .foregroundStyle(tint.opacity(hover ? 0.24 : 0.13))
+                        .rotationEffect(.degrees(hover && !reduceMotion ? -9 : -15))
+                        .position(x: bounds.size.width - 24, y: 43)
+                }
+                .clipShape(shape).accessibilityHidden(true)
             }
-            .overlay(shape.strokeBorder(tint.opacity(hover ? 0.55 : 0.22), lineWidth: 0.8))
+            .overlay(shape.strokeBorder(tint.opacity(hover ? 0.63 : 0.24), lineWidth: 0.8))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .offset(y: hover && !reduceMotion ? -2 : 0)
         .onHover { hover = $0 }
-        .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.13), value: hover)
+        .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.12), value: hover)
         .accessibilityIdentifier("overview.shortcut." + page.rawValue)
     }
 }

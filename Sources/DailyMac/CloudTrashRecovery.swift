@@ -83,6 +83,7 @@ extension CloudTrashClient {
         case .google:
             let (fresh,tag) = try await metadata(item.id)
             guard fresh.id == item.id, fresh.trashed, fresh.mayTrash, fresh.name == item.name, fresh.parent == item.parent else { throw CloudTrashError.changed }
+            guard let tag, !tag.isEmpty else { throw CloudTrashError.uncertain }
             let (r,_) = try await call("PATCH",url(["drive","v3","files",item.id],query:[.init(name:"fields",value:"id,trashed")]),body:["trashed":false],match:tag)
             guard r["id"] as? String == item.id, r["trashed"] as? Bool == false else { throw CloudTrashError.uncertain }; return item.id
         case .microsoft:

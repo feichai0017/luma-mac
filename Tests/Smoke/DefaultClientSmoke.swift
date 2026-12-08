@@ -6,7 +6,7 @@ import Foundation
         let fm = FileManager.default
         let args = CommandLine.arguments
         let home = URL(fileURLWithPath:args[1]).appendingPathComponent("Test user's home").standardizedFileURL
-        let store = DefaultClientSwitch(home:home)
+        let store = DefaultClientSwitch(home:home,environment:[:])
         if args.count == 3 && args[2] == "setup" { try store.setup(.zsh,enabled:true); return }
         if args.count == 5 {
             let client = DefaultClientSwitch.Client(rawValue:args[3])!
@@ -114,6 +114,36 @@ import Foundation
         try require(store.startupFile(.bashLogin) == profile,"preserve Bash's selected login startup file")
         try store.setup(.bashLogin,enabled:false)
         try require(Data(contentsOf:profile) == original,"Bash restoration")
+        let config = home.appendingPathComponent("xdg")
+        let fishStore = DefaultClientSwitch(home:home, environment:["XDG_CONFIG_HOME":config.path])
+        let fishConfig = fishStore.startupFile(.fish)
+        try require(!fishStore.hasHook(.fish),"unused Fish does not create directories")
+        try fishStore.setup(.fish,enabled:true)
+        try fishStore.setup(.fish,enabled:true)
+        try require(fishStore.hasHook(.fish),"Fish has an idempotent hook")
+        if let fish = ProcessInfo.processInfo.environment["LUMA_TEST_FISH"] {
+            var fishEnv = env
+            fishEnv["XDG_CONFIG_HOME"] = config.path
+            fishEnv["TERM"] = "dumb"
+            let output = try DefaultClientSwitch.inspect(URL(fileURLWithPath:fish), ["-ic", "codex 'fish arg'"], env:fishEnv,cwd:home)
+            try require(String(decoding:output,as:UTF8.self).contains(folder1.path + "|fish arg"),"real Fish uses the selected profile")
+        }
+        let direct = try store.automationExecutable(.codex)
+        let output = try DefaultClientSwitch.inspect(direct, ["automation arg"], env:env,cwd:home)
+        try require(String(decoding:output,as:UTF8.self).contains(folder1.path + "|automation arg"),"noninteractive invocation skips shell setup")
+        try fishStore.setup(.fish,enabled:false)
+        try require(!fm.fileExists(atPath:fishConfig.path),"remove initially missing Fish config")
+        try original.write(to:fishConfig)
+        try fishStore.setup(.fish,enabled:true)
+        try fishStore.setup(.fish,enabled:false)
+        try require(Data(contentsOf:fishConfig) == original,"Fish preserves user configuration")
+        let link = home.appendingPathComponent("linked")
+        try fm.createSymbolicLink(at:link,withDestinationURL:config)
+        let linked = DefaultClientSwitch(home:home,environment:["XDG_CONFIG_HOME":link.path])
+        try require(rejects { try linked.setup(.fish,enabled:true) },"Fish rejects a symlink config ancestor")
+        try require(Data(contentsOf:fishConfig) == original,"linked Fish target untouched")
+        let outside = DefaultClientSwitch(home:home,environment:["XDG_CONFIG_HOME":"/private/tmp"])
+        try require(rejects { try outside.setup(.fish,enabled:true) },"Fish rejects out-of-home edit")
         try fm.removeItem(at:zsh); try fm.createSymbolicLink(at:zsh,withDestinationURL:profile)
         try require(rejects { try store.setup(.zsh,enabled:true) },"symlink rejection")
         try require(Data(contentsOf:profile) == original,"symlink target untouched")

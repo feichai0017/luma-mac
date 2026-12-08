@@ -28,6 +28,21 @@ struct LumaEntry {
             catch { exit(1) }
             return
         }
+        if arguments.dropFirst().prefix(2).elementsEqual(["agent","project-cost"]) {
+            guard arguments.count == 6 || arguments.count == 8,
+                  arguments[3] == "--json", arguments[4] == "--project",
+                  let path = usageDirectory(arguments[5]),
+                  arguments.count == 6 || arguments[6] == "--period",
+                  let period = ProjectCostPeriod(argument: arguments.count == 6 ? "month" : arguments[7]) else {
+                FileHandle.standardError.write(Data("Usage: agent project-cost --json --project /absolute/path [--period week|30d|month]\n".utf8))
+                exit(2)
+            }
+            Task.detached {
+                do { print(String(decoding: try await ProjectCostQuery.json(path: path, period: period), as: UTF8.self)); exit(0) }
+                catch { FileHandle.standardError.write(Data("Could not read local project costs.\n".utf8)); exit(1) }
+            }
+            dispatchMain()
+        }
         if let code = CPAClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = GatewayClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = AgentArtifactsCLI.run(Array(arguments.dropFirst())) { exit(code) }

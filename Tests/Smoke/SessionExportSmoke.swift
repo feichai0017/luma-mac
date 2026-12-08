@@ -33,6 +33,45 @@ import SQLite3
             .joined(separator:"\n") + "\n" + String(repeating:"x",count:1_048_600) + "\n" +
             #"{"type":"event_msg","timestamp":"\#(date)","payload":{"type":"turn_started"}}"#
         let codex = try local(.codex,id:uuid,body:body,stamp:now)
+        let project = root.appendingPathComponent("a'b $HOME (demo)")
+        try fm.createDirectory(at:project,withIntermediateDirectories:true)
+        let bin = root.appendingPathComponent(".local/bin")
+        try fm.createDirectory(at:bin,withIntermediateDirectories:true)
+        let fixture = bin.appendingPathComponent("codex")
+        try Data("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$CODEX_HOME\" \"$@\"".utf8).write(to:fixture)
+        try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:fixture.path)
+        let wrappers = root.appendingPathComponent("Library/Application Support/Luma/ClientDefaults/bin")
+        try fm.createDirectory(at:wrappers, withIntermediateDirectories:true)
+        try fm.createSymbolicLink(at:wrappers.appendingPathComponent("codex"),withDestinationURL:URL(fileURLWithPath:"/usr/bin/false"))
+        try Data(("export PATH=" + SessionTerminal.shellQuoted(wrappers.path + ":" + bin.path) + ":\"$PATH\"\n").utf8)
+            .write(to:root.appendingPathComponent(".zshrc"))
+        let script = try SessionResumeScript.create(target:.local(codex), directory:project, temporary:root, home:root,environment:[:])
+        precondition(fm.isExecutableFile(atPath:script.path))
+        let permissions = try fm.attributesOfItem(atPath:script.path)[.posixPermissions] as? NSNumber
+        precondition(permissions?.intValue == 0o700)
+        precondition(SessionTerminalChoice.allCases.count == 8)
+        precondition(Set(SessionTerminalChoice.allCases.map(\.bundleID)).count == 8)
+        for terminal in SessionTerminalChoice.allCases {
+            let args = terminal.applicationArguments(script:script)
+            switch terminal {
+            case .terminal,.iTerm,.ghostty,.warp: precondition(args == nil)
+            case .wezterm,.kaku: precondition(args == ["start","--","/bin/sh",script.path])
+            case .kitty: precondition(args == ["-o","macos_quit_when_last_window_closed=yes","/bin/sh",script.path])
+            case .alacritty: precondition(args == ["-e","/bin/sh",script.path])
+            }
+        }
+        let proc = Process(), lines = Pipe()
+        proc.executableURL = script
+        proc.environment = ["HOME":root.path, "ZDOTDIR":root.path, "PATH":"/usr/bin:/bin", "TERM":"dumb"]
+        proc.currentDirectoryURL = root
+        proc.standardInput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice; proc.standardOutput = lines
+        try proc.run()
+        let transcript = String(decoding:lines.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        proc.waitUntilExit()
+        precondition(proc.terminationStatus == 0 && transcript.hasSuffix([project.path,root.appendingPathComponent(".codex").path,"resume",uuid.uuidString.lowercased(),""].joined(separator:"\n")))
+        precondition(!fm.fileExists(atPath:script.path))
+        let bad = OpenCodeSession(id:"ses_; false",title:"",directory:project.path,modified:now,archived:false)
+        do { _ = try SessionResumeScript.create(target:.openCode(bad),directory:nil,temporary:root); preconditionFailure() } catch {}
         let claude = try local(.claude,id:UUID(),body:#"{"type":"assistant","cwd":"\#(root.path)","message":{"role":"assistant","stop_reason":"end_turn","content":"Claude result"}}"#,stamp:now)
         for d in 1...3 { _ = try local(.claude,id:UUID(),body:"",stamp:now.addingTimeInterval(Double(d) * -100)) }
         let dbfile = OpenCodeDatabase.url(home:root,environment:[:])

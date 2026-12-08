@@ -60,7 +60,7 @@ final class ProjectBudgets: @unchecked Sendable {
     }
 }
 
-struct ProjectCostAmounts {
+struct ProjectCostAmounts: Encodable {
     var tokens: Int64 = 0
     var events = 0
     var recordedUSD: Double?
@@ -180,5 +180,41 @@ extension UsageLedger {
         }
         return ProjectCostReport(since: since, monthStart: month, rows: rows, coverage: coverage,
                                  totals: totals, lookupLimited: resolver.limited)
+    }
+}
+
+extension ProjectCostPeriod {
+    init?(argument: String?) {
+        switch argument {
+        case "week": self = .week
+        case "30d": self = .thirty
+        case "month": self = .month
+        default: return nil
+        }
+    }
+}
+
+struct ProjectCostQuery: Encodable {
+    let since: Date
+    let currency = "USD"
+    let hasUsage: Bool
+    let amounts: ProjectCostAmounts
+    let incompleteCoverage: Bool
+
+    init(report: ProjectCostReport, directory: String) {
+        var resolver = UsageProjectResolver()
+        let path = resolver.path(directory)
+        let amounts = report.rows.first { $0.path == path && path != nil }?.range ?? ProjectCostAmounts()
+        self.amounts = amounts
+        since = report.since
+        hasUsage = amounts.events > 0
+        incompleteCoverage = report.lookupLimited || report.coverage.contains { $0.unavailable || $0.limited || $0.unverifiedEvents > 0 }
+    }
+
+    static func json(path: String, period: ProjectCostPeriod) async throws -> Data {
+        let report = try await UsageLedger.shared.projectCosts(period, rates: GatewayTariffBook.shared.snapshot(), budgets: [:])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(Self(report: report, directory: path))
     }
 }

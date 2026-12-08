@@ -59,15 +59,23 @@ struct DefaultClientSwitchView: View {
                 HStack {
                     Text("终端接入").font(.subheadline.bold())
                     Picker("终端启动文件",selection:$shell) {
-                        ForEach(DefaultClientSwitch.ShellFile.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                        ForEach(DefaultClientSwitch.ShellFile.allCases,id:\.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize().disabled(busy)
                     Button(installed ? "移除接入" : "接入终端") { setupConfirmation = true }.disabled(busy)
                     Spacer()
                 }
                 Text(installed ? "首次接入后打开新终端。之后直接输入 \(client.rawValue)，每次启动都会读取最新选择。运行中的回复继续使用原账号。" :
-                    "接入后，在使用所选启动文件的终端内直接运行 \(client.rawValue)。自定义 ZDOTDIR、Fish 等 shell 可手动将下列目录放在 PATH 最前。")
+                    "接入后，在使用所选启动文件的终端内直接运行 \(client.rawValue)。自定义 ZDOTDIR 或以符号链接管理启动文件时，可手动将下面这行加入自己的配置。")
                     .font(.caption).foregroundStyle(.secondary)
-                if !installed { Text(store.pathLine).textSelection(.enabled).font(.caption.monospaced()) }
+                if !installed { Text(store.pathLine(shell)).textSelection(.enabled).font(.caption.monospaced()) }
+                Button("复制供 IDE 或自动化使用的启动路径") {
+                    do {
+                        let file = try store.automationExecutable(client)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(file.path, forType: .string)
+                        message = "已复制 " + file.lastPathComponent + " 启动器路径。将它填入工具的可执行文件设置，下次启动即可读取所选档案。"
+                    } catch { message = error.localizedDescription }
+                }.buttonStyle(.link).disabled(busy).accessibilityIdentifier("defaultClients.copyLauncher")
                 let matching = profiles.filter(client.accepts)
                 if matching.isEmpty {
                     Text(client == .opencode ? "先添加一个 OpenCode 账户档案，再从这里登录。" : "请在上方添加该客户端的官方登录档案。")
@@ -111,7 +119,7 @@ struct DefaultClientSwitchView: View {
                 catch { message = error.localizedDescription }
             }
         } message: {
-            Text("将编辑 ~/" + store.startupFile(shell).lastPathComponent + " 中栖光的 PATH 配置段。你已有的 shell 设置会保留。")
+            Text("将编辑 " + (store.startupFile(shell).path as NSString).abbreviatingWithTildeInPath + " 中栖光的 PATH 配置段。你已有的 shell 设置会保留。")
         }
         .alert(item:$prompt) { entry in
             Alert(title:Text("确认「" + entry.name + "」的登录"),

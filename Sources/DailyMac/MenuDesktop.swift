@@ -30,6 +30,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             NSApp.servicesProvider = self
             NSUpdateDynamicServices()
             DownloadProtection.shared.restore()
+            LaunchItemWatch.shared.restore()
             AccountMonitor.shared.start()
             LocalGatewayModel.shared.restoreIfEnabled()
             SystemProtection.shared.restoreMonitoring()

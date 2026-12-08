@@ -6,12 +6,12 @@ struct StorageView: View {
     @Binding var selected: Set<String>
     @Binding var scope: StorageScope
     let showPlan: () -> Void
-    private var visibleItems: [CacheItem] { engine.items.filter(scope.includes) }
     @State private var expanded: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var selectedBytes: Int64 { engine.items.filter { selected.contains($0.id) }.reduce(0) { $0+$1.bytes } }
 
     var body: some View {
+        let visibleItems = engine.items.filter(scope.includes)
         VStack(alignment:.leading,spacing:18) {
             HStack(alignment:.center,spacing:12) {
                 VStack(alignment:.leading,spacing:5) {
@@ -47,6 +47,9 @@ struct StorageView: View {
                 }.frame(maxWidth:.infinity,minHeight:290)
                     .background(LumaTheme.panel.opacity(0.55),in:RoundedRectangle(cornerRadius:17))
             } else if engine.lastScan != nil || !engine.items.isEmpty {
+                if !engine.items.isEmpty {
+                    StorageMixPanel(items: engine.items, scope: scope, select: changeScope)
+                }
                 HStack {
                     Text(engine.isScanning && engine.lastScan != nil ? "上次检查的缓存位置" : "缓存位置").font(.system(size:15,weight:.semibold))
                     Text("\(visibleItems.count)").font(.caption.monospacedDigit()).foregroundStyle(LumaTheme.secondary)
@@ -56,6 +59,7 @@ struct StorageView: View {
                     Menu {
                         Button("全部位置"){ changeScope(.all) }
                         Button("所有 Agent 产物"){ changeScope(.agents) }
+                        Button("开发工具"){ changeScope(.developer) }
                         ForEach(Array(Set(engine.items.compactMap(\.agentProduct))).sorted(),id:\.self) { product in
                             Button(product){ changeScope(.product(product)) }
                         }
@@ -63,7 +67,7 @@ struct StorageView: View {
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("筛选缓存位置")
                 }
                 if visibleItems.isEmpty {
-                    Text(scope == .all ? "在本次可读取的范围内，没有发现已知缓存。" : "在此次扫描范围内，没有发现匹配的 Agent 产物。").font(.subheadline).foregroundStyle(LumaTheme.secondary)
+                    Text(scope == .all ? "在本次可读取的范围内，没有发现已知缓存。" : "在此次扫描范围内，没有发现这个分类的缓存。").font(.subheadline).foregroundStyle(LumaTheme.secondary)
                 } else {
                     VStack(spacing:0) {
                         ForEach(visibleItems, id:\.id) { item in
@@ -96,6 +100,7 @@ struct StorageView: View {
                                                 .rotationEffect(.degrees(expanded==item.id ? 90 : 0))
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain)
+                                        .accessibilityIdentifier("storage.inspect." + item.id)
                                 }.padding(.horizontal,15).padding(.vertical,14)
                                 if expanded == item.id {
                                     VStack(alignment:.leading,spacing:8) {
@@ -134,6 +139,86 @@ struct StorageView: View {
         expanded = nil
         scope = next
     }
+}
+
+private struct StorageMixPanel: View {
+    let items: [CacheItem]
+    let scope: StorageScope
+    let select: (StorageScope) -> Void
+
+    private struct Group {
+        let scope: StorageScope
+        let tint: Color
+        let bytes: Int64
+        let partial: Bool
+        var amount: String { (partial ? "至少 " : "") + lumaBytes(bytes) }
+    }
+
+    private func group(_ kind: StorageScope, color: Color) -> Group {
+        let entries = items.filter(kind.includes)
+        return Group(scope: kind, tint: color, bytes: entries.reduce(0) { $0 + $1.bytes }, partial: entries.contains(where: \.partial))
+    }
+
+    var body: some View {
+        let agent = group(.agents, color: LumaTheme.mint)
+        let developer = group(.developer, color: LumaTheme.lavender)
+        let groups = [agent, developer]
+        let total = agent.bytes + developer.bytes
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text("缓存占用构成").font(.headline)
+                Spacer()
+                Text((agent.partial || developer.partial ? "至少 " : "") + lumaBytes(total))
+                    .font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit()
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    ForEach(groups, id: \.scope.title) { part in
+                        if total > 0, part.bytes > 0 {
+                            Button { toggle(part.scope) } label: {
+                                LinearGradient(colors: [part.tint.opacity(0.72), part.tint],
+                                               startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: geometry.size.width * CGFloat(part.bytes) / CGFloat(total))
+                            }
+                            .buttonStyle(.plain)
+                            .help(part.scope.title + " · " + part.amount)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(.white.opacity(0.08))
+                .clipShape(Capsule())
+            }
+            .frame(height: 12).accessibilityHidden(true)
+            HStack(spacing: 8) {
+                ForEach(groups, id: \.scope.title) { part in
+                    Button { toggle(part.scope) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: scope == part.scope ? "checkmark.circle.fill" : "circle.fill")
+                                .font(.system(size: scope == part.scope ? 11 : 7)).foregroundStyle(part.tint)
+                            Text(part.scope.title)
+                            Text(part.amount).monospacedDigit().foregroundStyle(LumaTheme.secondary)
+                        }
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(part.tint.opacity(scope == part.scope ? 0.15 : 0.045), in: Capsule())
+                    }
+                    .buttonStyle(WorkspaceRowStyle())
+                    .accessibilityLabel(part.scope.title + "，" + part.amount)
+                    .accessibilityAddTraits(scope == part.scope ? .isSelected : [])
+                    .accessibilityIdentifier(part.scope == .agents ? "storage.mix.agents" : "storage.mix.developer")
+                    .help(scope == part.scope ? "显示全部位置" : "只看" + part.scope.title)
+                }
+            }
+        }
+        .padding(16)
+        .background(shape.fill(LinearGradient(colors: [LumaTheme.panel, LumaTheme.mint.opacity(0.087)],
+                                              startPoint: .leading, endPoint: .trailing)))
+        .overlay(shape.strokeBorder(LumaTheme.line, lineWidth: 0.8))
+    }
+
+    private func toggle(_ part: StorageScope) { select(scope == part ? .all : part) }
 }
 
 struct AgentUsageView: View {

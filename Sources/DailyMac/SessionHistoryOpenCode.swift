@@ -209,3 +209,34 @@ extension SessionHistoryStore {
         return text
     }
 }
+
+extension SessionHistoryStore {
+    /// Resolve the original again at launch time. A saved search hit can outlive a
+    /// profile, a replaced JSONL file, or a removed message in OpenCode.
+    func resumeScript(_ hit: HistoryMatch, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                      environment: [String: String] = ProcessInfo.processInfo.environment,
+                      profiles: [HistoryFiles.Profile] = HistoryFiles.Profile.registered(),
+                      temporary: URL = FileManager.default.temporaryDirectory) throws -> URL {
+        _ = try original(hit, home: home, environment: environment, profiles: profiles)
+        let doc = hit.doc, sources = HistoryFiles.locations(home, environment, profiles: profiles)
+        let directory = usageDirectory(doc.project).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let modified = Date(timeIntervalSince1970: doc.modified)
+        let target: SessionTarget, folder: URL
+        if doc.source == "OpenCode" {
+            guard let db = sources.databases.first(where: { HistoryOpenCode.namespace($0) + doc.session == doc.key }) else {
+                throw HistoryError.source
+            }
+            target = .openCode(.init(id: doc.session, title: doc.title, directory: directory?.path ?? "", modified: modified, archived: doc.archived))
+            folder = db.deletingLastPathComponent().deletingLastPathComponent()
+        } else {
+            guard let root = sources.files.first(where: {
+                $0.source.rawValue == doc.source && historyPOSIXPath(doc.key).hasPrefix(historyPOSIXPath($0.url.path) + "/")
+            }), let uuid = UUID(uuidString: doc.session) else { throw HistoryError.source }
+            target = .local(.init(source: root.source, uuid: uuid, path: URL(fileURLWithPath: doc.key), modified: modified, archived: root.archived))
+            folder = root.url.deletingLastPathComponent()
+        }
+        let isolated = historyPOSIXPath(folder.deletingLastPathComponent().path) == historyPOSIXPath(HistoryFiles.profileParent(home).path)
+        return try SessionResumeScript.create(target: target, directory: directory, temporary: temporary, home: home,
+                                              environment: environment, historyFolder: folder, isolated: isolated)
+    }
+}

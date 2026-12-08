@@ -71,45 +71,6 @@ struct SessionPinButton: View {
     }
 }
 
-private enum SessionTerminalChoice: String, CaseIterable {
-    case terminal = "Terminal", ghostty = "Ghostty", iTerm = "iTerm2"
-    var bundleID: String {
-        switch self { case .terminal: return "com.apple.Terminal"; case .ghostty: return "com.mitchellh.ghostty"; case .iTerm: return "com.googlecode.iterm2" }
-    }
-    @MainActor func launch(_ target: SessionTarget, directory: URL?) async -> Bool {
-        let command: String
-        switch target {
-        case .local(let row): command = (directory.map { "cd -- " + SessionTerminal.shellQuoted($0.path) + " && " } ?? "") + row.command
-        case .openCode(let row): guard OpenCodeSessions.validID(row.id) else { return false }; command = row.command
-        }
-        if self == .terminal { return await SessionTerminal.launch(command: command) }
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return false }
-        if self == .ghostty {
-            // Run a login shell to obtain the user's CLI PATH. The command is assembled from a validated ID and quoted cwd.
-            let config = NSWorkspace.OpenConfiguration()
-            config.createsNewApplicationInstance = true
-            config.arguments = ["-e", "/bin/zsh", "-lc", command]
-            return (try? await NSWorkspace.shared.openApplication(at: appURL, configuration: config)) != nil
-        }
-        return await Task.detached(priority: .userInitiated) {
-            let script = """
-            on run argv
-                tell application id "com.googlecode.iterm2"
-                    activate
-                    set win to (create window with default profile)
-                    tell current session of win to write text (item 1 of argv)
-                end tell
-            end run
-            """
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", script, "--", command]
-            proc.standardOutput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice
-            do { try proc.run(); proc.waitUntilExit(); return proc.terminationStatus == 0 } catch { return false }
-        }.value
-    }
-}
-
 struct SessionActionsView: View {
     let target: SessionTarget
     let directory: URL?
@@ -134,7 +95,7 @@ struct SessionActionsView: View {
                 Spacer()
                 Picker("终端", selection: Binding(get: { choice }, set: { preferred = $0.rawValue })) {
                     ForEach(choices, id: \.self) { Text($0.rawValue).tag($0) }
-                }.fixedSize().controlSize(.small)
+                }.fixedSize().controlSize(.small).accessibilityIdentifier("sessions.resumeTerminal")
                 Button(busy ? "正在核对…" : "在终端恢复") {
                     busy = true
                     check = Task {
@@ -145,11 +106,11 @@ struct SessionActionsView: View {
                         if SessionTarget.shouldConfirm(state) { busy = false; confirm = true }
                         else { launch() }
                     }
-                }.buttonStyle(LumaButton(primary: true)).disabled(busy || !ready)
+                }.buttonStyle(LumaButton(primary: true)).disabled(busy || !ready).accessibilityIdentifier("sessions.resume")
             }
             if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
         }
-        .onAppear { choices = SessionTerminalChoice.allCases.filter { $0 == .terminal || NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil } }
+        .onAppear { choices = SessionTerminalChoice.installed }
         .onDisappear { check?.cancel(); export?.cancel() }
         .alert("在另一个终端恢复此会话？", isPresented: $confirm) {
             Button("取消", role: .cancel) {}
@@ -162,8 +123,12 @@ struct SessionActionsView: View {
     private func launch() {
         busy = true
         Task {
-            let ok = await choice.launch(target, directory: directory)
-            status = ok ? "恢复命令已交给终端。" : "无法启动所选终端，可以从列表复制恢复命令。"
+            let terminal = choice
+            do {
+                let selected = target, cwd = directory
+                try await terminal.launch { try SessionResumeScript.create(target: selected, directory: cwd) }
+                status = "已交给 " + terminal.rawValue + "。如终端提示打开恢复脚本，请确认后继续。"
+            } catch { status = "无法交给 " + terminal.rawValue + "：" + error.localizedDescription }
             busy = false
         }
     }

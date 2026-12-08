@@ -20,10 +20,15 @@ enum DefaultClientFailure: LocalizedError {
 /// token rotation, project policy and history for the directory supplied on each new invocation.
 struct DefaultClientSwitch {
     enum Client: String, CaseIterable { case codex, claude, opencode }
-    enum ShellFile: String, CaseIterable { case zsh = ".zshrc", bashLogin = ".bash_profile", bash = ".bashrc" }
+    enum ShellFile: String, CaseIterable {
+        case zsh = ".zshrc", bashLogin = ".bash_profile", bash = ".bashrc", fish = ".config/fish/config.fish"
+        var title: String { self == .fish ? "Fish · config.fish" : rawValue }
+    }
     struct Choice: Equatable { var current: UUID?; var previous: UUID? }
     let home: URL
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    let environmentConfigHome: String?
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+         environment: [String: String] = ProcessInfo.processInfo.environment) {
         // Keep paths in the launchers stable across restarts, including /tmp ↔ /private/tmp.
         func canonical(_ url: URL) -> URL {
             if let path = realpath(url.path,nil) {
@@ -35,16 +40,33 @@ struct DefaultClientSwitch {
             return canonical(parent).appendingPathComponent(url.lastPathComponent,isDirectory:true)
         }
         self.home = canonical(home)
+        if let path = environment["XDG_CONFIG_HOME"], path.hasPrefix(home.path + "/") {
+            environmentConfigHome = self.home.path + String(path.dropFirst(home.path.count))
+        } else {
+            environmentConfigHome = environment["XDG_CONFIG_HOME"]
+        }
     }
     var root: URL { home.appendingPathComponent("Library/Application Support/Luma/ClientDefaults") }
     var profiles: URL { root.deletingLastPathComponent().appendingPathComponent("QuotaProfiles") }
     var bin: URL { root.appendingPathComponent("bin") }
     func profile(_ id: UUID) -> URL { profiles.appendingPathComponent(id.uuidString.lowercased()) }
     static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-    var pathLine: String { "export PATH=" + Self.quote(bin.path) + ":\"$PATH\"" }
-    private var block: String {
-        "\n# >>> Luma CLI defaults >>>\ncase \":$PATH:\" in\n  *" + Self.quote(":" + bin.path + ":") +
-        "*) ;;\n  *) " + pathLine + " ;;\nesac\n# <<< Luma CLI defaults <<<\n"
+    func pathLine(_ shell: ShellFile) -> String {
+        if shell == .fish {
+            let escaped = bin.path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+            return "fish_add_path --path --move '" + escaped + "'"
+        }
+        return "export PATH=" + Self.quote(bin.path) + ":\"$PATH\""
+    }
+    private func block(_ shell: ShellFile) -> String {
+        let command: String
+        if shell == .fish {
+            command = "if status is-interactive\n    " + pathLine(shell) + "\nend"
+        } else {
+            command = "case \":$PATH:\" in\n  *" + Self.quote(":" + bin.path + ":") +
+                "*) ;;\n  *) " + pathLine(shell) + " ;;\nesac"
+        }
+        return "\n# >>> Luma CLI defaults >>>\n" + command + "\n# <<< Luma CLI defaults <<<\n"
     }
 
     /// Read only regular, owned files. Never follow a last-component symlink or open a FIFO.
@@ -113,6 +135,9 @@ struct DefaultClientSwitch {
         return try action()
     }
     func startupFile(_ shell: ShellFile) -> URL {
+        if shell == .fish, let setting = environmentConfigHome, setting.hasPrefix("/") {
+            return URL(fileURLWithPath: setting, isDirectory: true).appendingPathComponent("fish/config.fish")
+        }
         if shell == .bashLogin {
             for name in [".bash_profile", ".bash_login", ".profile"] {
                 let url = home.appendingPathComponent(name)
@@ -122,10 +147,35 @@ struct DefaultClientSwitch {
         }
         return home.appendingPathComponent(shell.rawValue)
     }
+    // Fish keeps its startup file below a configurable directory. Check each parent
+    // before opening the file so a dotfiles symlink cannot redirect an edit outside home.
+    private func hasStartupDirectory(_ file: URL, create: Bool) throws -> Bool {
+        let parent = file.deletingLastPathComponent()
+        if parent.path == home.path { return true }
+        guard parent.path.hasPrefix(home.path + "/"), !parent.pathComponents.contains(".."), !parent.pathComponents.contains(".") else {
+            throw DefaultClientFailure.unsafe
+        }
+        var folder = home
+        for name in parent.pathComponents.dropFirst(home.pathComponents.count) {
+            folder.appendPathComponent(name)
+            var info = stat()
+            if lstat(folder.path, &info) < 0 {
+                guard errno == ENOENT else { throw DefaultClientFailure.unsafe }
+                guard create else { return false }
+                if mkdir(folder.path, 0o700) != 0, errno != EEXIST { throw DefaultClientFailure.unsafe }
+                guard lstat(folder.path, &info) == 0 else { throw DefaultClientFailure.unsafe }
+            }
+            guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(), info.st_mode & 0o022 == 0 else {
+                throw DefaultClientFailure.unsafe
+            }
+        }
+        return true
+    }
     private var originMarker: Data { Data("# Luma created this shell file.\n".utf8) }
     func hasHook(_ shell: ShellFile) throws -> Bool {
-        guard let data = try contents(startupFile(shell)) else { return false }
-        return data.range(of: Data(block.utf8)) != nil
+        let file = startupFile(shell)
+        guard try hasStartupDirectory(file, create: false), let data = try contents(file) else { return false }
+        return data.range(of: Data(block(shell).utf8)) != nil
     }
     private func removeCreatedFile(_ file: URL, expected: Data) throws {
         let saved = file.deletingLastPathComponent().appendingPathComponent(".luma-default-" + UUID().uuidString)
@@ -140,9 +190,10 @@ struct DefaultClientSwitch {
         try locked {
             if enabled { try ensureLaunchers() }
             let file = startupFile(shell)
+            guard try hasStartupDirectory(file, create: enabled) else { return }
             let original = try contents(file)
             var data = original ?? Data()
-            let blockData = Data(block.utf8)
+            let blockData = Data(block(shell).utf8)
             if let range = data.range(of: blockData) {
                 guard !enabled else { return }
                 data.removeSubrange(range)
@@ -191,6 +242,12 @@ struct DefaultClientSwitch {
             guard !binary.contains("\n") else { throw DefaultClientFailure.unsafe }
             let data = [id?.uuidString.lowercased() ?? "-", expected.current?.uuidString.lowercased() ?? "-", binary].joined(separator:"\n") + "\n"
             try replace(url, expected:old, with:Data(data.utf8))
+        }
+    }
+    func automationExecutable(_ client: Client) throws -> URL {
+        try locked {
+            try ensureLaunchers()
+            return bin.appendingPathComponent(client.rawValue)
         }
     }
     private func ensureLaunchers() throws {

@@ -13,6 +13,9 @@ struct CloudTrashView: View {
     #endif
     @State private var selected = Set<String>()
     @State private var plan: Plan?
+    @State private var probe = UUID()
+    @State private var probeOwner: CloudTrashIdentity?
+    @State private var confirmProbe = false
     @State private var historyLimit = 12
     private struct Plan: Identifiable {
         let id = UUID()
@@ -126,6 +129,23 @@ struct CloudTrashView: View {
                 Label(owner.title,systemImage:"person.crop.circle").font(.headline)
                 Text(owner.provider.rawValue).foregroundStyle(.secondary); Spacer()
                 Link("官网回收站",destination:owner.trashURL)
+                if owner.supportsRestore {
+                    Button("验证恢复能力…") {
+                        probe = UUID(); probeOwner = owner; confirmProbe = true
+                    }.disabled(store.busy)
+                    .alert("验证此账号的云盘回收与恢复？", isPresented: $confirmProbe) {
+                        Button("取消", role: .cancel) {}
+                        Button("创建测试文件并验证") {
+                            let id = probe
+                            guard let expected = probeOwner else { return }
+                            store.run(errorContext: "请核对此测试文件：" + CloudTrashClient.probeName(id) + "。") {
+                                try await store.verifyRecovery(probe: id, expected: expected)
+                            }
+                        }
+                    } message: {
+                        Text(owner.title + " 的云盘根目录将新建一个空文件，回收后恢复，并保留在原位。\n" + CloudTrashClient.probeName(probe))
+                    }
+                }
                 Button("断开") { selected.removeAll(); store.disconnect() }.disabled(store.busy)
             }
             HStack {

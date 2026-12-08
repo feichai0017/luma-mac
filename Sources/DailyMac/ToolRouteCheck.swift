@@ -19,13 +19,28 @@ enum ToolRouteCheck {
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
         app.accessibilitySetValue(true, forAttribute:NSAccessibility.Attribute(rawValue:"AXEnhancedUserInterface"))
+        let fixtureID = UUID().uuidString
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("luma-navigation-" + fixtureID)
+        let fixturePaths = [".claude/cache", "Library/Caches/pip"]
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        do {
+            for path in fixturePaths {
+                let folder = fixture.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data(repeating: 1, count: 8192).write(to: folder.appendingPathComponent("sample"))
+            }
+        } catch { return false }
+        let engine = MacEngine(home: fixture)
+        let suite = "org.lumaworkbench.NavigationCheck." + fixtureID
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
         let navigation = ToolLibraryNavigation()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1110,height:740),
                               styleMask:[.titled,.closable,.resizable], backing:.buffered, defer:false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView:RootView(initialPage:.tools,engine:MacEngine(),
+        window.contentView = NSHostingView(rootView:RootView(initialPage:.tools,engine:engine,
             previewLedger:UsageLedger(home:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), environment:[:]),
-            toolNavigation:navigation).preferredColorScheme(.dark))
+            toolNavigation:navigation).defaultAppStorage(defaults).preferredColorScheme(.dark))
         window.orderFront(nil)
         defer { window.close() }
         func waitFor(_ predicate: () -> Bool) -> Bool {
@@ -57,6 +72,15 @@ enum ToolRouteCheck {
         }
         func click(_ identifier: String) -> Bool {
             control(identifier)?.accessibilityPerformPress?() == true
+        }
+        func sendHistoryKey(forward: Bool) {
+            let key = forward ? "\u{f703}" : "\u{f702}"
+            let flags: NSEvent.ModifierFlags = [.command, .option, .numericPad, .function]
+            if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: forward ? 124 : 123) {
+                app.sendEvent(event)
+            }
         }
         guard let url = URL(string:"luma-workbench-tool://duplicates"), let route = ToolEntry.route(url),
               ["https://duplicates", "luma-workbench-tool://unknown", "luma-workbench-tool://someone@duplicates",
@@ -101,6 +125,29 @@ enum ToolRouteCheck {
                   reading.responds(to:NSSelectorFromString("accessibilityValue")) else { return false }
             return (reading.value(forKey:"accessibilityValue") as? String)?.hasPrefix("已用空间") == true
         }) else { return fail("Choosing used space did not update the disk reading") }
+        defaults.set("care,storage,accounts", forKey: "workspace.overview.shortcuts")
+        guard waitFor({ control("overview.shortcut.care") != nil && control("overview.shortcut.accounts") != nil }) else {
+            return fail("Saved shortcuts were not restored from isolated preferences")
+        }
+        defaults.removeObject(forKey: "workspace.overview.shortcuts")
+        guard waitFor({ control("overview.shortcut.growth") != nil }) else { return fail("Default shortcuts did not return") }
+        window.makeKeyAndOrderFront(nil)
+        sendHistoryKey(forward: false)
+        guard waitFor({ control(choose) != nil }) else { return fail("Option-Command-Left did not go back") }
+        sendHistoryKey(forward: true)
+        guard waitFor({ control("overview.disk.mode") != nil }) else { return fail("Option-Command-Right did not go forward") }
+        guard control("overview.shortcuts.edit") != nil,
+              click("workspace.back"), waitFor({ navigation.route == route && control(choose) != nil }),
+              click("workspace.forward"), waitFor({ control("overview.disk.mode") != nil }),
+              click("workspace.storage") else { return fail("Workspace history did not restore the tool and overview") }
+        engine.startScan()
+        let agentRow = "storage.inspect." + fixturePaths[0]
+        let developerRow = "storage.inspect." + fixturePaths[1]
+        guard waitFor({ !engine.isScanning && control(agentRow) != nil && control(developerRow) != nil }),
+              click("storage.mix.agents"), waitFor({ control(agentRow) != nil && control(developerRow) == nil }),
+              click("storage.mix.developer"), waitFor({ control(agentRow) == nil && control(developerRow) != nil }),
+              click("storage.mix.developer"), waitFor({ control(agentRow) != nil && control(developerRow) != nil }),
+              click("workspace.overview") else { return fail("The storage mix did not filter and reset real scan results") }
         for (page, target) in [("growth", "growth.addProject"), ("recovery", "recovery.refresh"), ("projectCosts", "projectCosts.refresh")] {
             let shortcut = "overview.shortcut." + page
             guard waitFor({ control(shortcut) != nil }), click(shortcut), waitFor({ control(target) != nil }),
@@ -108,6 +155,8 @@ enum ToolRouteCheck {
                 return fail("The overview could not open workspace " + page)
             }
         }
+        NotificationCenter.default.post(name: .lumaOpenTool, object: "activity")
+        guard waitFor({ control("activity.refresh") != nil }) else { return fail("Activity timeline did not load") }
         NotificationCenter.default.post(name: .lumaOpenTool, object: "folder-space")
         guard waitFor({ control("folderSpace.choose") != nil }) else { return fail("The folder breakdown did not load") }
         NotificationCenter.default.post(name: .lumaOpenTool, object: "desktop-rollback")
@@ -131,7 +180,7 @@ enum ToolRouteCheck {
         guard waitFor({ control(match) != nil }), click(match), waitFor({
             window.sheets.isEmpty && navigation.route == route && control(choose) != nil
         }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
-        print("PASS: full-history search, default accounts, Desktop recovery, disk breakdown, project shortcuts, catalog and search opened the real duplicate finder in one window, Back preserved filters, and the disk view switched to used capacity")
+        print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search and route restoration")
         return true
     }
 }
