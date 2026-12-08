@@ -269,6 +269,13 @@ enum AgentToolCatalog {
         return current
     }
 
+    static func configSnapshot(root: URL, relativePath: String) throws -> Data? {
+        guard let directory = try parent(root, relativePath, create: false) else { return nil }
+        return try withExtendedLifetime(directory) {
+            try regularFile(at: directory.fileDescriptor, name: (relativePath as NSString).lastPathComponent)
+        }
+    }
+
     static func apply(_ change: Change) throws {
         guard let directory = try parent(change.root, change.path, create: !change.remove) else { throw CatalogFailure("目标目录不存在。") }
         let fd = directory.fileDescriptor, filename = (change.path as NSString).lastPathComponent

@@ -15,6 +15,7 @@ struct MacTool: Identifiable, Hashable {
 
 extension MacTool {
     static let all: [MacTool] = [
+        .init("agent-setup","Agent 自动接入","slider.horizontal.3","开发","检测已登录账号、配置 MCP 与本地模型，启动开源 Agent"),
         .init("activity","整理活动","clock.arrow.circlepath","维护","查看空间扫描、Agent 清理和云盘回收记录"),
         .init("desktop-rollback","Claude Desktop 配置回滚","clock.arrow.circlepath","开发","创建本机恢复点，核对变更并还原 Desktop 配置"),
         .init("folder-space","文件夹空间构成","chart.pie","存储","按类型查看磁盘占用，定位各类最大的文件"),
@@ -222,6 +223,7 @@ struct ToolLibrary: View {
             ScrollView {
                 Group {
                     switch tool.id {
+                    case "agent-setup": AgentSetupView()
                     case "activity": MaintenanceActivityView(openTool: navigation.follow)
                     case "desktop-rollback": ClaudeDesktopRestoreView(initiallyExpanded: true)
                     case "folder-space": FolderSpaceView()

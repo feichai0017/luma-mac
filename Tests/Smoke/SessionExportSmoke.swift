@@ -2,6 +2,43 @@ import Foundation
 import SQLite3
 
 @main struct SessionExportSmoke {
+    static func checkLocalModelResume(row: OpenCodeSession, home: URL, binary: URL) throws {
+        let profile = LocalOpenCodeProfile(endpoint: "http://127.0.0.1:11434", model: "fixture:small", major: 1)
+        try profile.save(home: home)
+        try profile.save(home: home)
+        let folder = profile.directory(home).appendingPathComponent("data")
+        let dbPath = folder.appendingPathComponent("opencode/opencode.db").path
+        let indexed = HistoryFiles.locations(home, [:], profiles: []).databases.map { historyPOSIXPath($0.path) }
+        guard indexed.contains(historyPOSIXPath(dbPath)) else { fatalError("Local profile not indexed: \(indexed) expected \(dbPath)") }
+        let stub = """
+        #!/bin/sh
+        if [ "$1" = --version ]; then echo '1.19.6'; exit 0; fi
+        /usr/bin/printf '%s\\n' "$XDG_DATA_HOME" "$OPENCODE_CONFIG_CONTENT" "$OPENAI_API_KEY" "$@"
+        """
+        try Data(stub.utf8).write(to: binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        let script = try SessionResumeScript.create(target: .openCode(row), directory: nil, temporary: home, home: home,
+                                                    historyFolder: folder)
+        let proc = Process(), pipe = Pipe()
+        proc.executableURL = script; proc.currentDirectoryURL = home
+        proc.environment = ["HOME":home.path, "ZDOTDIR":home.path, "PATH":"/usr/bin:/bin", "OPENAI_API_KEY":"foreign-fixture"]
+        proc.standardInput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice; proc.standardOutput = pipe
+        try proc.run()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 && !out.contains("foreign-fixture") && out.contains(folder.path) &&
+                out.contains("127.0.0.1:11434/v1") && out.hasSuffix("--model\nluma-ollama/fixture:small\n--session\n" + row.id + "\n") else {
+            fatalError("Local resume output: \(proc.terminationStatus) / \(out)")
+        }
+        let receipt = profile.directory(home).appendingPathComponent("model.json")
+        try Data(#"{"endpoint":"https://elsewhere.invalid","model":"wrong","major":1}"#.utf8).write(to: receipt)
+        precondition(!HistoryFiles.locations(home, [:], profiles: []).databases.contains { historyPOSIXPath($0.path) == historyPOSIXPath(dbPath) })
+        do {
+            _ = try SessionResumeScript.create(target: .openCode(row), directory: nil, temporary: home, home: home, historyFolder: folder)
+            preconditionFailure("accepted modified local session receipt")
+        } catch DefaultClientFailure.changed {}
+    }
+
     @MainActor static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
         let fm = FileManager.default, now = Date()
@@ -88,6 +125,7 @@ import SQLite3
         for i in 0..<35 { sql("INSERT INTO part VALUES('p\(i)','ses_test','m',\(i),'{\"type\":\"text\",\"text\":\"open-\(i)\"}')") }
         sql("INSERT INTO part VALUES('broken','ses_test','m',200,'not-json')")
         let oc = try OpenCodeSessions.scan(home:root,environment:[:]).rows[0]
+        try checkLocalModelResume(row: oc, home: root, binary: bin.appendingPathComponent("opencode"))
         let recent = SessionTarget.recent(home:root,environment:[:])
         precondition(recent.rows.count == 4 && !recent.partial && recent.rows.contains { $0.id == SessionTarget.openCode(oc).id })
         let known = try SessionLibrary.recordedDirectory(claude, home:root)

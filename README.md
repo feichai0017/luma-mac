@@ -4,6 +4,21 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 栖光是面向 macOS 的开源日常管家。单击菜单栏的四角星即可查看 CPU、内存、可用磁盘、电量、网络和 Agent 用量，也可以直接扫描空间或打开文件夹空间构成。关闭主窗口后四角星继续可用。在面板右下角点「退出栖光」可退出进程，左下角可选择登录时启动。
 
+## 让本机 Agent 自动接入
+
+打开侧栏「Agent 接入 → 自动接入」，也可以按 ⌘K 搜索「Agent 自动接入」。
+
+| 我想做什么 | 在栖光里怎么操作 |
+| --- | --- |
+| 复用已登录的账号 | 在「账号」点「检测并接入已登录账号」。栖光向 Codex、Claude Code 和 OpenCode 查询状态，将已确认的登录登记到「账户与配额」。再次检测会更新原有记录。需要登录时点「官方登录…」，在客户端完成授权后回到栖光。 |
+| 让几个客户端都能查磁盘、用量和项目成本 | 在「MCP 工具」勾选所需的 Codex、Claude Code、OpenCode 或 Gemini CLI，点「接入所选客户端」，再重新打开它们。每行显示配置路径和登记结果，之后可以单独撤销。 |
+| 用开源 Agent 跑本地模型 | 先启动 Ollama 并准备一个本地对话模型。若缺少 OpenCode 或 Aider，可在「本地模型」展开「安装开源客户端」并通过 Homebrew 安装所选工具。选择模型和客户端，点「选择项目并启动…」。栖光会在所选目录打开终端，把这次会话的模型请求发到本机 Ollama。 |
+| 从 DeepSeek Harness 使用栖光 | 安装 Harness 后，在「DeepSeek Harness」点「配置并启动 Harness」。栖光调用 `dsh web`，为这次 Web 会话加载七个只读工具。账号和模型在 Harness 中选择，在启动它的终端按 Ctrl-C 可结束服务。 |
+
+Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的登录检查提供身份信息，配额由独立档案的会话状态栏提供。OpenCode 2.x 可逐个登记服务商连接，1.x 会登记一条本机状态，并显示已保存登录的数量。已安装的 Gemini CLI 和 Antigravity 也可从「账号」打开官方登录，两者的配额授权在「账户与配额」单独完成。[账号接入与配额来源](docs/accounts.md)
+
+<img src="docs/agent-setup.jpg" alt="栖光的 Agent 自动接入页面，包含账号、MCP 工具、本地模型和 DeepSeek Harness 四个入口" width="950">
+
 ## 桌面导航与整理活动
 
 点总览的「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
@@ -48,7 +63,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.8.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.9.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -65,7 +80,7 @@ brew install --cask feichai0017/luma-mac/luma-mac
 
 ## 从 Agent 使用栖光
 
-在「Agent 接入」选择客户端并复制配置，或直接运行本地命令。Cask 安装提供命令 `luma-mac-cli`，源码 Formula 提供 `luma-mac`。MCP 仅通过标准输入输出通信，每次由客户端启动一个本机进程。
+在「Agent 接入 → 自动接入 → MCP 工具」选择客户端，即可登记下列查询。需要自订配置时也可以打开「MCP 配置」查看示例，或直接运行本地命令。Cask 安装提供命令 `luma-mac-cli`，源码 Formula 提供 `luma-mac`。MCP 仅通过标准输入输出通信，每次由客户端启动一个本机进程。
 
 ```sh
 luma-mac-cli toolbox --help

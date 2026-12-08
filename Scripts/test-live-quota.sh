@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-swiftc -module-cache-path "$scratch/modules" Sources/DailyMac/{AgentQuotaReport,LiveQuota,QuotaProfile,AccountSources,AccountBook,AccountMonitor}.swift \
+swiftc -module-cache-path "$scratch/modules" Sources/DailyMac/{OpenCodeVersion,AccountAutoSetup,DefaultClientSwitch,DefaultClientIdentity,AgentQuotaReport,LiveQuota,QuotaProfile,AccountSources,AccountBook,AccountMonitor}.swift \
     Sources/DailyMac/{ProviderUsage,CursorQuotaSession}.swift \
     Tests/Smoke/{ProviderUsageCases,LiveQuotaSmoke}.swift -o "$scratch/test"
 "$scratch/test"

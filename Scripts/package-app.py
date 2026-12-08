@@ -66,8 +66,8 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
         "CFBundleDevelopmentRegion": "zh_CN", "CFBundleDisplayName": "栖光",
         "CFBundleName": "Luma", "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Luma",
         "CFBundleIconFile": "Luma", "CFBundlePackageType": "APPL",
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "10",
-        "CFBundleShortVersionString": "0.8.0", "LSMinimumSystemVersion": "14.0",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "11",
+        "CFBundleShortVersionString": "0.9.0", "LSMinimumSystemVersion": "14.0",
         "CFBundleURLTypes": [{
             "CFBundleURLName": bundle_id + ".navigation",
             "CFBundleURLSchemes": ["luma-workbench-tool"],

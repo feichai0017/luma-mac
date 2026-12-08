@@ -11,44 +11,6 @@ extension DefaultClientSwitch {
         var id: String { provider + "/" + key }
     }
 
-    /// Read a bounded, noninteractive CLI response. Retain stdout only and never pass credentials as arguments.
-    static func inspect(_ binary: URL, _ arguments: [String], env: [String:String], cwd: URL, seconds: Double = 12) throws -> Data {
-        let process = Process(), pipe = Pipe()
-        process.executableURL = binary; process.arguments = arguments
-        process.currentDirectoryURL = cwd; process.environment = env
-        process.standardInput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
-        process.standardOutput = pipe
-        try process.run()
-        defer {
-            if process.isRunning { process.terminate() }
-            try? pipe.fileHandleForReading.close()
-        }
-        let deadline = ProcessInfo.processInfo.systemUptime + seconds
-        var out = Data(), buffer = [UInt8](repeating:0, count:8192)
-        let fd = pipe.fileHandleForReading.fileDescriptor
-        while ProcessInfo.processInfo.systemUptime < deadline {
-            try Task.checkCancellation()
-            var events = pollfd(fd:fd, events:Int16(POLLIN), revents:0)
-            let status = poll(&events,1,120)
-            if status == 0 || (status < 0 && errno == EINTR) { continue }
-            guard status > 0 else { throw DefaultClientFailure.unavailable }
-            let count = Darwin.read(fd,&buffer,buffer.count)
-            if count == 0 {
-                // A process can close stdout before exiting.
-                while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
-                    try Task.checkCancellation(); Thread.sleep(forTimeInterval:0.025)
-                }
-                guard !process.isRunning else { throw DefaultClientFailure.timeout }
-                guard process.terminationStatus == 0 else { throw DefaultClientFailure.login }
-                return out
-            }
-            if count < 0 && errno == EINTR { continue }
-            guard count > 0, out.count + count <= 256 * 1024 else { throw DefaultClientFailure.unavailable }
-            out.append(contentsOf:buffer.prefix(count))
-        }
-        throw DefaultClientFailure.timeout
-    }
-
     func identity(_ client: Client, id: UUID) throws -> Identity {
         let path = try executable(client), folder = try ensureProfile(id)
         switch client {
@@ -89,7 +51,7 @@ extension DefaultClientSwitch {
     }
     func nativeAccounts() throws -> [NativeAccount] {
         let file = try executable(.opencode)
-        let raw = try Self.inspect(file,["auth","list","--format","json"],env:nativeEnvironment(),cwd:home)
+        let raw = try Self.inspect(file,["auth","list","--format","json","--standalone"],env:nativeEnvironment(),cwd:home)
         return try Self.nativeAccounts(raw)
     }
     static func nativeAccounts(_ raw: Data) throws -> [NativeAccount] {
@@ -113,7 +75,7 @@ extension DefaultClientSwitch {
             throw DefaultClientFailure.changed
         }
         let binary = try executable(.opencode)
-        _ = try Self.inspect(binary, ["auth","switch",selected.provider,selected.key],env:nativeEnvironment(),cwd:home)
+        _ = try Self.inspect(binary, ["auth","switch",selected.provider,selected.key,"--standalone"],env:nativeEnvironment(),cwd:home)
         let after = try nativeAccounts()
         guard after.contains(where: { $0.id == selected.id && $0.active }) else { throw DefaultClientFailure.unavailable }
         return after

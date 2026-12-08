@@ -1,5 +1,19 @@
 # 多账号配额
 
+## 自动接入已有登录
+
+在「Agent 接入」的「自动接入」中点「检测并接入已登录账号」。栖光在后台并行询问已安装的 Codex、Claude Code 和 OpenCode，已确认的记录进入「账户与配额」。再次检测会更新同一条记录，保留原有名称、选中账号和提醒设置。尚未登录时点对应的「官方登录」，完成授权后回到栖光会自动复核。
+
+| 客户端 | 自动登记的内容 |
+| --- | --- |
+| Codex | 使用官方 app-server 读取原有客户端档案的身份。ChatGPT 账号在服务端返回时附上配额窗口。API Key 登录显示客户端确认的登录方式。 |
+| Claude Code | 使用原生 `claude auth status` 读取身份，按邮箱和组织区分账号。该接口只报告登录状态。实时配额仍可从独立档案的会话状态栏读取。 |
+| OpenCode | 结构化账号列表可用时，按服务商及连接 ID 逐个登记。1.x 的列表仅返回已存服务商登录数，此时登记一条客户端状态。Go 套餐配额需要对应的 Go Key。 |
+
+栖光使用启动它时有效的 CODEX_HOME、CLAUDE_CONFIG_DIR、XDG_DATA_HOME、XDG_CONFIG_HOME 和 OPENCODE_DB；Finder 启动通常使用各客户端默认目录。终端自动切换、模型配置及网关可单独接入。取消连接只需在账号列表移除记录，原客户端登录继续可用。只有可验证的官方 CLI 来源会自动登记。供应商环境变量和浏览器登录凭证不参与扫描。[Codex app-server](https://github.com/openai/codex/tree/main/codex-rs/app-server) · [Claude CLI](https://code.claude.com/docs/en/cli-reference) · [OpenCode 官方命令](https://opencode.ai/docs/cli/commands/)
+
+## 独立账号与其他供应商
+
 在「账户与配额」中添加账号，选择数据源，为同一供应商的个人、工作账号分别命名。「刷新全部账号」同时最多查询三个账号。每张卡片显示最后一次成功观测；请求失败会显示原因并保留上次记录。可以按账号设置后台刷新周期或阈值通知。
 
 | 来源 | 读取内容 | 授权与时效 |
@@ -25,7 +39,7 @@ Codex 和 Claude 的 CLI 登录档案留在本机的栖光应用支持目录。�
 
 ## 普通终端的默认账号
 
-打开「账号与配额 → 默认客户端账号」。Codex 和 Claude Code 可以使用已在各自官方 CLI 登录的独立档案。先在对应的栖光账号中点「登录此档案」。OpenCode 1.x 在这个面板提供专属登录按钮。
+打开「账户与配额 → 默认客户端账号」。Codex 和 Claude Code 可以使用已在各自官方 CLI 登录的独立档案。先在对应的栖光账号中点「登录此档案」。OpenCode 1.x 在这个面板提供专属登录按钮。
 
 1. 选择客户端和终端启动文件，点「接入终端」。栖光向所选文件添加一个带标记的 PATH 段。macOS 默认 zsh 使用 `.zshrc`。选择 Bash 登录文件时沿用已有的 `.bash_profile`、`.bash_login` 或 `.profile`。Fish 3.2 及以上使用 `~/.config/fish/config.fish`，或应用环境中位于个人目录内的 `XDG_CONFIG_HOME/fish/config.fish`。Fish 仅在交互会话中调整 PATH。自定义 ZDOTDIR、以符号链接管理配置或使用其他 shell 时，可以手动接入。[Fish 启动配置](https://fishshell.com/docs/current/index.html#configuration)
 2. 首次接入后打开一个新终端。点工作或个人档案的「设为默认」，首次绑定时核对官方身份。从普通终端直接输入 `codex`、`claude` 或 `opencode` 即使用所选档案。在已接入的终端，之后每次启动都会读取新的选择。正在生成回复的进程继续使用它启动时的环境。

@@ -168,6 +168,13 @@ enum ToolRouteCheck {
                 return fail("Could not open " + entry + " in the original window")
             }
         }
+        guard click("workspace.accounts"), waitFor({ control("accounts.autoSetup") != nil }),
+              click("accounts.autoSetup"), waitFor({ control("setup.tab.accounts") != nil }),
+              click("setup.tab.harness"), waitFor({ control("setup.harness.panel") != nil }),
+              click("workspace.connect"), waitFor({ control("setup.tab.models") != nil }),
+              click("setup.tab.mcp"), visibleWindows() == originalWindows else {
+            return fail("Account onboarding, Harness and MCP did not open in the same window")
+        }
         window.makeKeyAndOrderFront(nil)
         guard click("workspace.search"), waitFor({ control("workspace.search.field") != nil }),
               let sheet = window.sheets.first,

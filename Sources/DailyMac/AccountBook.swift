@@ -57,6 +57,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     var name: String
     var provider: AccountProvider
     var source: AccountSource
+    var nativeBinding: String?
     var quotaScope: String?
     var plan: String = ""
     var manualPercent: Decimal?
@@ -87,7 +88,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
             if let manualPercent, manualPercent >= threshold { return "记录的使用率已达提醒值。" }
         case .factoryPersonal:
             if metricList.contains(where: { $0.kind == .spent && $0.unit == "FSC" && $0.value >= threshold }) { return "本月个人 Credits 用量已达到提醒值。" }
-        case .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits:
+        case .nativeLogin, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits:
             if metricList.contains(where:{ $0.kind == .percentage && $0.value >= threshold }) { return "最近记录的窗口使用率已达到提醒值。" }
         case .openAICost, .githubCredits:
             if metricList.contains(where: { $0.kind == .spent && $0.unit == thresholdUnit && $0.value >= threshold }) {
@@ -106,7 +107,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
         clean.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         clean.plan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.name.isEmpty, clean.name.count <= 80, clean.plan.count <= 120,
-              provider.sources.contains(source) else { throw AccountFailure.input }
+              (provider.sources.contains(source) || (source == .nativeLogin && [.codex, .claude, .opencode].contains(provider) && nativeBinding?.count == 64)) else { throw AccountFailure.input }
         clean.quotaScope = try ProviderUsage.validatedScope(quotaScope, for: source)
         if let manualPercent {
             guard !manualPercent.isNaN, (0...100).contains(manualPercent) else { throw AccountFailure.input }
@@ -191,11 +192,11 @@ struct AccountBookState: Codable {
         let previous = index.map { state.profiles[$0] }
         // A profile's API identity is immutable. Switching sources always creates a fresh credential slot.
         if let previous {
-            guard previous.source == profile.source, previous.provider == profile.provider else { throw AccountFailure.input }
+            guard previous.source == profile.source, previous.provider == profile.provider, previous.nativeBinding == profile.nativeBinding else { throw AccountFailure.input }
             profile.snapshot = previous.quotaScope == profile.quotaScope ? previous.snapshot : nil
         } else { profile.snapshot = nil }
         let key = credential.trimmingCharacters(in: .whitespacesAndNewlines)
-        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb {
+        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin {
             if key.isEmpty {
                 guard previous != nil else { throw AccountFailure.missingKey }
             } else {
@@ -220,6 +221,28 @@ struct AccountBookState: Codable {
         invalidate(profile.id)
     }
 
+    #if !LUMA_STORE
+    @discardableResult
+    func linkNative(_ readings: [AccountAutoSetup.Reading]) throws -> [UUID] {
+        var new = state
+        var linked: [UUID] = []
+        for reading in readings {
+            let index = new.profiles.firstIndex { $0.source == .nativeLogin && $0.provider == reading.provider && $0.nativeBinding == reading.binding }
+            var profile = index.map { new.profiles[$0] } ?? AccountProfile(name: reading.title, provider: reading.provider, source: .nativeLogin, nativeBinding: reading.binding)
+            profile.snapshot = reading.snapshot
+            profile.failedAttempts = nil
+            if let minutes = profile.refreshMinutes { profile.nextRefresh = now().addingTimeInterval(Double(minutes * 60)) }
+            profile = try profile.validated()
+            if let index { new.profiles[index] = profile } else { new.profiles.append(profile) }
+            if new.activeID == nil { new.activeID = profile.id }
+            linked.append(profile.id)
+        }
+        try persist(new)
+        linked.forEach(invalidate)
+        return linked
+    }
+    #endif
+
     func removeWithWebSession(_ id: UUID, erase: () async throws -> Void) async throws {
         guard removing.insert(id).inserted else { throw AccountFailure.persistence }
         defer { removing.remove(id) }
@@ -234,7 +257,7 @@ struct AccountBookState: Codable {
 
     func delete(_ id: UUID) throws {
         guard let profile = state.profiles.first(where: { $0.id == id }) else { return }
-        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb { try vault.remove(id) }
+        if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin { try vault.remove(id) }
         var new = state
         new.profiles.removeAll { $0.id == id }
         if new.activeID == id { new.activeID = new.profiles.first?.id }
@@ -277,6 +300,16 @@ struct AccountBookState: Codable {
                 let task = Task { try await CursorQuotaSession.read(profile.id, expected: profile.snapshot?.accountFingerprint, now: instant) }
                 cursorTasks[id] = task
                 snapshot = try await task.value
+            } else if profile.source == .nativeLogin {
+                #if LUMA_STORE
+                throw AccountFailure.input
+                #else
+                let readings = try await Task.detached(priority: .utility) {
+                    try AccountAutoSetup().observe(profile.provider)
+                }.value
+                guard let reading = readings.first(where: { $0.binding == profile.nativeBinding }) else { throw AccountFailure.wrongIdentity }
+                snapshot = reading.snapshot
+                #endif
             } else if profile.source.usesLocalProfile {
                 #if LUMA_STORE
                 throw AccountFailure.input

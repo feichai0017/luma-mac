@@ -3,7 +3,7 @@ import Foundation
 extension AccountSource {
     var usesLocalProfile: Bool { self == .codexLive || self == .claudeStatus }
     var reportsPercentage: Bool {
-        [.manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits].contains(self)
+        [.manual, .nativeLogin, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits].contains(self)
     }
 }
 

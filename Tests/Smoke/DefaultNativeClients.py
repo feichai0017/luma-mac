@@ -56,5 +56,63 @@ for n, account in enumerate(ids):
     status = json.loads(out)
     assert status["loggedIn"] == bool(n) and status["authMethod"] == ("api_key" if n else "none")
 
+# Test onboarding against the same disposable signed-in profiles. Codex must
+# follow the selected native backend, rather than forcing Luma's isolated mode.
+(folder/"config.toml").write_text('cli_auth_credentials_store="file"\n')
+for kind, config in [
+    ("codex", {"CODEX_HOME":str(folder)}), ("claude", {"CLAUDE_CONFIG_DIR":str(folder)}),
+    ("opencode", {"XDG_DATA_HOME":str(folder)}),
+]:
+    run([check,root,"native-probe",kind],config=config)
+print("PASS account onboarding read all three actual CLIs offline. No provider credential file was copied.")
 assert not (home/".codex/auth.json").exists() and not (home/"data/opencode/auth.json").exists()
 print("PASS actual Codex login status distinguished two offline API keys, actual OpenCode v1 auth list distinguished two provider stores, actual Claude auth status distinguished logged-out and offline API-key profiles. No live OAuth or inference.")
+
+# OpenCode 2.x uses an ephemeral local server even in standalone mode.
+# Provision two fictional connections through its own interactive prompt.
+if newer := os.environ.get("OPENCODE2_BIN"):
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+    import time
+
+    second = root / "OpenCode 2 Test Home"
+    binary = second / ".local/bin/opencode"
+    binary.parent.mkdir(parents=True, mode=0o700)
+    binary.symlink_to(Path(newer).resolve(strict=True))
+    loopback = (profile + '(allow network-bind (local ip "localhost:*"))'
+                '(allow network-inbound (local ip "localhost:*"))'
+                '(allow network-outbound (remote ip "localhost:*"))(allow network* (local unix-socket))')
+    clean = dict(HOME=str(second), CFFIXED_USER_HOME=str(second), TMPDIR=str(root), PATH=str(binary.parent)+":/usr/bin:/bin",
+                 XDG_CONFIG_HOME=str(second/"config"), XDG_DATA_HOME=str(second/"data"), XDG_CACHE_HOME=str(second/"cache"),
+                 XDG_STATE_HOME=str(second/"state"), OPENCODE_DISABLE_MODELS_FETCH="1")
+
+    for n in range(2):
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        cmd = ["/usr/bin/sandbox-exec", "-p", loopback, str(binary), "auth", "login", "openai", "--standalone", "--method", "key"]
+        with subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, env=clean, cwd=second) as process:
+            os.close(slave)
+            try:
+                pending = b""
+                sent = False
+                end = time.monotonic() + 20
+                while time.monotonic() < end and process.poll() is None:
+                    if select.select([master], [], [], 0.25)[0]:
+                        chunk = os.read(master, 4096)
+                        if not chunk:
+                            break
+                        pending = (pending + chunk)[-4096:]
+                        if not sent and b"API key" in pending:
+                            os.write(master, f"sk-luma-offline-fixture-{n}12345678901234567890123456789012345678\r".encode())
+                            sent = True
+                if process.wait(timeout=3) != 0 or not sent:
+                    raise AssertionError("Isolated OpenCode 2.x login did not finish")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                os.close(master)
+    command = ["/usr/bin/sandbox-exec", "-p", loopback, str(check), str(second), "native-opencode2"]
+    subprocess.run(command, cwd=second, env=clean, stdin=subprocess.DEVNULL, timeout=60, check=True)

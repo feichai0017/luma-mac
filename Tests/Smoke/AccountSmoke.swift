@@ -19,6 +19,7 @@ private actor TestGate {
     static func main() async throws {
         try await sources()
         try await profiles()
+        try nativeAccounts()
         try await monitor()
         try quotas()
         print("Account fixtures passed: four official API endpoints, errors, profile isolation, stale refresh, persisted selection, threshold crossings, opt-in refresh/backoff and local quota windows")

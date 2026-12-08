@@ -3,7 +3,7 @@ import SwiftUI
 
 struct AgentConnectView: View {
     @State private var client: ConnectClient = .codex
-    @State private var section = 0
+    @State private var section = 5
     @State private var endpoint = "https://api.openai.com/v1"
     @State private var model = ""
     @State private var envKey = "OPENAI_API_KEY"
@@ -22,9 +22,10 @@ struct AgentConnectView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             Picker("接入方式",selection:$section) {
-                Text("本机 MCP 工具").tag(0); Text("客户端模型配置").tag(1); Text("本地 API 网关").tag(2); Text("跨协议连接").tag(3); Text("CPA 订阅池").tag(4)
+                Text("自动接入").tag(5); Text("MCP 配置").tag(0); Text("客户端模型配置").tag(1); Text("本地 API 网关").tag(2); Text("跨协议连接").tag(3); Text("CPA 订阅池").tag(4)
             }.pickerStyle(.segmented).labelsHidden()
-            if section == 4 {
+            if section == 5 { AgentSetupView(showsTitle: false) }
+            else if section == 4 {
                 CPAConnectorView()
                 GatewayPeerTunnelView()
                 DisclosureGroup("Claude Desktop 第三方网关") { ClaudeDesktopSetupView() }

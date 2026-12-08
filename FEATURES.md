@@ -1,6 +1,6 @@
-# 栖光 0.8.0 功能对照
+# 栖光 0.9.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.8.0 桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.9.0（构建 11）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## 各产品覆盖到哪里
 
@@ -11,6 +11,18 @@
 | CleanMyMac 健康监控 | 菜单栏和「Mac 健康」显示空间、电池、可读取的蓝牙设备电量、热状态、内存压力、电池持续高耗电、挂载盘剩余空间及未响应应用，支持可选后台检查与通知。 | 设备须向 macOS 报告电量。应用响应检测依赖辅助功能权限并重复采样。[健康监控实现](Sources/DailyMac/SystemHealth.swift) |
 | AIUsage 账号与网关 | 多账号隔离配额、三客户端按请求切换、实际节点账本、CPA 官方包校验、升级、回滚和模型发现。Claude Desktop 可导出带模型排序、名称与 1M 选项的配置，备份旧配置并验证端点。 | 每个供应商及计划可返回的字段不同，Warp 第三方访问可能受限，缺少价格时保留空值。Desktop 导入和重启由官方应用完成。云端登录及订阅权限由所属账号决定。[账号数据源](docs/accounts.md) · [网关](docs/gateway-pool.md) · [Desktop](docs/claude-desktop-gateway.md) |
 | AIUsage 会话和工具 | 三客户端会话可按正文、工具参数、错误检索，从事件区分运行、等待和结束。工具目录支持项目级 MCP 和 Skill 的发现、审阅、登记及撤销。 | 缺少可识别信号的会话标为未知。MCP 在线登记支持 HTTPS Streamable HTTP。Skills.sh 可按词检索，支持的 GitHub 来源可固定提交、逐文件核验并登记。[来源与覆盖](docs/agent-artifacts.md) |
+
+### 0.9 的 Agent 自动接入
+
+从「Agent 接入 → 自动接入」进入，也可以在工具箱搜索「Agent 自动接入」。以下操作分别使用客户端的登录接口、用户配置或本次启动参数。
+
+| 想做的事 | 可以自动完成 | 需要用户完成或受版本影响的部分 |
+| --- | --- | --- |
+| 复用 Codex、Claude Code、OpenCode 登录 | 点击检测后，三者并行查询。相同身份再次检测会更新同一记录。Codex 订阅会读取可用的配额窗口，Claude Code 可按邮箱和组织区分。支持结构化输出的 OpenCode 按连接登记。 | 首次登录通过官方客户端完成。Codex 的 API Key 登录、部分 Claude 登录方式和 OpenCode 1.x 只返回本机状态。Claude 的会话配额、OpenCode Go 的订阅配额分别使用各自的数据源。[账号接入](docs/accounts.md) |
+| 在 Gemini CLI、Antigravity 登录 | 检出客户端后提供打开入口。 | 在客户端选择 Google 身份。需要配额时，在「账户与配额」完成独立授权。 |
+| 给多个客户端登记栖光 MCP | 可一次选中 Codex、Claude Code、OpenCode、Gemini CLI 中的多个，逐个登记并核对结果。用户配置中已有的其他工具和注释保留。栖光管理的条目可以单独撤销。 | 首次打开时初始选择为空。同名配置或外部修改会显示冲突。完成后重新打开客户端，按客户端的信任提示确认。 |
+| 给 OpenCode 或 Aider 选择本地模型 | 读取本机 Ollama 的模型列表，选择后复核模型身份和服务端报告的能力。在所选项目打开终端，OpenCode 使用独立档案，Aider 将主模型、编辑模型和辅助模型指向选中的模型。 | 需要启动本机 Ollama 并准备模型。「安装开源客户端」可通过本机 Homebrew 安装所选的 OpenCode 或 Aider。OpenCode 搭配支持工具调用的模型使用。 |
+| 在 DeepSeek Harness 中调用栖光 | 找到已安装的 `dsh` 后，以本次启动的补丁运行 Web 界面，监听本机回环地址，由 Harness 加载七个只读工具。 | 使用者在 Harness 中完成登录、选择模型，结束服务可在终端按 Ctrl-C。直接打开桌面客户端仍使用它自己的配置。 |
 
 ### 0.8 的日常操作
 
@@ -86,7 +98,7 @@
 
 ## AIUsage 与 Agent 功能
 
-| 功能 | 栖光 0.8 的可用范围 |
+| 功能 | 栖光 0.9 的可用范围 |
 | --- | --- |
 | 工具检测和项目产物 | Codex、Claude Code、Antigravity、DeepSeek Harness、OpenCode、Gemini CLI、Cursor、Copilot CLI、Kiro、Windsurf、Kimi、MiniMax、Warp、Droid 与 Aider。逐项显示来源、类型、磁盘分配量以及可回收状态。[规则与证据](docs/agent-artifacts.md) |
 | 工作区清理 | 可选项目范围，默认空选。只有明确登记的可重建缓存才提供废纸篓操作。再次检查活跃进程、近期写入、目录身份、符号链接及内部文件变化。Agent 工作树、历史和还原点仅列出。「项目中间产物」另按已选项目的构建目录及文件签名找出至少 64 MiB 的 ISO、tar 和压缩包，由用户逐项复核并移入废纸篓。 |
@@ -113,3 +125,7 @@
 
 
 0.8 的隔离回归验证了扫描中断与历史持久化、云盘测试文件身份和回收收据、指定项目的 MCP 与 CLI 成本输出、八种终端的调用协议和 Fish 配置撤销。Apple Terminal 与 Ghostty 已在这台 Mac 的实际窗口中运行恢复脚本，使用了断网的临时客户端。其余六种在本次机器上通过协议与参数测试。完整历史测试覆盖 1,517 份会话与六个独立档案。原生窗口交互检查了前进后退快捷键、三个首页入口的持久化、缓存筛选、整理活动及原有菜单栏路径。启动项监测在基线不变时复用摘要，测试中第二次检查读文件正文 0 字节。
+
+0.9 在隔离目录中用真实 Codex、Claude Code 和 OpenCode 1.19.6 验证了登录状态检测。OpenCode 2.4.5 另用两条合成连接验证了逐个登记、原生切换、读回和恢复。Codex、Claude Code、Gemini CLI 和 OpenCode 1.x、2.4.5 均能加载栖光的 MCP 登记。DeepSeek Harness 0.2.2-rc.5 通过 Web 会话的启动补丁完成 MCP 握手，实际取到了七个只读工具。
+
+Aider 0.86.2、OpenCode 1.19.6 和 2.4.5 均已对本机模拟的 Ollama 接口发出指定模型的请求。用 2.4.5 写入的会话已在栖光中完成全文检索、原文核对和恢复，并复用了原模型与会话 ID。该项验收覆盖客户端选模与请求路径，真实模型推理由用户安装的权重和运行环境决定。

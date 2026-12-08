@@ -9,8 +9,39 @@ enum HistoryOpenCode {
             var s = stat(); return lstat(path,&s) == 0 ? HistoryFiles.stamp(s) : "-"
         }.joined(separator:"|")
     }
+    // OpenCode 2 stores user text on messages and streamed assistant text in ordinal parts.
+    private struct Layout {
+        let modern: Bool
+        var sessions: String { modern ? "session_v2" : "session" }
+        var messages: String { modern ? "session_message" : "message" }
+        var parts: String { modern ? "session_part" : "part" }
+        static func available(_ source: OpenCodeDatabase) throws -> [Self] {
+            try source.statement("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('session_v2','session') ORDER BY name DESC") { stmt in
+                var layouts = [Self]()
+                while true {
+                    switch sqlite3_step(stmt) {
+                    case SQLITE_DONE:
+                        guard !layouts.isEmpty else { throw HistoryError.source }
+                        return layouts
+                    case SQLITE_ROW: layouts.append(Self(modern: HistorySQL.text(stmt,0) == "session_v2"))
+                    default: throw HistoryError.source
+                    }
+                }
+            }
+        }
+        static func containing(_ session: String, in source: OpenCodeDatabase) throws -> Self {
+            for layout in try available(source) {
+                let found = try source.statement("SELECT 1 FROM " + layout.sessions + " WHERE id=?") { stmt in
+                    guard sqlite3_bind_text(stmt,1,session,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK else { throw HistoryError.source }
+                    return sqlite3_step(stmt) == SQLITE_ROW
+                }
+                if found { return layout }
+            }
+            throw HistoryError.changed
+        }
+    }
     static func collect(url:URL,db:HistorySQL,progress:inout HistoryProgress) throws {
-        let stamp = url.path + "|" + fileStamp(url)
+        let stamp = "opencode-layout-2|" + url.path + "|" + fileStamp(url)
         let prefix = namespace(url), key = prefix
         if try db.rows("SELECT value FROM state WHERE key=?", [.text(key)],map:{ HistorySQL.text($0,0) }).first == stamp { return }
         let source:OpenCodeDatabase
@@ -24,60 +55,13 @@ enum HistoryOpenCode {
         }
         guard sqlite3_exec(source.handle,"BEGIN",nil,nil,nil) == SQLITE_OK else { throw HistoryError.source }
         defer { sqlite3_exec(source.handle,"ROLLBACK",nil,nil,nil) }
-        func hasClock(_ table:String) throws -> Bool {
-            try source.statement("PRAGMA table_info(" + table + ")") { stmt in
-                while sqlite3_step(stmt) == SQLITE_ROW {
-                    if HistorySQL.text(stmt,1) == "time_updated" { return true }
-                }
-                return false
-            }
-        }
-        let dated = try hasClock("part") && hasClock("message")
-        // OpenCode updates part timestamps during streaming, sometimes without touching
-        // session.time_updated. Counts also capture deleted or newly added rows.
-        let columns = dated ? """
-            ,COALESCE(p.n,0),COALESCE(p.latest,0),COALESCE(m.n,0),COALESCE(m.latest,0)
-            """ : ""
-        let joins = dated ? """
-            LEFT JOIN (SELECT session_id,COUNT(*) n,MAX(time_updated) latest FROM part GROUP BY session_id) p ON p.session_id=s.id
-            LEFT JOIN (SELECT session_id,COUNT(*) n,MAX(time_updated) latest FROM message GROUP BY session_id) m ON m.session_id=s.id
-            """ : ""
         var sourceStat = stat()
         guard lstat(url.path,&sourceStat) == 0 else { throw HistoryError.source }
         let sourceIdentity = HistoryFiles.identity(sourceStat)
         var seen = Set<String>()
-        let query = "SELECT s.id,s.title,s.directory,s.time_updated,s.time_archived IS NOT NULL " + columns + " FROM session s " + joins
-        try source.statement(query) { stmt in
-            while true {
-                try Task.checkCancellation()
-                let result = sqlite3_step(stmt)
-                if result == SQLITE_DONE { break }
-                guard result == SQLITE_ROW else { throw HistoryError.source }
-                let id = HistorySQL.text(stmt,0), docKey = prefix + id
-                guard !id.isEmpty else { progress.skipped += 1; continue }
-                let modified = sqlite3_column_int64(stmt,3)
-                let title = HistorySQL.text(stmt,1), project = usageDirectory(HistorySQL.text(stmt,2)) ?? ""
-                let archived = sqlite3_column_int(stmt,4) != 0
-                let signature = dated ? ([sourceIdentity,String(modified),String(archived),url.path,title,project] + (5...8).map { String(sqlite3_column_int64(stmt,Int32($0))) }).joined(separator:"\u{1f}") : stamp
-                let old = try db.rows("SELECT stamp FROM docs WHERE key=?",[.text(docKey)]) { HistorySQL.text($0,0) }.first
-                if old != signature {
-                    var doc = HistoryDoc(key:docKey,source:"OpenCode",session:id,title:title.isEmpty ? id : title,project:project,
-                                         archived:archived,modified:Double(modified)/1000,stamp:signature)
-                    try db.transaction {
-                        try db.write("DELETE FROM docs WHERE key=?",[.text(docKey)])
-                        try SessionHistoryStore.save(doc,db:db)
-                        try db.prepare(SessionHistoryStore.insert) { insert in
-                            try stream(id:id,in:source) { locator,field,body in
-                                guard let field, let body else { doc.skipped += 1; return }
-                                try SessionHistoryStore.index(body,doc:docKey,locator:locator,field:field,using:insert,db:db)
-                            }
-                        }
-                        try SessionHistoryStore.save(doc,db:db)
-                        try SessionHistoryStore.indexMetadata(doc,db:db)
-                    }
-                }
-                seen.insert(docKey)
-            }
+        for layout in try Layout.available(source) {
+            try collectSessions(layout:layout,source:source,db:db,prefix:prefix,url:url,stamp:stamp,
+                                sourceIdentity:sourceIdentity,progress:&progress,seen:&seen)
         }
         let existing = try db.rows("SELECT key FROM docs WHERE substr(key,1,length(?))=?", [.text(prefix),.text(prefix)]) { HistorySQL.text($0,0) }
         try db.transaction {
@@ -86,20 +70,77 @@ enum HistoryOpenCode {
         }
     }
 
+    private static func collectSessions(layout: Layout,source:OpenCodeDatabase,db:HistorySQL,prefix:String,url:URL,stamp:String,
+                                        sourceIdentity:String,progress:inout HistoryProgress,seen:inout Set<String>) throws {
+        func hasClock(_ table:String) throws -> Bool {
+            try source.statement("PRAGMA table_info(" + table + ")") { stmt in
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    if HistorySQL.text(stmt,1) == "time_updated" { return true }
+                }
+                return false
+            }
+        }
+        let dated = try hasClock(layout.parts) && hasClock(layout.messages)
+        // OpenCode updates part timestamps during streaming, sometimes without touching
+        // session.time_updated. Counts also capture deleted or newly added rows.
+        let columns = dated ? """
+            ,COALESCE(p.n,0),COALESCE(p.latest,0),COALESCE(m.n,0),COALESCE(m.latest,0)
+            """ : ""
+        let joins = dated ? """
+            LEFT JOIN (SELECT session_id,COUNT(*) n,MAX(time_updated) latest FROM \(layout.parts) GROUP BY session_id) p ON p.session_id=s.id
+            LEFT JOIN (SELECT session_id,COUNT(*) n,MAX(time_updated) latest FROM \(layout.messages) GROUP BY session_id) m ON m.session_id=s.id
+            """ : ""
+        let query = "SELECT s.id,s.title,s.directory,s.time_updated,s.time_archived IS NOT NULL " + columns + " FROM " + layout.sessions + " s " + joins
+        try source.statement(query) { stmt in
+            while true {
+                try Task.checkCancellation()
+                let result = sqlite3_step(stmt)
+                if result == SQLITE_DONE { break }
+                guard result == SQLITE_ROW else { throw HistoryError.source }
+                let id = HistorySQL.text(stmt,0), docKey = prefix + id
+                guard !id.isEmpty else { progress.skipped += 1; continue }
+                if !seen.insert(docKey).inserted { continue }
+                let modified = sqlite3_column_int64(stmt,3)
+                let title = HistorySQL.text(stmt,1), project = usageDirectory(HistorySQL.text(stmt,2)) ?? ""
+                let archived = sqlite3_column_int(stmt,4) != 0
+                let signature = dated ? ([sourceIdentity,layout.sessions,String(modified),String(archived),url.path,title,project] + (5...8).map { String(sqlite3_column_int64(stmt,Int32($0))) }).joined(separator:"\u{1f}") : stamp
+                let old = try db.rows("SELECT stamp FROM docs WHERE key=?",[.text(docKey)]) { HistorySQL.text($0,0) }.first
+                if old != signature {
+                    var doc = HistoryDoc(key:docKey,source:"OpenCode",session:id,title:title.isEmpty ? id : title,project:project,
+                                         archived:archived,modified:Double(modified)/1000,stamp:signature)
+                    try db.transaction {
+                        try db.write("DELETE FROM docs WHERE key=?",[.text(docKey)])
+                        try SessionHistoryStore.save(doc,db:db)
+                        try db.prepare(SessionHistoryStore.insert) { insert in
+                            try stream(id:id,in:source,layout:layout) { locator,field,body in
+                                guard let field, let body else { doc.skipped += 1; return }
+                                try SessionHistoryStore.index(body,doc:docKey,locator:locator,field:field,using:insert,db:db)
+                            }
+                        }
+                        try SessionHistoryStore.save(doc,db:db)
+                        try SessionHistoryStore.indexMetadata(doc,db:db)
+                    }
+                }
+            }
+        }
+    }
+
     // Keep each record addressed by the source's immutable ID. Never page the
     // entire archive with OFFSET; sqlite3_step streams source rows individually.
-    private static func stream(id:String, locator:String? = nil, in db:OpenCodeDatabase,
+    private static func stream(id:String, locator:String? = nil, in db:OpenCodeDatabase, layout:Layout,
                                consume:(String,String?,String?) throws -> Void) throws {
+        let partKey = layout.modern ? "p.message_id || '#' || p.ordinal" : "p.id"
+        let role = layout.modern ? "m.type" : "CASE WHEN json_valid(m.data) THEN json_extract(m.data,'$.role') END"
         let part = """
-            SELECT p.id, CASE WHEN length(CAST(p.data AS BLOB))<=16777216 THEN p.data END,
-                CASE WHEN json_valid(m.data) THEN json_extract(m.data,'$.role') END
-            FROM part p JOIN message m ON m.id=p.message_id AND m.session_id=p.session_id
+            SELECT \(partKey), CASE WHEN length(CAST(p.data AS BLOB))<=16777216 THEN p.data END, \(role)
+            FROM \(layout.parts) p JOIN \(layout.messages) m ON m.id=p.message_id AND m.session_id=p.session_id
             WHERE p.session_id=?1
             """
         let message = """
-            SELECT m.id, CASE WHEN length(CAST(m.data AS BLOB))<=16777216 THEN m.data END,'' FROM message m WHERE m.session_id=?1
+            SELECT m.id, CASE WHEN length(CAST(m.data AS BLOB))<=16777216 THEN m.data END, \(layout.modern ? "m.type" : "''")
+            FROM \(layout.messages) m WHERE m.session_id=?1
             """
-        for (tag,base,pk) in [("p",part,"p.id"),("m",message,"m.id")] {
+        for (tag,base,pk) in [("p",part,partKey),("m",message,"m.id")] {
             if let locator, !locator.hasPrefix(tag + ":") { continue }
             let sql = locator == nil ? base : base + " AND " + pk + "=?2"
             try db.statement(sql) { s in
@@ -121,6 +162,9 @@ enum HistoryOpenCode {
                         try consume(anchor,nil,nil); continue
                     }
                     if tag == "m" {
+                        if layout.modern, HistorySQL.text(s,2) == "user", let text = value["text"] as? String, !text.isEmpty {
+                            try consume(anchor, SessionSearchScope.conversation.rawValue,"你　" + text)
+                        }
                         if let body = detail(value["error"]) { try consume(anchor,SessionSearchScope.errors.rawValue,body) }
                     } else if value["type"] as? String == "text",
                               value["synthetic"] as? Bool != true, value["ignored"] as? Bool != true,
@@ -142,15 +186,16 @@ enum HistoryOpenCode {
     }
     static func original(_ hit:HistoryMatch, url:URL) throws -> String {
         let source = try OpenCodeDatabase(url)
+        let layout = try Layout.containing(hit.doc.session, in:source)
         if hit.field == SessionHistoryStore.metadata {
-            return try source.statement("SELECT title,directory,id FROM session WHERE id=?") { s in
+            return try source.statement("SELECT COALESCE(NULLIF(title,''),id),directory,id FROM " + layout.sessions + " WHERE id=?") { s in
                 guard sqlite3_bind_text(s,1,hit.doc.session,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) == SQLITE_OK,
                       sqlite3_step(s) == SQLITE_ROW else { throw HistoryError.changed }
                 return [HistorySQL.text(s,0),HistorySQL.text(s,1),HistorySQL.text(s,2)].filter { !$0.isEmpty }.joined(separator:"\n")
             }
         }
         var body:String?
-        try stream(id:hit.doc.session,locator:hit.locator,in:source) { _,field,text in if field == hit.field { body = text } }
+        try stream(id:hit.doc.session,locator:hit.locator,in:source,layout:layout) { _,field,text in if field == hit.field { body = text } }
         guard let body else { throw HistoryError.changed }
         return body
     }

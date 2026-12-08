@@ -25,6 +25,12 @@ struct AccountsHubView: View {
                         Task { await book.refreshAll(); refreshingAll = false }
                     }.buttonStyle(LumaButton()).disabled(refreshingAll)
                 }
+                #if !LUMA_STORE
+                Button {
+                    NotificationCenter.default.post(name: .lumaOpenTool, object: "agent-setup")
+                } label: { Label("自动接入", systemImage: "slider.horizontal.3") }
+                    .buttonStyle(LumaButton()).accessibilityIdentifier("accounts.autoSetup")
+                #endif
                 Button { editor = AccountProfile(name: "", provider: .codex, source: AccountProvider.codex.sources[0]) } label: {
                     Label("添加账号", systemImage: "plus")
                 }.buttonStyle(LumaButton(primary: true))
@@ -214,7 +220,7 @@ private struct AccountEditor: View {
                 }.disabled(!isNew)
                 TextField("套餐（可选）", text: $profile.plan, prompt: Text("例如 Pro"))
                 Picker("数据源", selection: $profile.source) {
-                    ForEach(profile.provider.sources, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(profile.source == .nativeLogin ? [.nativeLogin] : profile.provider.sources, id: \.self) { Text($0.title).tag($0) }
                 }.disabled(!isNew || profile.provider.sources.count == 1)
                 Text(profile.source == .manual ? profile.provider.manualHint : profile.source.hint).font(.caption).foregroundStyle(.secondary)
                 if profile.source == .manual {
@@ -240,10 +246,10 @@ private struct AccountEditor: View {
                     if let label = ProviderUsage.scopeLabel(profile.source) {
                         TextField(label, text: Binding(get: { profile.quotaScope ?? "" }, set: { profile.quotaScope = $0 }))
                     }
-                    if !profile.source.usesLocalProfile && profile.source != .cursorWeb { SecureField(isNew ? (ProviderUsage.usesAccessToken(profile.source) ? "OAuth 访问令牌" : "API 密钥") : "更换凭据", text: $credential,
+                    if !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin { SecureField(isNew ? (ProviderUsage.usesAccessToken(profile.source) ? "OAuth 访问令牌" : "API 密钥") : "更换凭据", text: $credential,
                                 prompt: Text(isNew ? "保存在本机钥匙串" : "留空沿用已有密钥")) }
                 }
-                TextField(thresholdLabel, text: $threshold, prompt: Text("可留空"))
+                if profile.source != .nativeLogin || profile.provider == .codex { TextField(thresholdLabel, text: $threshold, prompt: Text("可留空")) }
                 if profile.source != .manual && !threshold.isEmpty {
                     Toggle("达到阈值时发系统通知", isOn: Binding(get: { profile.notifyOnThreshold == true }, set: { enabled in
                         if enabled {
@@ -287,7 +293,7 @@ private struct AccountEditor: View {
     private var thresholdLabel: String {
         switch profile.source {
         case .factoryPersonal: return "月度用量提醒 (FSC)"
-        case .manual, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits: return "使用率提醒 (%)"
+        case .manual, .nativeLogin, .codexLive, .claudeStatus, .kimiCN, .kimiGlobal, .minimaxPlan, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .opencodeGo, .factoryLimits: return "使用率提醒 (%)"
         case .openAICost, .githubCredits: return "月费用提醒 (USD)"
         case .deepseek: return "低余额提醒"
         default: return "低余额提醒 (USD)"

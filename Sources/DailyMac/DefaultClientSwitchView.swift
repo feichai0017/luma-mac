@@ -7,7 +7,7 @@ extension DefaultClientSwitch.Client {
         switch self {
         case .codex: return profile.source == .codexLive
         case .claude: return profile.source == .claudeStatus
-        case .opencode: return profile.provider == .opencode
+        case .opencode: return profile.provider == .opencode && profile.source != .nativeLogin
         }
     }
 }

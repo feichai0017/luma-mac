@@ -7,7 +7,33 @@ import Foundation
         let args = CommandLine.arguments
         let home = URL(fileURLWithPath:args[1]).appendingPathComponent("Test user's home").standardizedFileURL
         let store = DefaultClientSwitch(home:home,environment:[:])
+        if args.count == 3 && args[2] == "native-opencode2" {
+            let nativeHome = URL(fileURLWithPath: args[1])
+            let native = DefaultClientSwitch(home: nativeHome)
+            let settings = AccountAutoSetup(home: nativeHome)
+            let links = try settings.observe(.opencode)
+            let accounts = try native.nativeAccounts()
+            let pair = accounts.filter { $0.provider == "openai" }
+            guard pair.count == 2, pair[0].active, links.count == pair.count, Set(links.map(\.binding)).count == 2 else {
+                throw NSError(domain: "Expected two synthetic OpenCode identities", code: 1)
+            }
+            let switched = try native.switchNative(pair[1], expecting: pair[0].key)
+            let after = try settings.observe(.opencode)
+            guard switched.first?.id == pair[1].id, Set(after.map(\.binding)) == Set(links.map(\.binding)) else {
+                throw NSError(domain: "Native OpenCode identity switch failed readback", code: 1)
+            }
+            _ = try native.switchNative(pair[0], expecting: pair[1].key)
+            print("PASS actual OpenCode 2.x automatic account onboarding, stable bindings, switch and restore, two synthetic accounts.")
+            return
+        }
         if args.count == 3 && args[2] == "setup" { try store.setup(.zsh,enabled:true); return }
+        if args.count == 4 && args[2] == "native-probe", let provider = AccountProvider(rawValue: args[3]) {
+            let rows = try AccountAutoSetup(home: home).observe(provider)
+            precondition(rows.count == 1 && rows[0].provider == provider && rows[0].binding.count == 64)
+            precondition(rows[0].snapshot.metrics.isEmpty)
+            print("Verified native client login through its CLI")
+            return
+        }
         if args.count == 5 {
             let client = DefaultClientSwitch.Client(rawValue:args[3])!
             try store.select(client,id:UUID(uuidString:args[4]),expected:store.choice(client)); return

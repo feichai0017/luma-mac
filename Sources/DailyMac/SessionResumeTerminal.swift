@@ -85,7 +85,14 @@ enum SessionResumeScript {
             historyEnvironment += "export " + variable + "=" + quote(folder.path)
         }
         let flags = isolated ? DefaultClientSwitch.flags(client) : []
-        let command = ([client.rawValue] + flags + args).map(quote).joined(separator: " ")
+        var command = ([client.rawValue] + flags + args).map(quote).joined(separator: " ")
+        if client == .opencode, historyPOSIXPath(folder.standardizedFileURL.path).hasPrefix(historyPOSIXPath(LocalOpenCodeProfile.root(home).path) + "/") {
+            guard folder.lastPathComponent == "data" else { throw DefaultClientFailure.unsafe }
+            let profile = try LocalOpenCodeProfile.load(folder: folder.deletingLastPathComponent(), home: home)
+            let binary = try DefaultClientSwitch(home: home).executable(.opencode)
+            command = try profile.restoredLaunch(binary: binary, home: home).invocation(extraArguments: args)
+            historyEnvironment = ""
+        }
         if let cwd {
             guard cwd.hasPrefix("/"), cwd.rangeOfCharacter(from: .controlCharacters) == nil else {
                 throw CocoaError(.fileReadInvalidFileName)

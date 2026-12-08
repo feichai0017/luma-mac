@@ -119,17 +119,18 @@ enum QuotaProfile {
         }
     }
 
-    private static func withCodexAccount<T>(cli: URL, folder: URL, timeout: TimeInterval, diagnostics: FileHandle,
-                                            _ body: ([String:Any], () throws -> [String:Any]) throws -> T) throws -> T {
+    static func withCodexAccount<T>(cli: URL, folder: URL, timeout: TimeInterval, diagnostics: FileHandle,
+                                    nativeEnvironment: [String:String]? = nil,
+                                    _ body: ([String:Any], () throws -> [String:Any]) throws -> T) throws -> T {
         let proc = Process(), input = Pipe(), output = Pipe()
         proc.executableURL = cli
-        proc.arguments = codexConfig + ["app-server","--listen","stdio://"]
+        proc.arguments = (nativeEnvironment == nil ? codexConfig : []) + ["app-server","--listen","stdio://"]
         proc.standardInput = input; proc.standardOutput = output; proc.standardError = diagnostics
         proc.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment.filter { ["PATH","HOME","USER","LOGNAME","TMPDIR","LANG","LC_ALL","SSL_CERT_FILE","SSL_CERT_DIR"].contains($0.key) }
         env["CODEX_HOME"] = folder.path
         env["PATH"] = cli.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-        proc.environment = env
+        proc.environment = nativeEnvironment ?? env
         guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { throw ProfileQuotaError.unavailable }
         try proc.run()
         defer {
@@ -168,7 +169,7 @@ enum QuotaProfile {
             }
             throw ProfileQuotaError.timeout
         }
-        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.8.0"]]])
+        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.9.0"]]])
         _ = try receive(1)
         try send(["method":"initialized","params":[:]])
         try send(["id":2,"method":"account/read","params":["refreshToken":false]])

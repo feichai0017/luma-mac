@@ -38,8 +38,9 @@ enum HistoryFiles {
             add(provider,home.appendingPathComponent(suffix))
             if let custom = environment[key],custom.hasPrefix("/"), custom.rangeOfCharacter(from:.controlCharacters) == nil { add(provider,URL(fileURLWithPath:custom)) }
         }
+        for local in LocalOpenCodeProfile.dataHomes(home) { add("opencode", local) }
         for profile in profiles {
-            guard profile.provider == "opencode" || (profile.provider == "codex" && profile.source == "codexLive")
+            guard (profile.provider == "opencode" && profile.source != "nativeLogin") || (profile.provider == "codex" && profile.source == "codexLive")
                     || (profile.provider == "claude" && profile.source == "claudeStatus") else { continue }
             let folder = profileParent(home).appendingPathComponent(profile.id.uuidString.lowercased())
             var st = stat()

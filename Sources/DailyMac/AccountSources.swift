@@ -83,10 +83,12 @@ enum AccountProvider: String, CaseIterable, Codable, Identifiable {
 
 enum AccountSource: String, Codable {
     case manual, deepseek, routerKey, routerCredits, openAICost, codexLive, claudeStatus, kimiCN, kimiGlobal, minimaxPlan, githubCredits
+    case nativeLogin
     case opencodeGo, cursorWeb, warpCredits, kiroCredits, geminiQuota, antigravityQuota, factoryLimits, factoryPersonal
 
     var title: String {
         switch self {
+        case .nativeLogin: return "本机客户端登录"
         case .codexLive: return "Codex 订阅实时查询"
         case .claudeStatus: return "Claude Code 实时会话配额"
         case .kimiCN: return "Kimi Code · 国内"
@@ -111,6 +113,7 @@ enum AccountSource: String, Codable {
 
     var hint: String {
         switch self {
+        case .nativeLogin: return "通过官方 CLI 复核已接入的本机身份。Codex 订阅同时读取可用的官方配额窗口。"
         case .codexLive: return "保存后可在终端通过 Codex 官方登录。不同档案各有自己的 CODEX_HOME，刷新直接查询该身份。"
         case .claudeStatus: return "保存后登录并启动此档案中的 Claude Code。收到服务端响应时，官方状态栏会提供配额窗口。"
         case .kimiCN, .kimiGlobal: return "使用该地区用户明确授权的 Kimi Code 访问令牌，读取服务端提供的用量窗口。"
@@ -176,7 +179,7 @@ enum AccountFailure: LocalizedError {
         case .limited: return "服务商限制了请求频率，请稍后再刷新。"
         case .server(let code): return "服务商返回 HTTP \(code)。"
         case .oversized: return "响应超过大小限制。"
-        case .wrongIdentity: return "网页登录身份与此档案上次确认的账号不同。请切回原账号，或为新身份另建档案。"
+        case .wrongIdentity: return "当前身份与这份档案登记的账号不同。请切回原账号，或为新身份另建档案。"
         case .keychain: return "系统钥匙串读写失败。"
         case .persistence: return "账号记录保存失败。"
         case .incomplete: return "服务商返回了部分组织费用，本次数据未计入。"
@@ -224,7 +227,7 @@ struct AccountAPI {
         if source == .githubCredits { return try await githubUsage(key:key,now:now) }
         let url: URL
         switch source {
-        case .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
+        case .nativeLogin, .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
         case .kimiCN: url = URL(string:"https://api.kimi.com/coding/v1/usages")!
         case .kimiGlobal: url = URL(string:"https://api.kimi.ai/coding/v1/usages")!
         case .minimaxPlan: url = URL(string:"https://www.minimax.io/v1/token_plan/remains")!
@@ -300,7 +303,7 @@ struct AccountAPI {
         }
         switch source {
         case .kimiCN, .kimiGlobal, .minimaxPlan: return try LiveQuota.subscription(source,data:data,now:now)
-        case .manual, .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
+        case .manual, .nativeLogin, .codexLive, .claudeStatus, .githubCredits, .cursorWeb, .warpCredits, .kiroCredits, .geminiQuota, .antigravityQuota, .factoryLimits, .factoryPersonal, .opencodeGo: throw AccountFailure.input
         case .deepseek:
             let response = try decoder.decode(Deep.self, from: data)
             notes = [response.is_available ? "服务商报告账户可调用 API。" : "服务商报告账户当前无法调用 API。"]

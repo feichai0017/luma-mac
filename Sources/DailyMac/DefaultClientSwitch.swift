@@ -27,6 +27,7 @@ struct DefaultClientSwitch {
     struct Choice: Equatable { var current: UUID?; var previous: UUID? }
     let home: URL
     let environmentConfigHome: String?
+    let executablePath: [String]
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
          environment: [String: String] = ProcessInfo.processInfo.environment) {
         // Keep paths in the launchers stable across restarts, including /tmp ↔ /private/tmp.
@@ -40,6 +41,11 @@ struct DefaultClientSwitch {
             return canonical(parent).appendingPathComponent(url.lastPathComponent,isDirectory:true)
         }
         self.home = canonical(home)
+        let wrapperDirectory = self.home.appendingPathComponent("Library/Application Support/Luma/ClientDefaults/bin").path
+        executablePath = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { path in
+            path.hasPrefix("/") && path.rangeOfCharacter(from: .controlCharacters) == nil &&
+                URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path != wrapperDirectory
+        }
         if let path = environment["XDG_CONFIG_HOME"], path.hasPrefix(home.path + "/") {
             environmentConfigHome = self.home.path + String(path.dropFirst(home.path.count))
         } else {
@@ -70,7 +76,7 @@ struct DefaultClientSwitch {
     }
 
     /// Read only regular, owned files. Never follow a last-component symlink or open a FIFO.
-    private func contents(_ file: URL, limit: Int = 2 * 1024 * 1024) throws -> Data? {
+    func contents(_ file: URL, limit: Int = 2 * 1024 * 1024) throws -> Data? {
         let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if fd < 0 && errno == ENOENT { return nil }
         guard fd >= 0 else { throw DefaultClientFailure.unsafe }
@@ -88,7 +94,7 @@ struct DefaultClientSwitch {
     }
 
     /// Replace by exchange so an intervening atomic editor save is detected before discarding it.
-    private func replace(_ file: URL, expected: Data?, with data: Data, mode: mode_t = 0o600) throws {
+    func replace(_ file: URL, expected: Data?, with data: Data, mode: mode_t = 0o600) throws {
         let scratch = file.deletingLastPathComponent().appendingPathComponent(".luma-default-" + UUID().uuidString)
         var unlinkScratch = true
         defer { if unlinkScratch { _ = unlink(scratch.path) } }
@@ -115,7 +121,7 @@ struct DefaultClientSwitch {
             throw DefaultClientFailure.changed
         }
     }
-    private func privateDirectory(_ url: URL) throws {
+    func privateDirectory(_ url: URL) throws {
         // Existing global Library/Application Support ancestors can be 0755; all Luma-owned endpoints must be private.
         guard url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path else { throw DefaultClientFailure.unsafe }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories:true, attributes:[.posixPermissions:0o700])
@@ -215,13 +221,61 @@ struct DefaultClientSwitch {
         try privateDirectory(url)
         return url
     }
+    /// Read a bounded, noninteractive CLI response. Retain stdout only and never pass credentials as arguments.
+    static func inspect(_ binary: URL, _ arguments: [String], env: [String:String], cwd: URL, seconds: Double = 12) throws -> Data {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = binary; process.arguments = arguments
+        process.currentDirectoryURL = cwd; process.environment = env
+        process.standardInput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
+        process.standardOutput = pipe
+        try process.run()
+        defer {
+            if process.isRunning { process.terminate() }
+            try? pipe.fileHandleForReading.close()
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        var out = Data(), buffer = [UInt8](repeating:0, count:8192)
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            try Task.checkCancellation()
+            var events = pollfd(fd:fd, events:Int16(POLLIN), revents:0)
+            let status = poll(&events,1,120)
+            if status == 0 || (status < 0 && errno == EINTR) { continue }
+            guard status > 0 else { throw DefaultClientFailure.unavailable }
+            let count = Darwin.read(fd,&buffer,buffer.count)
+            if count == 0 {
+                // A process can close stdout before exiting.
+                while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+                    try Task.checkCancellation(); Thread.sleep(forTimeInterval:0.025)
+                }
+                guard !process.isRunning else { throw DefaultClientFailure.timeout }
+                guard process.terminationStatus == 0 else { throw DefaultClientFailure.login }
+                return out
+            }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0, out.count + count <= 256 * 1024 else { throw DefaultClientFailure.unavailable }
+            out.append(contentsOf:buffer.prefix(count))
+        }
+        throw DefaultClientFailure.timeout
+    }
+
     func executable(_ client: Client) throws -> URL {
-        let paths = [home.appendingPathComponent(".local/bin").path, home.appendingPathComponent(".opencode/bin").path,
-                     "/opt/homebrew/bin", "/usr/local/bin"] + (client == .codex ? ["/Applications/Codex.app/Contents/Resources"] : [])
-        guard let file = paths.map({ URL(fileURLWithPath:$0).appendingPathComponent(client.rawValue) })
-            .first(where: { FileManager.default.isExecutableFile(atPath:$0.path) }) else { throw DefaultClientFailure.missing }
-        guard !file.resolvingSymlinksInPath().path.hasPrefix(bin.path + "/") else { throw DefaultClientFailure.unsafe }
-        return file
+        let userBins = [".local/bin", ".opencode/bin", ".bun/bin"].map { home.appendingPathComponent($0).path }
+        let fallback = ["/opt/homebrew/bin", "/usr/local/bin"] + (client == .codex ? ["/Applications/Codex.app/Contents/Resources"] : [])
+        let wrapperRoot = bin.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let wrapper = bin.appendingPathComponent(client.rawValue)
+        var wrapperStat = stat()
+        let hasWrapper = stat(wrapper.path, &wrapperStat) == 0
+        for directory in userBins + executablePath + fallback {
+            let file = URL(fileURLWithPath: directory).appendingPathComponent(client.rawValue)
+            var info = stat()
+            guard stat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, access(file.path, X_OK) == 0 else { continue }
+            let resolved = file.resolvingSymlinksInPath().standardizedFileURL
+            guard !resolved.path.hasPrefix(wrapperRoot),
+                  !hasWrapper || info.st_dev != wrapperStat.st_dev || info.st_ino != wrapperStat.st_ino else { continue }
+            return file
+        }
+        throw DefaultClientFailure.missing
     }
     private func selection(_ client: Client) -> URL { root.appendingPathComponent(client.rawValue + ".selection") }
     func choice(_ client: Client) throws -> Choice {
