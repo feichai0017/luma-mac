@@ -1,6 +1,10 @@
-# 栖光 0.12.0 功能对照
+# 栖光 0.13.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.12.0（构建 14）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.13.0（构建 15）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+
+## Agent 维护与运行观测
+
+本版新增按产品保留缓存、每日后台复查、本机模型解读、工作树核查、Codex 归档复核、进程内存与响应时间、配额建议，并支持从 MCP 客户端按项目查询增长历史。上游版本、覆盖到的操作和缺口见[Agent 管理工具逐项对照](docs/agent-maintenance-comparison.md)。
 
 ## 各产品覆盖到哪里
 
@@ -28,7 +32,7 @@
 | 在 Gemini CLI、Antigravity 登录 | 检出客户端后提供打开入口。 | 在客户端选择 Google 身份。需要配额时，在「账户与配额」完成独立授权。 |
 | 给多个客户端登记栖光 MCP | 可一次选中 Codex、Claude Code、OpenCode、Gemini CLI 中的多个，逐个登记并核对结果。用户配置中已有的其他工具和注释保留。栖光管理的条目可以单独撤销。 | 首次打开时初始选择为空。同名配置或外部修改会显示冲突。完成后重新打开客户端，按客户端的信任提示确认。 |
 | 给 OpenCode 或 Aider 选择本地模型 | 读取本机 Ollama 的模型列表，选择后复核模型身份和服务端报告的能力。在所选项目打开终端，OpenCode 使用独立档案，Aider 将主模型、编辑模型和辅助模型指向选中的模型。 | 需要启动本机 Ollama 并准备模型。「安装开源客户端」可通过本机 Homebrew 安装所选的 OpenCode 或 Aider。OpenCode 搭配支持工具调用的模型使用。 |
-| 在 DeepSeek Harness 中调用栖光 | 找到已安装的 `dsh` 后，以本次启动的补丁运行 Web 界面，监听本机回环地址，由 Harness 加载七个只读工具。 | 使用者在 Harness 中完成登录、选择模型，结束服务可在终端按 Ctrl-C。直接打开桌面客户端仍使用它自己的配置。 |
+| 在 DeepSeek Harness 中调用栖光 | 找到已安装的 `dsh` 后，以本次启动的补丁运行 Web 界面，监听本机回环地址，由 Harness 加载栖光的只读工具。 | 使用者在 Harness 中完成登录、选择模型，结束服务可在终端按 Ctrl-C。直接打开桌面客户端仍使用它自己的配置。 |
 
 ### 0.8 的日常操作
 

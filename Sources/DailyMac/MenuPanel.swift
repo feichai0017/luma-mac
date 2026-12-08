@@ -7,6 +7,7 @@ struct MenuPanel: View {
     @ObservedObject var telemetry: MenuTelemetry
     let openWindow: () -> Void
     let quit: () -> Void
+    var openReview: (() -> Void)? = nil
     var openHealth: (() -> Void)? = nil
     @ObservedObject private var health = MacHealthMonitor.shared
     @State private var contentHeight: CGFloat = 570
@@ -24,6 +25,11 @@ struct MenuPanel: View {
                 LumaEmblem().frame(width: 24, height: 26)
                 Text("栖光").font(.system(size: 19, weight: .semibold))
                 Spacer()
+                if let openReview {
+                    Button(action: openReview) { Image(systemName: "sparkle.magnifyingglass").frame(width: 25, height: 24) }
+                        .buttonStyle(LumaGlassPressStyle()).help("打开维护建议")
+                        .accessibilityLabel("打开维护建议").accessibilityIdentifier("menu.maintenanceReview")
+                }
                 if let openHealth {
                     Button(action: openHealth) {
                         Label(health.issues.isEmpty ? "Mac 健康" : "\(health.issues.count) 项提醒",
@@ -40,6 +46,7 @@ struct MenuPanel: View {
                         .accessibilityLabel("电池电量 \(battery)%")
                 }
             }
+            if let openReview { MaintenanceScheduleNotice(openReview: openReview) }
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {

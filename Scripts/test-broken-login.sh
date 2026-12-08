@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT
 export MACOSX_DEPLOYMENT_TARGET=14.0
 xcrun swiftc -swift-version 5 -module-cache-path "$scratch/modules" \
-  Sources/DailyMac/{AgentArtifacts,AgentArtifactsCatalog,AgentArtifactsFiles,AgentCleanupJournal,BrokenLoginItems,BrokenLoginItemsView}.swift \
+  Sources/DailyMac/{AgentRetentionSettings,AgentArtifacts,AgentArtifactsCatalog,AgentArtifactsFiles,AgentCleanupJournal,BrokenLoginItems,BrokenLoginItemsView}.swift \
   Tests/Smoke/BrokenLoginSmoke.swift -o "$scratch/test"
 if [[ $# -eq 0 ]]; then
     "$scratch/test" "$scratch"

@@ -3,6 +3,9 @@ import Foundation
 /// Decodes only the fields shared with local clients. Web sessions, account labels,
 /// subscription identity notes and Keychain entries never enter the export.
 enum AgentQuotaReport {
+    static var sharedDefaults: UserDefaults {
+        UserDefaults(suiteName: Bundle.main.bundleIdentifier ?? "org.lumaworkbench.DailyMac") ?? .standard
+    }
     static let preference = "accountBook.shareQuotaWithAgents"
     private struct Book: Decodable {
         struct Row: Decodable {
@@ -16,7 +19,7 @@ enum AgentQuotaReport {
         let profiles: [Row]
     }
 
-    static func read(defaults: UserDefaults = .standard) throws -> Data {
+    static func read(defaults: UserDefaults = sharedDefaults) throws -> Data {
         guard defaults.bool(forKey:preference) else {
             return Data(#"{"sharing":false,"accounts":[]}"#.utf8)
         }

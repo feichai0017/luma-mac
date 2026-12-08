@@ -21,6 +21,8 @@ import Foundation
         let scope = GrowthScope(kind: .project, key: canonical.path)
         let agent = GrowthScope(kind: .agent, key: "codex")
         let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let unknown = try ProjectGrowthReport.read(project: repo.path, days: 7, store: store, now: now)
+        precondition(unknown.status == "untracked" && !fm.fileExists(atPath: store.folder.path))
         let state = try store.update { try $0.addProject(repo); $0.setAgents(true) }
         precondition(state.projects == [canonical.path])
         do { try store.update { try $0.addProject(build) }; preconditionFailure("nested root") } catch GrowthError.overlap {}
@@ -32,6 +34,8 @@ import Foundation
         let absent = try GrowthScanner.sample(agent, home: home, now: now)
         let first = try store.update { $0.apply([(scope, baseline), (agent, absent)], at: now) }
         precondition(first.ranked(days: 7, asOf: now).first?.delta == nil && first.tracks.count == 1)
+        let firstQuery = try ProjectGrowthReport.read(project: repo.path, days: 7, store: store, now: now)
+        precondition(firstQuery.status == "awaiting_baseline" && firstQuery.changeBytes == nil)
         let newFile = other.appendingPathComponent("new.bin")
         try Data(repeating: 251, count: 512 * 1024).write(to: newFile)
         let later = now.addingTimeInterval(60)
@@ -49,6 +53,8 @@ import Foundation
         let second = try store.update { $0.apply([(scope, next), (agent, agentBefore)], at: later) }
         let top = second.ranked(days: 7, asOf: later).first!
         precondition(top.id == scope.id && top.delta == delta)
+        let measured = try ProjectGrowthReport.read(project: repo.path, days: 7, store: store, now: later)
+        precondition(measured.status == "measured" && measured.changeBytes == delta && measured.baselineAt == now)
         let detail = GrowthHistory.details(current: next.files, previous: baseline.files, truncated: false)
         precondition(detail.first?.file.path == "logs/new.bin" && detail.first?.delta == delta)
         precondition(GrowthHistory.details(current: next.files, previous: [], truncated: true).allSatisfy { $0.delta == nil })

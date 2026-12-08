@@ -202,7 +202,13 @@ enum ToolRouteCheck {
         guard waitFor({ control(match) != nil }), click(match), waitFor({
             window.sheets.isEmpty && navigation.route == route && control(choose) != nil
         }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
-        print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search and route restoration")
+        for (route, identifier) in [("archived-sessions", "archives.scan"), ("git-worktrees", "worktrees.choose"), ("agent-runtime", "runtime.title"), ("agent-review", "review.refresh")] {
+            NotificationCenter.default.post(name: .lumaOpenTool, object: route)
+            guard waitFor({ navigation.route == route && control(identifier) != nil }) else {
+                return fail("Could not reach " + route)
+            }
+        }
+        print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search, maintenance review, runtime and worktree routes")
         return true
     }
 }

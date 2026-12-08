@@ -6,6 +6,12 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 <img src="docs/overview.jpg" alt="栖光总览的扫描入口、磁盘容量仪表与三个可自定义的工作区入口" width="950">
 
+## 让 Agent 查这台 Mac
+
+在已接入栖光的 MCP 客户端里，可以问「这个项目最近一周多用了多少空间，哪些工作树值得打开看看？」或「当前哪个 Agent 占内存？Codex 的哪份配额更宽裕？」支持 MCP 提示的客户端还能直接选用 `luma_project_review` 和 `luma_agent_health`。增长需要已记录的基线，账号建议需要在「账户与配额」开启共享。
+
+桌面上从菜单栏打开「维护建议」，展开某个 Agent 可以看到计量、保留原因及可复核的文件夹。可逐项勾选、移入废纸篓、从清理记录放回，也可以给某款 Agent 设置长期保留。展开每日复查设置可选择跟踪范围、时段与提醒阈值。选择本机 Ollama 模型后可生成文字解读。[三款产品的功能对照](docs/agent-maintenance-comparison.md)
+
 ## 让本机 Agent 自动接入
 
 第一次打开「Agent 接入 → 自动接入 → 后台发现」，勾选要跟踪的客户端，点「开启后台发现」。也可以提前选中尚未安装的 Agent。关掉主窗口后，栖光会留在菜单栏，继续检测所选客户端的登录和安装变化。想在重启 Mac 后自动恢复，可在菜单栏面板开启「登录时启动」。
@@ -17,7 +23,7 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 | 复用已登录的账号 | 在「账号」点「检测并接入已登录账号」。栖光向 Codex、Claude Code 和 OpenCode 查询状态，将已确认的登录登记到「账户与配额」。再次检测会更新原有记录。需要登录时点「官方登录…」，在客户端完成授权后回到栖光。 |
 | 让几个客户端都能查磁盘、用量和项目成本 | 在「MCP 工具」勾选所需的 Codex、Claude Code、OpenCode 或 Gemini CLI，点「接入所选客户端」，再重新打开它们。每行显示配置路径和登记结果，之后可以单独撤销。 |
 | 用开源 Agent 跑本地模型 | 先启动 Ollama 并准备一个本地对话模型。若缺少 OpenCode 或 Aider，可在「本地模型」展开「安装开源客户端」并通过 Homebrew 安装所选工具。选择模型和客户端，点「选择项目并启动…」。栖光会在所选目录打开终端，把这次会话的模型请求发到本机 Ollama。 |
-| 从 DeepSeek Harness 使用栖光 | 安装 Harness 后，在「DeepSeek Harness」点「配置并启动 Harness」。栖光调用 `dsh web`，为这次 Web 会话加载七个只读工具。账号和模型在 Harness 中选择，在启动它的终端按 Ctrl-C 可结束服务。 |
+| 从 DeepSeek Harness 使用栖光 | 安装 Harness 后，在「DeepSeek Harness」点「配置并启动 Harness」。栖光调用 `dsh web`，为这次 Web 会话加载栖光的只读工具。账号和模型在 Harness 中选择，在启动它的终端按 Ctrl-C 可结束服务。 |
 
 Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的登录检查提供身份信息，配额由独立档案的会话状态栏提供。OpenCode 2.x 可逐个登记服务商连接，1.x 会登记一条本机状态，并显示已保存登录的数量。已安装的 Gemini CLI 和 Antigravity 也可从「账号」打开官方登录，两者的配额授权在「账户与配额」单独完成。[账号接入与配额来源](docs/accounts.md)
 
@@ -65,7 +71,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.12.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.13.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -93,7 +99,7 @@ luma-mac-cli agent project-cost --json --project "$PWD" --period month
 luma-mac-cli mcp
 ```
 
-可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota` 和 `luma_project_cost`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
+可查询的工具为 `luma_storage`、`luma_inventory`、`luma_artifacts`、`luma_usage`、`luma_calls`、`luma_quota`、`luma_project_cost`、`luma_project_growth`、`luma_maintenance_review`、`luma_runtime`、`luma_worktrees` 和 `luma_account_advice`。配额查询由账户页开启，只读取上次记录，不带账号名称或登录身份。响应含有计量覆盖范围；会话正文、凭证和文件删除操作没有作为 MCP 工具开放。连接自有模型、已支持的数据源和各产品差异见[功能对照](FEATURES.md)。
 
 ## 构建
 

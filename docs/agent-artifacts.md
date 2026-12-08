@@ -18,6 +18,20 @@ Luma agent artifacts --json --product harness
 
 产品 ID 包括 `codex`、`claude`、`harness`、`antigravity`、`opencode`、`gemini`、`cursor`、`copilot`、`kiro`、`windsurf`、`aider`、`kimi`、`minimax`、`warp` 和 `droid`。位置取自默认布局；自定义数据目录可能需要从产品设置中另行核对。
 
+## 在 MCP 中审阅维护建议
+
+`luma_maintenance_review` 按产品给出实际测得的字节、可复核数量及保留或部分统计的原因。相同候选和文件身份对应相同的 `candidateRevision`，空候选也有稳定值。打开响应中的本机工具链接会重新读盘，初始选择为空。可从菜单栏的维护入口进入同一页。
+
+`luma_worktrees` 需要一个本机 Git 工作树的绝对路径，返回按序号区分的改动数量、可见进程与本地分支引用证据、依赖占用和部分统计标记。其他工作树的路径、分支名和文件名留在栖光的原生窗口。`luma_project_growth` 仅读取已发布的项目观测记录，区分未跟踪、尚无样本、等待基线、统计不完整和已测得变化。`luma_runtime` 返回一次进程内存采样和最近 24 小时内有明确计时字段的汇总。
+
+```sh
+luma-mac-cli agent review --json --product codex
+luma-mac-cli agent worktrees --json --project "$PWD"
+luma-mac-cli agent project-growth --json --project "$PWD" --days 7
+luma-mac-cli agent runtime --json
+luma-mac-cli agent account-advice --json
+```
+
 ## 清理范围
 
 在「Agent 产物」页，已知桌面产品的 Chromium GPU 和代码缓存可进入勾选流程。栖光会检查所属应用是否关闭、最近 24 小时有无写入、遍历是否完整，以及文件所有者、链接和卷边界。没有项目默认勾选。预览和执行时使用目录树元数据签名，最终移动使用系统的文件身份引用。出错或状态变化会显示逐项结果。

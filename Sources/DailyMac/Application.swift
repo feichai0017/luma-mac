@@ -45,6 +45,7 @@ struct LumaEntry {
         }
         if let code = CPAClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
         if let code = GatewayClientLauncher.run(Array(arguments.dropFirst())) { exit(code) }
+        if let code = AgentMaintenanceQuery.runCLI(Array(arguments.dropFirst())) { exit(code) }
         if let code = AgentArtifactsCLI.run(Array(arguments.dropFirst())) { exit(code) }
         if arguments.dropFirst().elementsEqual(["mcp"]) {
             Task.detached { exit(await AgentBridge.run()) }

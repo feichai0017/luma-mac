@@ -50,7 +50,8 @@ struct AgentArtifactsSmoke {
         let unrelatedDsh = try put(".local/bin/dsh")
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unrelatedDsh.path)
         try fm.createDirectory(at: trash, withIntermediateDirectories: true)
-        var scanner = AgentArtifactScanner(home: home, workspace: project)
+        let retention = AgentRetentionSettings(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        var scanner = AgentArtifactScanner(home: home, workspace: project, retention: retention)
         scanner.includeSystem = false
         scanner.activity = { AgentDesktopActivity() }
         let inventory = scanner.inventory()

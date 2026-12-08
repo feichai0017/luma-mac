@@ -38,6 +38,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             SystemProtection.shared.restoreMonitoring()
             MacHealthMonitor.shared.restore()
             GrowthMonitor.shared.start()
+            MaintenanceSchedule.shared.start(heartbeat: GrowthMonitor.shared.$busy)
             SessionHistoryController.shared.finishPendingRemoval()
             pinnedAccounts = AccountStatusItems(book: .shared) { [weak self] in
                 self?.showMainWindow()
@@ -71,7 +72,7 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.appearance = NSAppearance(named: .darkAqua)
         let panel = MenuPanel(engine: engine, telemetry: telemetry,
                               openWindow: { [weak self] in self?.showMainWindow() },
-                              quit: { NSApp.terminate(nil) }, openHealth: { [weak self] in self?.showTool("health") })
+                              quit: { NSApp.terminate(nil) }, openReview: { [weak self] in self?.showTool("agent-review") }, openHealth: { [weak self] in self?.showTool("health") })
         let controller = NSHostingController(rootView: panel)
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController = controller
@@ -98,14 +99,21 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     func applicationWillTerminate(_ notification: Notification) {
         if !checkLifecycle {
             NSWorkspace.shared.notificationCenter.removeObserver(self)
+            MaintenanceSchedule.shared.stop()
             AgentDiscoveryMonitor.shared.stop()
             discoveryBadge = nil
             DownloadProtection.shared.disable(persist:false)
         }
     }
 
-    @objc private func willSleep(_ notification: Notification) { AgentDiscoveryMonitor.shared.sleep() }
-    @objc private func didWake(_ notification: Notification) { AgentDiscoveryMonitor.shared.wake() }
+    @objc private func willSleep(_ notification: Notification) {
+        MaintenanceSchedule.shared.sleep()
+        AgentDiscoveryMonitor.shared.sleep()
+    }
+    @objc private func didWake(_ notification: Notification) {
+        MaintenanceSchedule.shared.wake()
+        AgentDiscoveryMonitor.shared.wake()
+    }
 
     private func showDiscoveryCount(_ count: Int) {
         guard let item, let button = item.button else { return }

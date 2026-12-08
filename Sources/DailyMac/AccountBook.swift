@@ -364,11 +364,13 @@ struct AccountBookState: Codable, Equatable {
             if shouldWarn && !hadWarning && profile.notifyOnThreshold == true { notify(new.profiles[index]) }
         } catch {
             guard pending[id] == generation else { return }
-            if let minutes = profile.refreshMinutes, let index = state.profiles.firstIndex(where: { $0.id == id }) {
+            if let index = state.profiles.firstIndex(where: { $0.id == id }) {
                 var new = state
                 let attempts = min((new.profiles[index].failedAttempts ?? 0) + 1, 8)
                 new.profiles[index].failedAttempts = attempts
-                new.profiles[index].nextRefresh = now().addingTimeInterval(Double(min(86400, minutes * 60 * (1 << attempts))))
+                if let minutes = profile.refreshMinutes {
+                    new.profiles[index].nextRefresh = now().addingTimeInterval(Double(min(86400, minutes * 60 * (1 << attempts))))
+                }
                 try? persist(new)
             }
             errors[id] = (error as? LocalizedError)?.errorDescription ?? AccountFailure.connection.localizedDescription

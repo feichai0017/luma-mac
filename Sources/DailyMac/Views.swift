@@ -138,13 +138,13 @@ struct RootView: View {
                     VStack(alignment:.leading,spacing:17) {
                         StudioHeader { go(.artifacts) }
                         Picker("分析维度",selection:$analyticsSection) {
-                            Text("Token 与费用").tag(0); Text("工具调用").tag(1)
+                            Text("Token 与费用").tag(0); Text("工具调用").tag(1); Text("运行表现").tag(2)
                         }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
                             .accessibilityIdentifier("studio.dimension")
                         Group {
                             if analyticsSection == 0 {
                                 UsageAnalyticsView(ledger: previewLedger ?? .shared)
-                            } else {
+                            } else if analyticsSection == 2 { AgentRuntimeView() } else {
                                 CallActivityView()
                             }
                         }
@@ -158,11 +158,14 @@ struct RootView: View {
                 case .artifacts:
                     VStack(alignment:.leading,spacing:16) {
                         Picker("盘点内容",selection:$artifactSection) {
-                            Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2)
-                        }.pickerStyle(.segmented).frame(maxWidth:390)
+                            Text("Agent 产物").tag(0); Text("本地模型").tag(1); Text("项目中间产物").tag(2); Text("工作树").tag(3); Text("维护建议").tag(4); Text("Codex 归档").tag(5)
+                        }.pickerStyle(.segmented).frame(maxWidth:650)
                         if artifactSection == 0 { AgentArtifactsView() }
                         else if artifactSection == 1 { LocalModelsView() }
-                        else { ProjectBuildReviewView() }
+                        else if artifactSection == 2 { ProjectBuildReviewView() }
+                        else if artifactSection == 3 { WorktreeAuditView() }
+                        else if artifactSection == 4 { MaintenanceReviewView() }
+                        else { ArchivedSessionsView() }
                     }
                 case .connect: AgentConnectView()
                 case .care: CareCenterView()

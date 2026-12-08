@@ -105,7 +105,8 @@ import Foundation
             for file in [shader, cache] {
                 try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300_000)], ofItemAtPath: file.path)
             }
-            var scan = AgentArtifactScanner(home: home)
+            let retention = AgentRetentionSettings(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+            var scan = AgentArtifactScanner(home: home, retention: retention)
             scan.includeSystem = false; scan.activity = { AgentDesktopActivity() }
             let eligible = scan.artifacts(product: "codex").filter { $0.state == .selectable }
             guard eligible.count == 1, eligible[0].relativePath.hasSuffix("GPUCache") else {

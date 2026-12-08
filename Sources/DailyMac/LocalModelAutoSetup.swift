@@ -36,7 +36,7 @@ struct OllamaLocalTag: Decodable, Identifiable, Hashable {
 struct LocalOllamaClient {
     let endpoint: URL
 
-    init(host: String? = ProcessInfo.processInfo.environment["OLLAMA_HOST"]) throws {
+    init(host: String? = ProcessInfo.processInfo.environment["OLLAMA_HOST"], numericLoopback: Bool = false) throws {
         var raw = (host ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty { raw = "127.0.0.1:11434" }
         let explicitScheme = raw.contains("://")
@@ -48,7 +48,7 @@ struct LocalOllamaClient {
               parts.port.map({ (1...65535).contains($0) }) ?? true else {
             throw OllamaSetupError("OLLAMA_HOST 未指向可识别的本机回环地址。")
         }
-        if host == "0.0.0.0" { parts.host = "127.0.0.1" }
+        if host == "0.0.0.0" || (numericLoopback && host == "localhost") { parts.host = "127.0.0.1" }
         if host == "[::]" { parts.host = "[::1]" }
         if !explicitScheme && parts.port == nil { parts.port = 11434 }
         parts.path = ""
@@ -56,21 +56,21 @@ struct LocalOllamaClient {
         endpoint = url
     }
 
-    private func request<T: Decodable>(_ path: String, body: [String:String]? = nil, as: T.Type) async throws -> T {
+    func request<T: Decodable>(_ path: String, json: Data? = nil, limit: Int = 4 * 1024 * 1024,
+                               requestTimeout: TimeInterval = 4, resourceTimeout: TimeInterval = 8, as: T.Type) async throws -> T {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil; config.httpCookieStorage = nil; config.urlCredentialStorage = nil
         config.connectionProxyDictionary = ["HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false]
-        config.timeoutIntervalForRequest = 4; config.timeoutIntervalForResource = 8
+        config.timeoutIntervalForRequest = requestTimeout; config.timeoutIntervalForResource = resourceTimeout
         let session = URLSession(configuration: config, delegate: OllamaNoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var req = URLRequest(url: endpoint.appendingPathComponent(path))
-        if let body {
+        if let json {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONEncoder().encode(body)
+            req.httpBody = json
         }
         let (bytes, response) = try await session.bytes(for: req)
-        let limit = 4 * 1024 * 1024
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == req.url,
               http.expectedContentLength <= limit else { throw OllamaSetupError("Ollama 没有返回可读取的模型信息。") }
         var data = Data()
@@ -88,12 +88,12 @@ struct LocalOllamaClient {
         return tags.filter { $0.localCandidate && seen.insert($0.name).inserted }.sorted { $0.name < $1.name }
     }
 
-    func verify(_ tag: OllamaLocalTag, for client: LocalModelClient) async throws {
+    func verify(_ tag: OllamaLocalTag, for client: LocalModelClient? = nil) async throws {
         struct Metadata: Decodable { let remote_model: String?; let remote_host: String?; let capabilities: [String]? }
         guard tag.localCandidate, try await tags().contains(where: { $0.name == tag.name && $0.digest == tag.digest }) else {
             throw OllamaSetupError("所选模型已经变化，请刷新后重新选择。")
         }
-        let info = try await request("api/show", body: ["model": tag.name], as: Metadata.self)
+        let info = try await request("api/show", json: try JSONEncoder().encode(["model": tag.name]), as: Metadata.self)
         guard (info.remote_model ?? "").isEmpty && (info.remote_host ?? "").isEmpty else {
             throw OllamaSetupError("这是云端模型，请选择本地权重。")
         }

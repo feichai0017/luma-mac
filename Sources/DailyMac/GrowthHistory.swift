@@ -124,6 +124,14 @@ struct GrowthStore {
 
     func read() throws -> GrowthHistory { try access(mutate: nil) }
 
+    /// Writers publish the entire snapshot with an atomic rename. Readers of an already
+    /// published snapshot need neither a lock file nor a newly-created support directory.
+    func readPublishedSnapshot() throws -> GrowthHistory {
+        let location = folder.appendingPathComponent("observations-v1.json")
+        do { return try JSONDecoder().decode(GrowthHistory.self, from: Data(contentsOf: location)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return GrowthHistory() }
+    }
+
     @discardableResult
     func update(_ mutation: (inout GrowthHistory) throws -> Void) throws -> GrowthHistory {
         try withoutActuallyEscaping(mutation) { try access(mutate: $0) }

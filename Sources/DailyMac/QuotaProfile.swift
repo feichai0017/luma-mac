@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import CryptoKit
 
 enum ProfileQuotaError: LocalizedError {
     case missingCLI, login, timeout, unavailable, unsafe, empty
@@ -74,18 +75,22 @@ enum QuotaProfile {
         let row = try JSONDecoder().decode(Status.self,from:input)
         var metrics:[AccountMetric] = [], notes:[String] = []
         var expiry:Date?
-        for (key,title) in [("five_hour","5 小时"),("seven_day","7 天")] {
-            guard let window = row.rate_limits?[key], let metric = LiveQuota.percentage(title+"已用",window.used_percentage) else { continue }
+        var complete = row.rate_limits?.keys.allSatisfy { ["five_hour", "seven_day"].contains($0) } == true
+        for (key,title,minutes) in [("five_hour","5 小时",300),("seven_day","7 天",10_080)] {
+            guard let window = row.rate_limits?[key] else { continue }
+            guard var metric = LiveQuota.percentage(title+"已用",window.used_percentage) else { complete = false; continue }
+            metric.window = .init(pool: "claude", position: key, minutes: minutes)
             if let reset = window.resets_at {
                 let time = Date(timeIntervalSince1970:reset)
-                guard time > date else { continue }
+                guard time > date else { complete = false; continue }
+                metric.resetsAt = time
                 expiry = min(expiry ?? time,time)
                 notes.append(title+"重置于 "+LiveQuota.dateLabel(time))
             }
             metrics.append(metric)
         }
         guard !metrics.isEmpty else { throw ProfileQuotaError.empty }
-        let result = AccountSnapshot(updated:date,metrics:metrics,notes:notes+["Claude Code 状态栏事件 · 时间为本机收到事件的时间。"])
+        let result = AccountSnapshot(updated:date,metrics:metrics,notes:notes+["Claude Code 状态栏事件 · 时间为本机收到事件的时间。"],completeQuotaWindows:complete)
         let data = try JSONEncoder().encode(ClaudeRecord(snapshot:result,expires:expiry))
         try data.write(to:folder.appending(path:"claude-quota.json"),options:.atomic)
         return result
@@ -169,7 +174,7 @@ enum QuotaProfile {
             }
             throw ProfileQuotaError.timeout
         }
-        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.12.0"]]])
+        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.13.0"]]])
         _ = try receive(1)
         try send(["method":"initialized","params":[:]])
         try send(["id":2,"method":"account/read","params":["refreshToken":false]])
@@ -180,6 +185,11 @@ enum QuotaProfile {
         }
     }
 
+    static func codexIdentityFingerprint(_ identity: String?) -> String? {
+        guard let identity, !identity.isEmpty, identity.utf8.count <= 256 else { return nil }
+        return SHA256.hash(data: Data(identity.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     static func codexLimits(_ response:[String:Any],now:Date,identity:String?) throws -> AccountSnapshot {
         var limits = response["rateLimitsByLimitId"] as? [String:[String:Any]] ?? [:]
         if let base = response["rateLimits"] as? [String:Any] {
@@ -187,18 +197,29 @@ enum QuotaProfile {
             if limits[key] == nil { limits[key] = base }
         }
         var metrics:[AccountMetric] = [], notes:[String] = []
+        var complete = limits.count <= 32
         for key in limits.keys.sorted().prefix(32) {
             guard let limit = limits[key] else { continue }
+            var found = false
             for name in ["primary","secondary"] {
-                guard let window = limit[name] as? [String:Any],let percent = window["usedPercent"] as? Int else { continue }
+                guard let raw = limit[name], !(raw is NSNull) else { continue }
+                guard let window = raw as? [String:Any], let percent = window["usedPercent"] as? Int else { complete = false; continue }
+                found = true
                 let mins = window["windowDurationMins"] as? Int
                 let title = String(key.prefix(70)) + " · " + (mins.map { $0 % 1440 == 0 ? "\($0/1440) 天" : ($0 % 60 == 0 ? "\($0/60) 小时" : "\($0) 分钟") } ?? (name == "primary" ? "主窗口":"次窗口"))
-                if let metric = LiveQuota.percentage(title+"已用",Decimal(percent)) { metrics.append(metric) }
-                if let reset = window["resetsAt"] as? Double { notes.append(title+"重置于 "+LiveQuota.dateLabel(Date(timeIntervalSince1970:reset))) }
+                guard var metric = LiveQuota.percentage(title+"已用",Decimal(percent)) else { complete = false; continue }
+                metric.window = .init(pool: key, position: name, minutes: mins)
+                if let reset = window["resetsAt"] as? Double, reset.isFinite {
+                    let time = Date(timeIntervalSince1970:reset)
+                    notes.append(title+"重置于 "+LiveQuota.dateLabel(time))
+                    metric.resetsAt = time
+                }
+                metrics.append(metric)
             }
+            if !found { complete = false }
         }
         guard !metrics.isEmpty else { throw ProfileQuotaError.empty }
         if let identity { notes.insert("官方登录身份 · "+String(identity.prefix(150)),at:0) }
-        return .init(updated:now,metrics:metrics,notes:notes)
+        return .init(updated:now,metrics:metrics,notes:notes,accountFingerprint:codexIdentityFingerprint(identity),completeQuotaWindows:complete)
     }
 }

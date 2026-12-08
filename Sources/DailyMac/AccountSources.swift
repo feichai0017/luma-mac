@@ -142,10 +142,17 @@ enum AccountSource: String, Codable {
 
 struct AccountMetric: Codable, Equatable {
     enum Kind: String, Codable { case balance, purchased, spent, limit, granted, paid, percentage }
+    struct Window: Codable, Hashable {
+        let pool: String
+        let position: String
+        let minutes: Int?
+    }
     let title: String
     let value: Decimal
     let unit: String
     let kind: Kind
+    var window: Window?
+    var resetsAt: Date?
 
     var display: String {
         let number = NSDecimalNumber(decimal: value)
@@ -164,6 +171,7 @@ struct AccountSnapshot: Codable, Equatable {
     let metrics: [AccountMetric]
     let notes: [String]
     var accountFingerprint: String? = nil
+    var completeQuotaWindows: Bool?
 }
 
 enum AccountFailure: LocalizedError {

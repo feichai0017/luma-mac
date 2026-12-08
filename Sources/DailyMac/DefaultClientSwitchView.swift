@@ -13,7 +13,8 @@ extension DefaultClientSwitch.Client {
 }
 
 struct DefaultClientSwitchView: View {
-    let profiles: [AccountProfile]
+    @ObservedObject var book: AccountBook
+    private var profiles: [AccountProfile] { book.state.profiles }
     @State private var expanded = false
     @State private var client = DefaultClientSwitch.Client.codex
     @State private var shell = DefaultClientSwitch.ShellFile.zsh
@@ -32,6 +33,7 @@ struct DefaultClientSwitchView: View {
         let client: DefaultClientSwitch.Client
         let expected: DefaultClientSwitch.Choice
         let identity: DefaultClientSwitch.Identity
+        let recommended: Bool
     }
 
     var body: some View {
@@ -42,7 +44,7 @@ struct DefaultClientSwitchView: View {
             } label: {
                 HStack {
                     Image(systemName:"arrow.triangle.2.circlepath").foregroundStyle(LumaTheme.mint)
-                    Text("默认客户端账号").font(.headline)
+                    Text("默认客户端账号与配额建议").font(.headline)
                     Spacer()
                     Image(systemName:expanded ? "chevron.up" : "chevron.down")
                 }.contentShape(Rectangle())
@@ -51,6 +53,13 @@ struct DefaultClientSwitchView: View {
                 Picker("默认客户端",selection:$client) {
                     ForEach(DefaultClientSwitch.Client.allCases,id:\.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).disabled(busy).accessibilityIdentifier("defaultClients.client")
+                if let source = adviceSource(for: client), profiles.filter({ $0.source == source }).count >= 2 {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        AccountAdviceView(advice: advice(for: source, at: context.date), current: choice.current) { profile in
+                            verify(profile, recommended: true)
+                        }
+                    }.disabled(busy)
+                }
                 if client == .opencode {
                     nativePanel
                     Divider()
@@ -132,14 +141,25 @@ struct DefaultClientSwitchView: View {
         catch { message = error.localizedDescription }
     }
     private func key(for id: UUID) -> String { "defaultClient.identity." + id.uuidString }
-    private func verify(_ profile: AccountProfile) {
+    private func adviceSource(for client: DefaultClientSwitch.Client) -> AccountSource? {
+        switch client {
+        case .codex: return .codexLive
+        case .claude: return .claudeStatus
+        case .opencode: return nil
+        }
+    }
+    private func advice(for source: AccountSource, at date: Date) -> AccountAdvice {
+        AccountAdvice(profiles: profiles, source: source,
+                      unavailable: book.refreshing.union(book.errors.keys), now: date)
+    }
+    private func verify(_ profile: AccountProfile, recommended: Bool = false) {
         let target = client, before = choice, store = self.store
         busy = true; message = ""
         Task {
             defer { busy = false }
             do {
                 let identity = try await Task.detached(priority:.userInitiated) { try store.identity(target,id:profile.id) }.value
-                let entry = BindingPrompt(id:profile.id, name:profile.name, client:target, expected:before, identity:identity)
+                let entry = BindingPrompt(id:profile.id, name:profile.name, client:target, expected:before, identity:identity, recommended:recommended)
                 if let bound = UserDefaults.standard.string(forKey:key(for:profile.id)) {
                     guard bound == (identity.binding ?? "opencode-v1-profile") else {
                         message = "此档案的官方登录身份已变化。请核对当前登录，或为新身份新建档案。"; return
@@ -150,6 +170,19 @@ struct DefaultClientSwitchView: View {
         }
     }
     private func apply(_ entry: BindingPrompt) {
+        if entry.recommended {
+            guard let source = adviceSource(for: entry.client),
+                  case .preferred(entry.id) = advice(for: source, at: Date()).outcome else {
+                message = "配额记录或建议已变化，请查看最新比较。"; return
+            }
+            if entry.client == .codex {
+                let snapshot = profiles.first(where: { $0.id == entry.id })?.snapshot
+                guard let observed = snapshot?.accountFingerprint,
+                      observed == QuotaProfile.codexIdentityFingerprint(entry.identity.binding) else {
+                    message = "无法将当前登录与这次额度记录对应。请刷新该档案后重新比较。"; return
+                }
+            }
+        }
         do {
             try store.select(entry.client,id:entry.id,expected:entry.expected)
             UserDefaults.standard.set(entry.identity.binding ?? "opencode-v1-profile",forKey:key(for:entry.id))

@@ -6,10 +6,15 @@ enum AgentBridge {
     typealias Object = [String: Any]
     private static let protocols = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     private static let tools: [(String,String,Object)] = [
+        ("luma_maintenance_review", "Explain maintenance eligibility by agent product, rank reviewable bytes and return a local review link. No file names or automatic selection.", ["product":["type":"string","enum":AgentProductRule.all.map(\.id)]]),
+        ("luma_runtime", "Measure local agent process RSS and explicitly recorded timing, including sample coverage. No prompts, PIDs, or paths.", [:]),
+        ("luma_worktrees", "Inspect a local Git checkout and its registered worktrees. Returns anonymous per-tree status, protections and measured dependency bytes. Remote references are local snapshots.", ["project":["type":"string"]]),
+        ("luma_account_advice", "Compare opted-in cached quota windows by client, with freshness and reset evidence. Never switches accounts.", [:]),
         ("luma_storage", "Get capacity and available space of the local home volume.", [:]),
         ("luma_inventory", "List supported agent products and their installed status.", [:]),
         ("luma_artifacts", "Inspect local agent artifacts and cleanup eligibility. Sizes may be partial.", ["product":["type":"string"]]),
         ("luma_quota", "Read opt-in, cached account quota metrics with their observation times. No network requests or account names.", [:]),
+        ("luma_project_growth", "Read previously observed space changes for one tracked project. Includes baseline and coverage. Never enrolls a project or starts a scan.", ["project":["type":"string"], "days":["type":"integer","enum":[1,7,30]]]),
         ("luma_project_cost", "Read local AI cost totals for one absolute project directory. Separates recorded USD, estimated USD and unpriced events.", ["project":["type":"string"], "period":["type":"string","enum":["week","30d","month"]]]),
         ("luma_calls", "Get bounded 7-day counts of local tool, Skill, and MCP invocations. No prompts, arguments, or results are returned.", [:]),
         ("luma_usage", "Read local token and recorded cost totals, grouped by day, model, and source.", ["days":["type":"integer","enum":[7,30]],"source":["type":"string","enum":["codex","claude","opencode"]]])
@@ -62,14 +67,18 @@ enum AgentBridge {
         if method == "initialize" {
             guard let version = params["protocolVersion"] as? String, params["clientInfo"] is Object, params["capabilities"] is Object else { return error(id,-32602,"Invalid initialization parameters") }
             initialized = true
-            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.12.0"], "capabilities":["tools":["listChanged":false]]])
+            return result(["protocolVersion":protocols.contains(version) ? version : protocols[0], "serverInfo":["name":"Luma","version":"0.13.0"], "capabilities":["tools":["listChanged":false],"prompts":["listChanged":false]]])
         }
         guard initialized else { return error(id,-32002,"Initialize the server first") }
         switch method {
+        case "prompts/list", "prompts/get":
+            do {
+                return try result(method == "prompts/list" ? AgentMaintenancePrompts.list(params) : AgentMaintenancePrompts.get(params))
+            } catch { return Self.error(id,-32602,"Invalid prompt name, project path, or period") }
         case "tools/list":
             return result(["tools": tools.map { name,description,properties -> Object in
                 var schema: Object = ["type":"object","properties":properties,"additionalProperties":false]
-                if name == "luma_project_cost" { schema["required"] = ["project"] }
+                if ["luma_project_cost", "luma_worktrees", "luma_project_growth"].contains(name) { schema["required"] = ["project"] }
                 return ["name":name,"description":description,"inputSchema":schema,
                  "annotations":["readOnlyHint":true,"destructiveHint":false,"openWorldHint":false]]
             }])
@@ -81,11 +90,35 @@ enum AgentBridge {
             do {
                 let payload: Data
                 switch name {
+                case "luma_maintenance_review":
+                    if let filter = args["product"], !(filter is String && AgentProductRule.all.contains(where: { $0.id == filter as? String })) {
+                        return error(id,-32602,"Unknown product ID")
+                    }
+                    payload = try MaintenanceReview.encode(MaintenanceReview.scan(product: args["product"] as? String).report)
+                case "luma_runtime": payload = try MaintenanceReview.encode(AgentRuntime.snapshot())
+                case "luma_account_advice": payload = try AccountAdviceReport.read()
+                case "luma_worktrees":
+                    guard let path = args["project"] as? String, path.hasPrefix("/"), !path.contains("\0") else {
+                        return error(id,-32602,"Expected an absolute local Git checkout path")
+                    }
+                    payload = try AgentMaintenanceQuery.worktrees(path)
                 case "luma_quota": payload = try AgentQuotaReport.read()
                 case "luma_inventory": payload = try AgentArtifactsAPI.inventoryJSON()
                 case "luma_artifacts":
                     guard args["product"] == nil || args["product"] is String else { return error(id,-32602,"Invalid product") }
                     payload = try AgentArtifactsAPI.artifactsJSON(product:args["product"] as? String)
+                case "luma_project_growth":
+                    guard let path = args["project"] as? String, path.hasPrefix("/"), !path.contains("\0") else {
+                        return error(id,-32602,"Expected an absolute local project path")
+                    }
+                    let days = args["days"] as? Int ?? 7
+                    if let raw = args["days"] {
+                        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                              number.doubleValue == Double(days), [1,7,30].contains(days) else {
+                            return error(id,-32602,"Expected 1, 7 or 30 days")
+                        }
+                    }
+                    payload = try MaintenanceReview.encode(ProjectGrowthReport.read(project: path, days: days))
                 case "luma_project_cost":
                     guard let path = usageDirectory(args["project"] as? String),
                           let period = ProjectCostPeriod(argument: args["period"] == nil ? "month" : args["period"] as? String)

@@ -17,7 +17,7 @@ struct MCPAutoSetupView: View {
                 Button("重新检查") { refreshID += 1 }.disabled(busy)
                     .accessibilityIdentifier("agentSetup.mcp.refresh")
             }
-            Text("选择客户端后，栖光会登记七个只读工具。重新打开客户端后生效；如项目要求信任或批准，按客户端提示确认。")
+            Text("选择客户端后，栖光会登记栖光的只读工具和维护提示。重新打开客户端后生效；如项目要求信任或批准，按客户端提示确认。")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(rows) { row in
                 HStack {

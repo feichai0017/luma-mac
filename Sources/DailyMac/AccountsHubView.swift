@@ -147,9 +147,9 @@ struct AccountsHubView: View {
                 }.accountPanel()
             }
             #if !LUMA_STORE
-            DefaultClientSwitchView(profiles:book.state.profiles)
+            DefaultClientSwitchView(book:book)
             Toggle("允许本机 Agent 读取已记录的额度和时间",isOn:$shareCachedQuotas)
-                .help("通过栖光 MCP 或 CLI 查询。账号名称、登录邮箱和凭证始终只保留在账户页。")
+                .help("本机 MCP 或 CLI 可读取额度、记录时间及同客户端档案的配额建议。账号名称、登录邮箱和凭证只保留在账户页。")
             AccountLocalQuotaView()
             #endif
         }

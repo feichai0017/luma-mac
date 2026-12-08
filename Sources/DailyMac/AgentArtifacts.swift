@@ -28,11 +28,12 @@ struct AgentInventoryItem: Encodable, Identifiable {
 }
 
 enum AgentArtifactState: String, Codable {
-    case selectable, protected, running, recent, incomplete, uncertain, empty
+    case selectable, protected, excluded, running, recent, incomplete, uncertain, empty
     var label: String {
         switch self {
         case .selectable: return "可移入废纸篓"
         case .protected: return "仅查看"
+        case .excluded: return "按设置保留"
         case .running: return "应用正在运行"
         case .recent: return "24 小时内有写入"
         case .incomplete: return "部分统计"
@@ -96,12 +97,15 @@ struct AgentDesktopActivity {
 struct AgentArtifactScanner {
     let home: URL
     var workspace: URL?
+    let retention: AgentRetentionSettings
     var includeSystem = true
     var activity: () -> AgentDesktopActivity = AgentDesktopActivity.current
     var now: () -> Date = Date.init
     var budgets: () -> AgentArtifactFiles.Budget = { .init() }
 
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, workspace: URL? = nil) {
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, workspace: URL? = nil,
+         retention: AgentRetentionSettings = AgentRetentionSettings()) {
+        self.retention = retention
         self.home = home
         self.workspace = workspace
     }
@@ -157,6 +161,7 @@ struct AgentArtifactScanner {
     func artifacts(product filter: String? = nil) -> [AgentArtifact] {
         var budget = budgets()
         let live = activity()
+        let retained = retention.retainedProducts()
         let products = AgentProductRule.all.filter { filter == nil || $0.id == filter }
         var rows: [AgentArtifact] = []
         // Check the small, recoverable roots before large session/worktree inventories.
@@ -167,7 +172,7 @@ struct AgentArtifactScanner {
                 for (base, source, rules) in locations {
                     for rule in rules where rule.recyclable == eligible {
                         if Task.isCancelled { return rows }
-                        if let row = inspect(base, source, rule, product, live, &budget) { rows.append(row) }
+                        if let row = inspect(base, source, rule, product, live, retained: retained.contains(product.id), &budget) { rows.append(row) }
                     }
                 }
             }
@@ -181,11 +186,12 @@ struct AgentArtifactScanner {
     }
 
     private func inspect(_ base: URL, _ source: String, _ rule: AgentArtifactRule, _ product: AgentProductRule,
-                         _ live: AgentDesktopActivity, _ budget: inout AgentArtifactFiles.Budget) -> AgentArtifact? {
+                         _ live: AgentDesktopActivity, retained: Bool, _ budget: inout AgentArtifactFiles.Budget) -> AgentArtifact? {
         guard let snap = AgentArtifactFiles.snapshot(base: base, rule: rule,
                                                     includeLargeFiles: source == "workspace" && rule.role == .workspace, budget: &budget) else { return nil }
         let state: AgentArtifactState
         if !snap.complete { state = .incomplete }
+        else if retained && rule.recyclable && source == "home" { state = .excluded }
         else if !rule.recyclable || source != "home" { state = .protected }
         else if !snap.safe || live.unknown { state = .uncertain }
         else if let app = product.app, live.active.contains(app) { state = .running }
@@ -208,7 +214,7 @@ struct AgentArtifactScanner {
     }
 
     static func recordMove(_ reference: NSURL, at target: URL, label: String, bytes: Int64,
-                           journal: AgentCleanupJournal) throws -> String {
+                           journal: AgentCleanupJournal, beforeTrash: () throws -> Void = {}) throws -> String {
         let fm = FileManager.default
         var trash = try? fm.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: target, create: false)
         if trash == nil {
@@ -222,8 +228,10 @@ struct AgentArtifactScanner {
                 }
             }
         }
-        return try journal.move(reference: reference, original: target, label: label, bytes: bytes,
-                                trashRoot: trash, mover: trashDestination)
+        return try journal.move(reference: reference, original: target, label: label, bytes: bytes, trashRoot: trash) { issued in
+            try beforeTrash()
+            return try trashDestination(issued)
+        }
     }
 
     func recycle(_ selection: [AgentArtifact], journal: AgentCleanupJournal = .standard,
@@ -239,12 +247,13 @@ struct AgentArtifactScanner {
                   let rule = owner.home.first(where: { $0.recyclable && $0.path == selected.relativePath }) else {
                 return receipt("项目受保护")
             }
+            guard !retention.retainedProducts().contains(owner.id) else { return receipt("该 Agent 缓存已设为保留") }
             let target = home.appendingPathComponent(rule.path)
             guard let cfRef = CFURLCreateFileReferenceURL(nil, target as CFURL, nil)?.takeRetainedValue(),
                   (CFURLGetString(cfRef) as String).hasPrefix("file:///.file/id=") else { return receipt("无法确认文件身份") }
             func stillMatches() -> Bool {
                 var budget = budgets()
-                guard let current = inspect(home, "home", rule, owner, activity(), &budget),
+                guard let current = inspect(home, "home", rule, owner, activity(), retained: retention.retainedProducts().contains(owner.id), &budget),
                       current.state == .selectable, current.signature == selected.signature,
                       let resolved = CFURLCreateFilePathURL(nil, cfRef, nil)?.takeRetainedValue() else { return false }
                 return (resolved as URL).standardizedFileURL.path == target.standardizedFileURL.path
@@ -255,14 +264,15 @@ struct AgentArtifactScanner {
             NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: target, options: .forMoving, error: &failure) { _ in
                 guard stillMatches() else { result = receipt("文件或应用状态已变化"); return }
                 do {
-                    if let recycler {
-                        try recycler(cfRef as NSURL)
-                        result = receipt("已移入废纸篓", true)
-                    } else {
-                        let message = try Self.recordMove(cfRef as NSURL, at: target, label: owner.name + " 缓存",
-                                                          bytes: selected.allocatedBytes, journal: journal)
-                        result = receipt(message, true)
+                    let message = try retention.withMovePermission(for: owner.id) {
+                        if let recycler {
+                            try recycler(cfRef as NSURL)
+                            return "已移入废纸篓"
+                        }
+                        return try Self.recordMove(cfRef as NSURL, at: target, label: owner.name + " 缓存",
+                                                   bytes: selected.allocatedBytes, journal: journal)
                     }
+                    result = receipt(message, true)
                 } catch { result = receipt(error.localizedDescription) }
             }
             return failure.map { receipt($0.localizedDescription) } ?? result

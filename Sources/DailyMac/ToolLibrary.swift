@@ -15,6 +15,10 @@ struct MacTool: Identifiable, Hashable {
 
 extension MacTool {
     static let all: [MacTool] = [
+        .init("agent-review","维护建议","sparkle.magnifyingglass","开发","按 Agent 核对缓存占用、保留原因和本机模型解读"),
+        .init("agent-runtime","Agent 运行监视器","waveform.path.ecg","开发","查看进程内存、响应耗时、首 Token 延迟与样本覆盖"),
+        .init("archived-sessions","Codex 归档会话","archivebox","开发","核对归档记录，占用与日期，按选择移入废纸篓或放回"),
+        .init("git-worktrees","Git 工作树","arrow.triangle.branch","开发","检查分支、未提交工作与依赖占用，复核可重建缓存"),
         .init("agent-setup","Agent 自动接入","slider.horizontal.3","开发","检测已登录账号、配置 MCP 与本地模型，启动开源 Agent"),
         .init("activity","整理活动","clock.arrow.circlepath","维护","查看空间扫描、Agent 清理和云盘回收记录"),
         .init("desktop-rollback","Claude Desktop 配置回滚","clock.arrow.circlepath","开发","创建本机恢复点，核对变更并还原 Desktop 配置"),
@@ -255,6 +259,10 @@ struct ToolLibrary: View {
             ScrollView {
                 Group {
                     switch tool.id {
+                    case "agent-review": MaintenanceReviewView()
+                    case "agent-runtime": AgentRuntimeView()
+                    case "archived-sessions": ArchivedSessionsView()
+                    case "git-worktrees": WorktreeAuditView()
                     case "agent-setup": AgentSetupView()
                     case "activity": MaintenanceActivityView(openTool: navigation.follow)
                     case "desktop-rollback": ClaudeDesktopRestoreView(initiallyExpanded: true)
