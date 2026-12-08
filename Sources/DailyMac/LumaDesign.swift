@@ -3,7 +3,6 @@ import AppKit
 
 enum LumaTheme {
     static let base = Color(red: 0.082, green: 0.077, blue: 0.111)
-    static let side = Color(red: 0.099, green: 0.092, blue: 0.133)
     static let panel = Color(red: 0.125, green: 0.119, blue: 0.164)
     static let line = Color.white.opacity(0.087)
     static let text = Color(red: 0.96, green: 0.946, blue: 0.989)

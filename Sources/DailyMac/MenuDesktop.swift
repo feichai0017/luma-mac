@@ -167,6 +167,9 @@ final class MenuDesktop: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             newWindow.title = "栖光"
             newWindow.titleVisibility = .hidden
             newWindow.titlebarAppearsTransparent = true
+            newWindow.titlebarSeparatorStyle = .none
+            newWindow.isOpaque = false
+            newWindow.backgroundColor = .clear
             newWindow.appearance = NSAppearance(named: .darkAqua)
             newWindow.isReleasedWhenClosed = false
             newWindow.minSize = NSSize(width: 940, height: 650)

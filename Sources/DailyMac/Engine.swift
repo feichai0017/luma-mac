@@ -49,6 +49,8 @@ final class MacEngine: ObservableObject {
     @Published private(set) var phase = "等待扫描"
     @Published private(set) var isScanning = false
     @Published private(set) var lastScan: Date?
+    @Published private(set) var recentScan: CompletedSpaceScan?
+    @Published private(set) var recentScanReadFailed = false
     @Published private(set) var agents: [LocalAgentUsage]
     @Published private(set) var isLoadingUsage = false
 
@@ -61,6 +63,21 @@ final class MacEngine: ObservableObject {
         self.home = home.standardizedFileURL.resolvingSymlinksInPath()
         disk = DiskSnapshot.read(at: self.home)
         agents = UsageReader.detect(at: self.home)
+    }
+
+    func loadRecentScan() async {
+        guard lastScan == nil else { return }
+        let store = ScanActivityStore(home: home)
+        let result = await Task.detached(priority: .utility) { Result { try store.read().first } }.value
+        guard !Task.isCancelled, lastScan == nil else { return }
+        switch result {
+        case .success(let latest):
+            recentScan = latest
+            recentScanReadFailed = false
+        case .failure:
+            recentScan = nil
+            recentScanReadFailed = true
+        }
     }
 
     func startScan() {
@@ -120,6 +137,8 @@ final class MacEngine: ObservableObject {
         }.value
         items = results
         self.disk = disk
+        recentScan = completed
+        recentScanReadFailed = false
         lastScan = completed.date
         progress = 1
         phase = completed.partial ? "扫描完成 · 部分目录为下限" : "扫描完成"

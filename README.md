@@ -4,6 +4,8 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 栖光是面向 macOS 的开源日常管家。单击菜单栏的四角星即可查看 CPU、内存、可用磁盘、电量、网络和 Agent 用量，也可以直接扫描空间或打开文件夹空间构成。关闭主窗口后四角星继续可用。在面板右下角点「退出栖光」可退出进程，左下角可选择登录时启动。
 
+<img src="docs/overview.jpg" alt="栖光总览的扫描入口、磁盘容量仪表与三个可自定义的工作区入口" width="950">
+
 ## 让本机 Agent 自动接入
 
 第一次打开「Agent 接入 → 自动接入 → 后台发现」，勾选要跟踪的客户端，点「开启后台发现」。也可以提前选中尚未安装的 Agent。关掉主窗口后，栖光会留在菜单栏，继续检测所选客户端的登录和安装变化。想在重启 Mac 后自动恢复，可在菜单栏面板开启「登录时启动」。
@@ -23,9 +25,7 @@ Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的�
 
 ## 桌面导航与整理活动
 
-点总览的「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
-
-<img src="docs/overview.jpg" alt="栖光总览的扫描入口、双色磁盘表盘与三个可自定义的工作区入口" width="950">
+总览使用 macOS 窗口毛玻璃。「最近检查」会显示上次扫描的时间、位置数和缓存占用，重新打开栖光也能回看。切换表盘可以查看可用或已用空间。点「编辑入口」选择三个常用工作区，用 ⌥⌘← 和 ⌥⌘→ 后退、前进。完成空间扫描后，可在空间清理页点击占比图筛选相应缓存。工具箱中的「整理活动」汇总最近扫描和本机、云盘的回收收据，支持按来源回看。
 
 ## 项目工作区
 
@@ -65,7 +65,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.10.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.11.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 
@@ -78,7 +78,7 @@ brew install --cask feichai0017/luma-mac/luma-mac
 
 <img src="docs/toolbox.jpg" alt="栖光工具箱的分类、收藏和工具卡片" width="950">
 
-用 ⌘K 搜索页面和单个工具，⌘1 至 ⌘9 可直接打开对应页面。打开「减少动态效果」后，侧栏与扫描效果会简化。各模块范围和已知差异见 [功能对照](FEATURES.md)。
+用 ⌘K 搜索页面和单个工具，⌘1 至 ⌘9 可直接打开对应页面。总览会随系统的「减少动态效果」和「降低透明度」设置调整动效和材质。各模块范围和已知差异见 [功能对照](FEATURES.md)。
 
 ## 从 Agent 使用栖光
 

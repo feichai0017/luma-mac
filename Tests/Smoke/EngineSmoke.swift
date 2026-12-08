@@ -130,6 +130,13 @@ private struct EngineSmoke {
 
         let model = MacEngine(home: home)
         try require(model.lastScan == nil && model.items.isEmpty, "Opening the app should not deep-scan")
+        await model.loadRecentScan()
+        try require(model.recentScan == nil, "An empty activity log should leave the overview empty")
+        let corruptHistory = ScanActivityStore(home: scratch.appendingPathComponent("corrupt-home"))
+        try put(Data("invalid".utf8), at: corruptHistory.directory.appendingPathComponent("scans.json"))
+        let damaged = MacEngine(home: scratch.appendingPathComponent("corrupt-home"))
+        await damaged.loadRecentScan()
+        try require(damaged.recentScanReadFailed && damaged.recentScan == nil, "An unreadable history must not look empty")
         model.startScan()
         model.cancelScan()
         model.startScan()
@@ -140,6 +147,11 @@ private struct EngineSmoke {
         try require(saved.date == model.lastScan && saved.locations == model.items.count &&
                     saved.bytes == model.items.reduce(0) { $0 + $1.bytes },
                     "Only the completed scan should be persisted, with measured candidate bytes")
+        let reopened = MacEngine(home: home)
+        await reopened.loadRecentScan()
+        try require(reopened.recentScan?.id == saved.id && reopened.lastScan == nil &&
+                    reopened.items.isEmpty && !reopened.isScanning,
+                    "The overview must restore the summary without starting a scan or restoring old candidates")
         try history.append(saved)
         let sameScanCount = try history.read().count
         try require(sameScanCount == 1, "Replayed scan should not create a second event")

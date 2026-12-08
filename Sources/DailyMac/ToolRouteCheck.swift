@@ -139,8 +139,12 @@ enum ToolRouteCheck {
         guard control("overview.shortcuts.edit") != nil,
               click("workspace.back"), waitFor({ navigation.route == route && control(choose) != nil }),
               click("workspace.forward"), waitFor({ control("overview.disk.mode") != nil }),
-              click("workspace.storage") else { return fail("Workspace history did not restore the tool and overview") }
-        engine.startScan()
+              click("overview.recent"), waitFor({ control("activity.refresh") != nil }),
+              click("workspace.back"), waitFor({ control("overview.scan.action") != nil }) else {
+            return fail("Workspace history did not restore the overview and its scan history")
+        }
+        guard click("overview.scan.action"), waitFor({ engine.lastScan != nil }),
+              click("overview.recent") else { return fail("The overview did not open the completed scan") }
         let agentRow = "storage.inspect." + fixturePaths[0]
         let developerRow = "storage.inspect." + fixturePaths[1]
         guard waitFor({ !engine.isScanning && control(agentRow) != nil && control(developerRow) != nil }),

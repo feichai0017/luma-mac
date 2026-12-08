@@ -79,7 +79,9 @@ private func renderPreview(page: String, destination: URL) throws {
     app.setActivationPolicy(.accessory)
     app.appearance = NSAppearance(named: .darkAqua)
     app.finishLaunching()
-    let engine = MacEngine()
+    let env = ProcessInfo.processInfo.environment
+    let fixtureHome = env["LUMA_PREVIEW_FIXTURE"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    let engine = MacEngine(home: fixtureHome ?? FileManager.default.homeDirectoryForCurrentUser)
     let metrics = MenuTelemetry()
     defer { metrics.closed() }
     let host: NSHostingView<AnyView>
@@ -106,6 +108,7 @@ private func renderPreview(page: String, destination: URL) throws {
         bounds = NSRect(x: 0, y: 0, width: compact ? 940 : 1110, height: compact ? 650 : 740)
         host = NSHostingView(rootView: AnyView(RootView(initialPage: initial, engine: engine, previewLedger:previewLedger, toolNavigation:navigation)
             .frame(width: bounds.width, height: bounds.height)
+            .background(LumaTheme.base)
             .preferredColorScheme(.dark)))
     }
     let window = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)

@@ -46,6 +46,7 @@ struct StudioHeader: View {
 struct StudioShortcuts: View {
     let go: (LumaPage) -> Void
     @AppStorage("workspace.overview.shortcuts") private var stored = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let defaults: [LumaPage] = [.growth, .recovery, .projectCosts]
     private var choices: [LumaPage] { (LumaPage.mac + LumaPage.studio).filter { $0 != .overview } }
 
@@ -67,7 +68,7 @@ struct StudioShortcuts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("工作台快捷入口").font(.headline)
+                Text("工作台快捷入口").font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Menu {
                     ForEach(pages) { current in
@@ -83,16 +84,19 @@ struct StudioShortcuts: View {
                     Divider()
                     Button("恢复默认入口") { stored = "" }.disabled(pages == defaults)
                 } label: {
-                    Label("编辑入口", systemImage: "slider.horizontal.3").font(.caption)
+                    Label("编辑入口", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 11, weight: .medium))
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityIdentifier("overview.shortcuts.edit")
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 11) {
                 ForEach(pages) { page in
                     ProjectShortcut(page: page, open: go)
+                        .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.08), value: pages)
         }
     }
 }
@@ -102,6 +106,8 @@ private struct ProjectShortcut: View {
     let open: (LumaPage) -> Void
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var hint: String {
         switch page {
@@ -122,45 +128,85 @@ private struct ProjectShortcut: View {
 
     var body: some View {
         let tint = page.accent
-        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         Button { open(page) } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Image(systemName: page.icon)
-                        .font(.system(size: 17, weight: .medium))
-                        .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
-                        .frame(width: 33, height: 33)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                    Spacer()
-                    Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tint.opacity(hover ? 1 : 0.7))
-                        .offset(x: hover && !reduceMotion ? 2 : 0, y: hover && !reduceMotion ? -2 : 0)
-                }.padding(.bottom, 8)
-                Text(page.label).font(.system(size: 16, weight: .semibold))
-                Text(hint).font(.caption).foregroundStyle(LumaTheme.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: page.shortcutLabel)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .tracking(1).foregroundStyle(tint)
+                    .padding(.horizontal, 6).frame(height: 19)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tint.opacity(0.28)))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Text(page.label)
+                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(LumaTheme.text)
+                Text(hint).font(.system(size: 11)).foregroundStyle(LumaTheme.secondary)
             }
-            .padding(15).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 15).padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 105)
             .background {
-                shape.fill(LumaTheme.panel)
-                shape.fill(LinearGradient(colors: [tint.opacity(0.06), tint.opacity(0.15)],
-                                          startPoint: .bottomLeading, endPoint: .topTrailing))
-                GeometryReader { bounds in
-                    Image(systemName: page.icon)
-                        .font(.system(size: 93, weight: .ultraLight))
-                        .foregroundStyle(tint.opacity(hover ? 0.24 : 0.13))
-                        .rotationEffect(.degrees(hover && !reduceMotion ? -9 : -15))
-                        .position(x: bounds.size.width - 24, y: 43)
+                ZStack(alignment: .topTrailing) {
+                    if reduceTransparency {
+                        shape.fill(LumaTheme.panel)
+                    } else {
+                        shape.fill(.thinMaterial)
+                        shape.fill(LumaTheme.panel.opacity(0.54))
+                    }
+                    shape.fill(LinearGradient(colors: [.clear, tint.opacity(hover ? 0.21 : 0.13)],
+                                              startPoint: .bottomLeading, endPoint: .topTrailing))
+                    tile(tint: tint)
+                        .padding(.top, 10).padding(.trailing, 17)
                 }
-                .clipShape(shape).accessibilityHidden(true)
+                .clipShape(shape)
+                .accessibilityHidden(true)
             }
-            .overlay(shape.strokeBorder(tint.opacity(hover ? 0.63 : 0.24), lineWidth: 0.8))
+            .overlay(shape.strokeBorder(LinearGradient(
+                colors: [tint.opacity(contrast == .increased || hover ? 0.72 : 0.35),
+                         .white.opacity(0.085), tint.opacity(0.22)],
+                startPoint: .topTrailing, endPoint: .bottomLeading), lineWidth: 1))
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ShortcutPressStyle())
         .offset(y: hover && !reduceMotion ? -2 : 0)
         .onHover { hover = $0 }
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.12), value: hover)
+        .accessibilityLabel(page.label)
+        .accessibilityHint(hint)
         .accessibilityIdentifier("overview.shortcut." + page.rawValue)
+    }
+
+    private func tile(tint: Color) -> some View {
+        let tileShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let lifts = hover && !reduceMotion
+        return ZStack {
+            if !reduceTransparency {
+                tileShape.fill(tint.opacity(0.08))
+                    .overlay(tileShape.strokeBorder(tint.opacity(0.22)))
+                    .rotationEffect(.degrees(9)).offset(x: 5, y: 3)
+            }
+            tileShape.fill(LinearGradient(colors: [tint.opacity(0.32), tint.opacity(0.1)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(tileShape.strokeBorder(tint.opacity(0.55), lineWidth: 0.8))
+                .overlay {
+                    Image(systemName: page.icon)
+                        .font(.system(size: 20, weight: .medium))
+                        .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
+                }
+                .rotationEffect(.degrees(reduceTransparency ? 0 : lifts ? 0 : -6))
+                .offset(x: lifts ? -1 : 0, y: lifts ? -2 : 0)
+        }
+        .frame(width: 41, height: 36)
+    }
+}
+
+private struct ShortcutPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? 0.045 : 0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.983 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

@@ -31,8 +31,8 @@ struct MacQuickTools: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("常用工具").font(.system(size:17,weight:.semibold))
-            HStack(spacing:12) {
+            Text("常用工具").font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 8) {
                 shortcut("活动监视器", icon:"waveform.path.ecg", tint:LumaTheme.mint) {
                     guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") else {
                         openError = "系统没有返回活动监视器的应用位置。"; return
@@ -41,7 +41,7 @@ struct MacQuickTools: View {
                         if let error { DispatchQueue.main.async { openError = error.localizedDescription } }
                     }
                 }
-                shortcut("下载文件夹", icon:"arrow.down.to.line", tint:LumaTheme.lavender) {
+                shortcut("下载文件夹", icon:"arrow.down.circle", tint:LumaTheme.lavender) {
                     guard let url = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first,
                           FileManager.default.fileExists(atPath:url.path), NSWorkspace.shared.open(url) else {
                         openError = "无法打开当前用户的下载文件夹。"; return
@@ -56,14 +56,36 @@ struct MacQuickTools: View {
 
     private func shortcut(_ text:String, icon:String, tint:Color, open:@escaping ()->Void) -> some View {
         Button(action:open) {
-            HStack(spacing:9) {
-                Image(systemName:icon).frame(width:20).foregroundStyle(tint)
-                Text(text).font(.system(size:13,weight:.medium)); Spacer()
-                Image(systemName:"arrow.up.right").font(.system(size:10,weight:.medium)).foregroundStyle(LumaTheme.secondary)
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(tint)
+                Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(LumaTheme.secondary)
             }
-            .padding(.horizontal,14).frame(height:40)
-            .background(LumaTheme.panel,in:RoundedRectangle(cornerRadius:11,style:.continuous))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).help("打开\(text)")
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .modifier(OverviewUtilitySurface())
+        }
+        .buttonStyle(WorkspaceRowStyle())
+        .help("打开\(text)")
+    }
+}
+
+struct OverviewUtilitySurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(LumaTheme.panel)
+                } else {
+                    shape.fill(.white.opacity(0.047))
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.7) }
+            .contentShape(shape)
     }
 }
