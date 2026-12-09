@@ -149,6 +149,11 @@ import SwiftUI
         if let change = copiedKeyChange, NSPasteboard.general.changeCount == change { NSPasteboard.general.clearContents() }
         copiedKeyChange = nil
     }
+    var scienceConnection: CPALocalAPI? {
+        guard let port else { return nil }
+        return try? CPALocalAPI(port: port, key: localKey)
+    }
+
     func copyKey() {
         guard port != nil else { return }
         let board = NSPasteboard.general

@@ -3,11 +3,15 @@ import SwiftUI
 struct CPAProviderPluginView: View {
     let service: CPAManagedService?
     @State private var expanded = false
-    @State private var snapshot: CPAProviderPlugins.Snapshot?
+    @State private var showStore = false
+    @State private var installed: [CPAProviderPlugins.Installed]?
+    @State private var entries: [CPAProviderPlugins.Entry] = []
+    @State private var search = ""
     @State private var busy = false
+    @State private var loadingStore = false
     @State private var message = ""
-    @State private var selected: CPAProviderPlugins.Entry?
-    @State private var removal = false
+    @State private var storeIssue = ""
+    @State private var selected: CPAProviderPlugins.Action?
 
     private var client: CPAProviderPlugins? {
         guard let service else { return nil }
@@ -23,83 +27,117 @@ struct CPAProviderPluginView: View {
                     Text("启动栖光托管的 CPA 后，可查看已安装插件和官方商店。")
                 } else {
                     HStack {
-                        Button("刷新插件清单") { Task { await refresh() } }
-                            .disabled(busy)
+                        Text(installed.map { "本机插件 · " + String($0.count) } ?? "本机插件").font(.headline)
+                        Spacer()
                         if busy { ProgressView().controlSize(.small) }
-                    }
-                    if let snapshot {
-                        Text("本机插件 · \(snapshot.installed.count)").font(.headline)
-                        if snapshot.installed.isEmpty { Text("尚未安装插件。") }
-                        ForEach(snapshot.installed) { installed in
-                            HStack {
-                                Text(installed.metadata?.name ?? installed.id)
-                                if let version = installed.metadata?.version { Text(version).foregroundStyle(.secondary) }
-                                Spacer()
-                                Text(installed.effective_enabled ? "已生效" : "未生效").foregroundStyle(.secondary)
-                                if let entry = snapshot.entries.first(where: { $0.id == installed.id && $0.removable }) {
-                                    Button("移除", role: .destructive) { removal = true; selected = entry }
-                                }
-                            }
-                        }
-                        Text("官方商店 · 提供商").font(.headline)
-                        if let issue = snapshot.storeIssue { Text(issue).foregroundStyle(.secondary) }
-                        else if snapshot.entries.isEmpty { Text("官方商店当前没有提供商插件。") }
-                        else {
-                            ForEach(snapshot.entries) { entry in
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(entry.name)
-                                        Text([entry.author, entry.version].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if entry.installed { Text("已安装").foregroundStyle(.secondary) }
-                                    else if entry.installable { Button("安装") { removal = false; selected = entry } }
-                                    else { Text("条件不符").foregroundStyle(.secondary) }
-                                }
-                            }
-                        }
+                        Button("刷新") { Task { await refresh() } }
                     }
                     if !message.isEmpty { Text(message).textSelection(.enabled) }
+                    if let installed {
+                        if installed.isEmpty { Text("尚未安装插件。").foregroundStyle(.secondary) }
+                        ForEach(installed) { item in
+                            HStack {
+                                Text(item.title)
+                                if let version = item.metadata?.version { Text(version).foregroundStyle(.secondary) }
+                                Spacer()
+                                Text(item.status).foregroundStyle(.secondary)
+                                if item.managed {
+                                    if item.present {
+                                        Button(item.enabled ? "停用" : "启用") { selected = .setEnabled(item, !item.enabled) }
+                                    }
+                                    Button("移除", role: .destructive) { selected = .remove(item) }
+                                }
+                            }
+                        }
+                    }
+                    store
                 }
             }.font(.caption).padding(.top, 4).disabled(busy)
         } label: {
             Label("提供商插件", systemImage: "puzzlepiece.extension")
         }
         .onChange(of: expanded) { _, open in
-            if open, snapshot == nil { Task { await refresh() } }
+            if open { Task { await refresh() } }
         }
-        .alert(removal ? "移除所选插件？" : "安装所选提供商插件？", isPresented: Binding(
+        .alert((selected?.title ?? "") + "所选插件？", isPresented: Binding(
             get: { selected != nil }, set: { if !$0 { selected = nil } }
-        ), presenting: selected) { item in
+        ), presenting: selected) { action in
             Button("取消", role: .cancel) {}
-            Button(removal ? "移除" : "安装", role: removal ? .destructive : nil) {
-                let action: CPAProviderPlugins.Action = removal ? .remove : .install
-                Task { await change(action, item: item) }
+            if case .remove = action {
+                Button("移除", role: .destructive) { Task { await refresh(action) } }
+            } else {
+                Button(action.title) { Task { await refresh(action) } }
             }
-        } message: { item in
-            Text(removal ? "CPA 将移除 \(item.name) 的插件文件和配置。" :
-                    "\(item.name) 来自 CPA 官方商店，插件代码将在这台 Mac 的托管 CPA 进程内运行。")
+        } message: { action in
+            switch action {
+            case .remove: Text("CPA 将移除 \(action.name) 的插件文件和配置。")
+            case .setEnabled(_, false): Text("CPA 将停用 \(action.name)，保留插件文件和设置。")
+            case .install, .setEnabled(_, true): Text("\(action.name) 来自 CPA 官方商店，插件代码将在这台 Mac 的托管 CPA 进程内运行。")
+            }
         }
     }
 
-    @MainActor private func refresh() async {
-        guard let client, !busy else { return }
-        busy = true
-        defer { busy = false }
-        do { snapshot = try await client.snapshot(); message = "" }
-        catch { snapshot = nil; message = error.localizedDescription }
+    private var store: some View {
+        DisclosureGroup("官方商店 · 提供商", isExpanded: $showStore) {
+            VStack(alignment: .leading, spacing: 6) {
+                if loadingStore { ProgressView().controlSize(.small) }
+                else if !storeIssue.isEmpty { Text(storeIssue).foregroundStyle(.secondary) }
+                else if entries.isEmpty { Text("官方商店当前没有提供商插件。") }
+                else {
+                    TextField("搜索名称、标识或作者", text: $search)
+                    let results = entries.filter { entry in
+                        search.isEmpty || [entry.name, entry.id, entry.author ?? ""].contains { $0.localizedCaseInsensitiveContains(search) }
+                    }
+                    if results.isEmpty { Text("没有匹配的提供商。") }
+                    else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(results) { entry in
+                                    HStack {
+                                        VStack(alignment: .leading) {
+                                            Text(entry.name)
+                                            Text([entry.author, entry.version].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if installed?.contains(where: { $0.id == entry.id }) == true {
+                                            Text("已安装").foregroundStyle(.secondary)
+                                        } else if entry.installable {
+                                            Button("安装") { selected = .install(entry) }.disabled(installed == nil)
+                                        } else { Text("条件不符").foregroundStyle(.secondary) }
+                                    }
+                                }
+                            }
+                        }.frame(height: min(230, CGFloat(results.count * 44)))
+                    }
+                }
+            }.padding(.top, 4)
+        }.onChange(of: showStore) { _, open in
+            if open { Task { await refreshStore() } }
+        }
     }
 
-    @MainActor private func change(_ action: CPAProviderPlugins.Action, item: CPAProviderPlugins.Entry) async {
+    @MainActor private func refreshStore() async {
+        guard let client, !loadingStore else { return }
+        loadingStore = true
+        defer { loadingStore = false }
+        do { entries = try await client.catalog(); storeIssue = "" }
+        catch { entries = []; storeIssue = error.localizedDescription }
+    }
+
+    @MainActor private func refresh(_ action: CPAProviderPlugins.Action? = nil) async {
         guard let client, !busy else { return }
         busy = true
-        defer { busy = false }
-        do {
-            try await client.change(action, selected: item)
-            message = action == .install ? "已核实 \(item.name) 的安装记录。" : "已确认移除 \(item.name)。"
-        } catch { message = error.localizedDescription }
-        do { snapshot = try await client.snapshot() }
-        catch { snapshot = nil; message += " " + error.localizedDescription }
+        message = ""
+        if let action {
+            do {
+                try await client.change(action)
+                message = "已确认" + action.title + " " + action.name + "。"
+            } catch { message = error.localizedDescription }
+        }
+        do { installed = try await client.installedList() }
+        catch { installed = nil; message += " " + error.localizedDescription }
+        busy = false
+        if showStore { await refreshStore() }
     }
 }

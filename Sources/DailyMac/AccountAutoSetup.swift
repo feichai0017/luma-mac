@@ -113,8 +113,10 @@ struct AccountAutoSetup {
         func reading(_ identity: String, title: String, note: String, metrics: [AccountMetric] = [], notes: [String] = [], active: Bool = true) -> Reading {
             let key = [provider.rawValue, scope, identity].joined(separator: "\u{1F}")
             let hash = SHA256.hash(data: Data(key.utf8)).map { String(format:"%02x",$0) }.joined()
+            let fingerprint = provider == .codex && identity.hasPrefix("user:")
+                ? QuotaProfile.codexIdentityFingerprint(String(identity.dropFirst(5))) : nil
             return Reading(provider: provider, title: String(title.prefix(80)), binding: hash,
-                           snapshot: .init(updated: Date(), metrics: metrics, notes: [note] + notes), active: active, managedProfileID: managedProfileID)
+                           snapshot: .init(updated: Date(), metrics: metrics, notes: [note] + notes, accountFingerprint: fingerprint), active: active, managedProfileID: managedProfileID)
         }
         do {
             switch provider {

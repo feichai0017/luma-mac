@@ -1,10 +1,12 @@
-# 栖光 0.14.0 功能对照
+# 栖光 0.16.0 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.15.0（构建 17）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.16.0（构建 18）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## Agent 维护与运行观测
 
-0.15.0 的首页使用日历按 Mac 本地日期归集五款 Agent，区分可核实的 Token、有活动但缺计量、未发现记录和来源未知。月历、近 26 周热图和菜单栏共用日账本。点某天的客户端可展开模型及四项 Token。托管 CPA 增加协议目录、官方提供商插件管理和可持久化的兼容上游。「用量分析」提供模型排行、来源覆盖和独立的代理用量，账号页可查询已登记隔离档案的归属。[日历与用量](docs/agent-usage-calendar.md)
+0.16.0 加入 [Claude Science 研究工作区](docs/claude-desktop-gateway.md)、CPA 插件启停和账号授权同步。Antigravity CLI 与 Harness Web 开启接入后可自动核对登录身份和后续计量。共享历史可按会话确认归属并撤销。[操作说明](docs/accounts.md) · [AIUsage 逐项对照](docs/agent-maintenance-comparison.md)
+
+首页使用日历按 Mac 本地日期归集五款 Agent，区分可核实的 Token、有活动但缺计量、未发现记录和来源未知。月历、近 26 周热图和菜单栏共用日账本。点某天的客户端可展开模型及四项 Token。托管 CPA 增加协议目录、官方提供商插件管理和可持久化的兼容上游。「用量分析」提供模型排行、来源覆盖和独立的代理用量，账号页可查询已登记隔离档案的归属。[日历与用量](docs/agent-usage-calendar.md)
 
 0.14.0 在「产物清理 → 缓存」集中显示可复核空间、保留原因和清理记录。菜单栏和 MCP 链接可打开同一个复核页。数据位置、解读和定时设置按需展开；Codex 的归档管理可以从「会话库」进入。
 
@@ -12,7 +14,7 @@
 | --- | --- |
 | 扩展 Agent 缓存目录 | 导入栖光 YAML 前预览实际命中、占用和规则文件 SHA-256。每条规则指定一个产品和一个确切目录。支持只统计或确认后移入废纸篓；桌面、CLI 和 MCP 共用启用的规则。[规则格式](docs/maintenance-rules.md) |
 | 回收项目依赖和工作树 | 可复核闲置关联工作树里被 Git 忽略的 `node_modules`。工作树无修改、无忽略内容且本地保存的远端引用支持合并判断时，可连同登记移入废纸篓并成对放回。本地分支仍可使用。该检查使用本机引用，线上 PR 状态未知。[工作树与撤销](docs/agent-artifacts.md#git-工作树和依赖) |
-| 批量导入已有 CPA 账号 | 可向运行中的栖光托管 CPA 导入 Codex、Antigravity 的标准导出 JSON。预览区分相同文件、已有身份和身份冲突，允许单项重试。已检测的客户端登录仍按其官方授权范围接入。[与 AIUsage 的差异](docs/agent-maintenance-comparison.md) |
+| 托管 CPA 账号同步 | 首次可为档案单独保存授权，之后从钥匙串一键同步。也可向运行中的栖光托管 CPA 导入 Codex、Antigravity 的标准导出 JSON。预览区分相同文件、已有身份和身份冲突，允许单项重试。已检测的客户端登录仍按其官方授权范围接入。[与 AIUsage 的差异](docs/agent-maintenance-comparison.md) |
 | 跨 Mac 查额度 | 远端使用 Apple Silicon Cask，开启远程登录及独立共享开关后，本机通过受信任的 SSH 连接读取已记录的匿名额度、窗口和时间。实时程度取决于远端上次刷新。 |
 | 本地解读与 Agent 复核 | 系统模型就绪且支持中文的 macOS 26 及以上可以一键用 Apple Intelligence 解读；也可用规则或已安装的 Ollama 模型。模型只接收产品 ID、可复核字节、受保护项数和统计不完整项数。15 个只读 MCP 工具、4 个提示覆盖查询、打开原生确认页和查询回执。[复核用法](docs/agent-artifacts.md#在-mcp-中审阅维护建议) |
 

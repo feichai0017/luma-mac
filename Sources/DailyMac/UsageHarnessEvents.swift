@@ -74,6 +74,7 @@ enum UsageHarnessEvents {
     private static func parse(_ data: Data, session id: String) -> UsageAgentSources.Parsed {
         var parsed = UsageAgentSources.Parsed()
         let decoder = JSONDecoder()
+        let sessionDigest = HarnessStatusEvidence.digest(id)
         var recognized = false, seeded = false, inherited = 0
         var model = "unknown", provider = "unknown", cwd: String?
         var last: (turn: Int, step: Int, index: Int)?
@@ -129,8 +130,11 @@ enum UsageHarnessEvents {
             else { measuredAt = ms }
             let at = Date(timeIntervalSince1970: Double(measuredAt) / 1000)
             let group = (row.data?.turn ?? currentTurn).map { "dsh|" + id + "|turn|" + String($0) }
-            let event = UsageObservation(id: key, at: at, model: model, provider: provider,
-                amounts: amount ?? .init(), cwd: cwd, activityOnly: amount == nil, activityGroup: group)
+            var event = UsageObservation(id: key, at: at, model: model, provider: provider,
+                amounts: amount ?? .init(), cwd: cwd, activityOnly: amount == nil, activityGroup: group, usageSession: id)
+            if assistant, amount != nil, provider == "deepseek-account" {
+                event.harnessReceipt = .init(session: sessionDigest, seq: seq, settledMS: ms)
+            }
             guard assistant, amount != nil, let turn = row.data?.turn, let step = row.data?.step else {
                 parsed.events.append(event)
                 if assistant && amount == nil { parsed.unverified += 1 }
@@ -195,7 +199,7 @@ enum UsageHarnessEvents {
             let label = labels.count == 1 ? labels[0] : ("unknown", "unknown")
             p.events.append(UsageObservation(id: "dsh-day|" + session + "|" + key, at: at,
                 model: usageLabel(label.1, fallback: "unknown"), provider: usageLabel(label.0, fallback: "unknown"),
-                amounts: complete ? totals : .init(), cwd: usageDirectory(doc.record.identity.cwd), activityOnly: !complete))
+                amounts: complete ? totals : .init(), cwd: usageDirectory(doc.record.identity.cwd), activityOnly: !complete, usageSession: session))
         }
         return p
     }

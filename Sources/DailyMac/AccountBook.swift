@@ -58,6 +58,7 @@ struct AccountProfile: Identifiable, Codable, Equatable {
     var provider: AccountProvider
     var source: AccountSource
     var nativeBinding: String?
+    var cpaGrantDigest: String?
     var quotaScope: String?
     var plan: String = ""
     var manualPercent: Decimal?
@@ -145,15 +146,18 @@ struct AccountBookState: Codable, Equatable {
     private var cursorTasks: [UUID: Task<AccountSnapshot, Error>] = [:]
     private let defaults: UserDefaults
     private let vault: AccountCredentialStore
+    private let cpaVault: AccountCredentialStore
     private let api: AccountAPI
     private let now: () -> Date
     private let notify: (AccountProfile) -> Void
     static let storageKey = "accountBook.v1"
 
     init(defaults: UserDefaults = .standard, vault: AccountCredentialStore = AccountKeychain(), api: AccountAPI = AccountAPI(),
+         cpaVault: AccountCredentialStore = AccountKeychain(service: "org.luma-mac.accounts.cpa-grants.v1"),
          now: @escaping () -> Date = Date.init, notify: @escaping (AccountProfile) -> Void = AccountNotification.submit) {
         self.defaults = defaults
         self.vault = vault
+        self.cpaVault = cpaVault
         self.api = api
         self.now = now
         self.notify = notify
@@ -196,6 +200,7 @@ struct AccountBookState: Codable, Equatable {
             guard previous.source == profile.source, previous.provider == profile.provider, previous.nativeBinding == profile.nativeBinding else { throw AccountFailure.input }
             profile.snapshot = previous.quotaScope == profile.quotaScope ? previous.snapshot : nil
         } else { profile.snapshot = nil }
+        profile.cpaGrantDigest = previous?.cpaGrantDigest
         let key = credential.trimmingCharacters(in: .whitespacesAndNewlines)
         if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin {
             if key.isEmpty {
@@ -274,8 +279,27 @@ struct AccountBookState: Codable, Equatable {
         try delete(id)
     }
 
+    func setCPAGrant(_ id: UUID, value: String?, digest: String?) throws {
+        guard let index = state.profiles.firstIndex(where: { $0.id == id }),
+              [.codex, .antigravity].contains(state.profiles[index].provider),
+              (value == nil) == (digest == nil) else { throw AccountFailure.input }
+        var new = state
+        new.profiles[index].cpaGrantDigest = digest
+        if let value { try cpaVault.put(value, for: id) }
+        else { try cpaVault.remove(id) }
+        try persist(new)
+    }
+
+    func cpaGrant(_ id: UUID) throws -> String {
+        guard state.profiles.contains(where: { $0.id == id && $0.cpaGrantDigest != nil }) else {
+            throw AccountFailure.missingKey
+        }
+        return try cpaVault.read(id, interactive: true)
+    }
+
     func delete(_ id: UUID) throws {
         guard let profile = state.profiles.first(where: { $0.id == id }) else { return }
+        if profile.cpaGrantDigest != nil { try cpaVault.remove(id) }
         if profile.source != .manual && !profile.source.usesLocalProfile && profile.source != .cursorWeb && profile.source != .nativeLogin { try vault.remove(id) }
         var new = state
         if profile.source == .nativeLogin, let binding = profile.nativeBinding {

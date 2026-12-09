@@ -16,6 +16,7 @@ struct MacTool: Identifiable, Hashable {
 extension MacTool {
     static let all: [MacTool] = [
         .init("agent-review","维护建议","sparkle.magnifyingglass","开发","按 Agent 核对缓存占用、保留原因和本机模型解读"),
+        .init("claude-science","Claude Science 研究工作区","flask","开发","选择研究模型、整理材料与独立会话"),
         .init("agent-runtime","Agent 运行监视器","waveform.path.ecg","开发","查看进程内存、响应耗时、首 Token 延迟与样本覆盖"),
         .init("archived-sessions","Codex 归档会话","archivebox","开发","核对归档记录，占用与日期，按选择移入废纸篓或放回"),
         .init("git-worktrees","Git 工作树","arrow.triangle.branch","开发","检查分支、未提交工作与依赖占用，复核可重建缓存"),
@@ -265,6 +266,7 @@ struct ToolLibrary: View {
                 Group {
                     switch tool.id {
                     case "agent-review": MaintenanceReviewView(handoff: navigation.reviewLink).id(navigation.reviewVisit)
+                    case "claude-science": ClaudeScienceWorkspaceView()
                     case "agent-runtime": AgentRuntimeView()
                     case "archived-sessions": ArchivedSessionsView()
                     case "git-worktrees": WorktreeAuditView()

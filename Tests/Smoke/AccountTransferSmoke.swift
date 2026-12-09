@@ -70,6 +70,21 @@ import Darwin
             try await live(binary: URL(fileURLWithPath: args[1]), root: root, rows: [set[0],set[2]], destination: folder)
             return
         }
+        let grant = try CPAImport.read(a)
+        var profile = AccountProfile(name: "fixture", provider: .codex, source: .manual)
+        try grant.checkProfile(profile)
+        profile.snapshot = .init(updated: Date(), metrics: [], notes: [],
+                                 accountFingerprint: QuotaProfile.codexIdentityFingerprint("different@example.invalid"))
+        do { try grant.checkProfile(profile); throw CocoaError(.fileWriteUnknown) } catch is CPAImport.Failure {}
+        do { try CPAImport.read(c).checkProfile(profile); throw CocoaError(.fileWriteUnknown) } catch is CPAImport.Failure {}
+        do {
+            _ = try CPAImport.installGrant(grant.payload, digest: "changed", into: folder, existing: [])
+            throw CocoaError(.fileWriteUnknown)
+        } catch is CPAImport.Failure {}
+        let grantPool = root.appendingPathComponent("grants")
+        try fm.createDirectory(at: grantPool, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try check(try CPAImport.installGrant(grant.payload, digest: grant.digest, into: grantPool, existing: []) == .imported, "grant sync")
+        try check(try CPAImport.installGrant(grant.payload, digest: grant.digest, into: grantPool, existing: []) == .existing, "grant retry")
         try record(b, suffix: "changed")
         let conflict = try CPAImport.preview(files: [a,b,c], existing: [.init(name:"native.json",provider:"antigravity",email:"ANOTHER@example.invalid",account:nil)])
         try check(conflict.map(\.status) == [.conflict,.conflict,.existing], "conflict or existing")

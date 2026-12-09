@@ -38,6 +38,13 @@ struct AccountsHubView: View {
             }
             #if !LUMA_STORE
             TrackedAgentAccounts()
+            DisclosureGroup("本机账号与会话归属") {
+                VStack(alignment: .leading, spacing: 12) {
+                    AntigravityTrackingView()
+                    Divider()
+                    HarnessTrackingView()
+                }.padding(.top, 8)
+            }.accessibilityIdentifier("accounts.usage.identities")
             #endif
             if book.state.profiles.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -96,11 +103,14 @@ struct AccountsHubView: View {
                     Button("在独立窗口打开此账号的官方用量页") { portal = active }
                     #if !LUMA_STORE
                     if let source = UsageAnalyticsSource(rawValue: active.provider.rawValue) {
-                        AccountUsageSummary(profile: active.id, source: source).id(active.id)
+                        AccountUsageSummary(profile: active.id, name: active.name, source: source).id(active.id)
                     }
                     Toggle("在 Mac 菜单栏单独显示此账号", isOn: Binding(get: { active.pinnedToMenu == true }, set: { pinned in
                         do { try book.pinToMenu(active.id, pinned: pinned) } catch { errorText = error.localizedDescription }
                     }))
+                    if active.provider == .codex || active.provider == .antigravity {
+                        AccountCPASyncView(profile: active).id(active.id)
+                    }
                     if active.source.usesLocalProfile { QuotaProfileControls(profile:active) }
                     #endif
                     if let percent = active.manualPercent {

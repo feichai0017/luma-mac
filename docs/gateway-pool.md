@@ -43,7 +43,9 @@
 
 「CPA 订阅池」可添加 OpenAI 兼容上游。停机后填写服务名称、API 基址、密钥和 1 至 64 个模型 ID，保存后启动生效。密钥存入栖光钥匙串，更换地址时需要重新输入密钥。启动后可在模型目录核对服务端实际发布的模型 ID。
 
-在「本机安装与服务」展开官方提供商插件，可以查看已安装项和商店目录、选择一个官方条目安装，或移除已确认来源的插件。操作后会重新读取托管实例的状态。已安装和运行时加载分别显示。上游设置与插件记录均可在重启后保留。[CPA 官方 v8 管理接口](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.18/internal/api/server_management_v8.go#L69-L75)
+在「本机安装与服务 → 提供商插件」查看本机插件。展开「官方商店 · 提供商」后可按名称、标识或作者搜索，选择一项安装。商店收录的插件来自不同作者，代码在托管 CPA 进程内运行。GitHub 限流时，面板会按服务返回的等待时间提示重试。
+
+托管插件可单独停用、启用和移除。停用后保留文件和配置，下次启动仍保持停用。面板根据 CPA 的实际生效标志显示状态，刚停用时插件可能仍在运行时的注册表里。商店离线时，栖光仍会通过本机清单核对已保存的插件来源和版本，再执行这些操作。[CPA 官方 v8 管理接口](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.18/internal/api/server_management_v8.go#L69-L75) [CPA 插件状态定义](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.18/internal/api/handlers/management/plugins.go)
 
 ## 查看每次转发的账号、模型与费用
 

@@ -10,6 +10,7 @@ struct CPAConnectorView: View {
     @State private var requested = false
     @State private var reader: Task<Void, Never>?
     @State private var expanded = false
+    @State private var showScience = false
     @State private var query = ""
     @State private var model = ""
     @State private var message = ""
@@ -47,6 +48,13 @@ struct CPAConnectorView: View {
                 Button(loading ? "正在读取…" : (connected ? "刷新模型" : "读取模型")) { probe() }
                     .disabled(api == nil || loading || launching).buttonStyle(LumaButton(primary:true)).accessibilityIdentifier("cpa.catalog.read")
             }.textFieldStyle(.roundedBorder)
+            DisclosureGroup(isExpanded: $showScience) {
+                if showScience {
+                    ClaudeScienceWorkspaceView(cpa: api, initialModel: audience == .claude ? model : "")
+                }
+            } label: {
+                Label("Claude Science · 研究工作区", systemImage: "books.vertical").accessibilityIdentifier("cpa.science")
+            }
             GatewayTariffView()
             CPAInstallView(port:UInt16(port)) { endpoint in
                 port = String(endpoint.port); key = endpoint.key

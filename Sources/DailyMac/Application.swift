@@ -6,6 +6,25 @@ struct LumaEntry {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments.count >= 3, arguments[1] == "agent", arguments[2] == "antigravity-status" {
+            exit(AntigravityStatusLine.run(Array(arguments.dropFirst(3))))
+        }
+        if arguments.count >= 3, arguments[1] == "agent", arguments[2] == "harness-observer" {
+            let setup = HarnessAutoSetup()
+            do {
+                switch Array(arguments.dropFirst(3)) {
+                case ["enable"]: try setup.setAccountObservationEnabled(true)
+                case ["disable"]: try setup.setAccountObservationEnabled(false)
+                case ["check"]: break
+                default: exit(2)
+                }
+                print(setup.accountObservationEnabled ? "enabled" : "disabled")
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("无法更新 Harness 账号识别设置。\n".utf8))
+                exit(1)
+            }
+        }
         if let code = SystemToolCLI.run(Array(arguments.dropFirst())) { exit(code) }
         if arguments.count >= 2, arguments[1] == "quota" {
             guard arguments.count == 4, arguments[2] == "claude-status", let id = UUID(uuidString:arguments[3]),

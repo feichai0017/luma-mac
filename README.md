@@ -8,7 +8,9 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 ## 首页的 Agent 使用日历
 
-在「总览」点一天，查看 Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 的使用记录。色点表示该日有证据。点客户端可查看当天各模型的四类 Token，或切到「26 周」浏览半年的活动。菜单栏直接显示今天的统计。点「近期用量」查看 7 天或 30 天的模型、Token 和已记录费用。账号页能查看后台发现和独立登录档案的用量。已接入 MCP 的 Agent 也可以回答「上周五我用了哪些 Agent？」。[数据来源和读数](docs/agent-usage-calendar.md) · [0.15 新版说明](docs/release-0.15.0.md)
+在「总览」点一天，查看 Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 的使用记录。色点表示该日有证据。点客户端可查看当天各模型的四类 Token，或切到「26 周」浏览半年的活动。菜单栏直接显示今天的统计。点「近期用量」查看 7 天或 30 天的模型、Token 和已记录费用。账号页能查看后台发现和独立登录档案的用量。已接入 MCP 的 Agent 也可以回答「上周五我用了哪些 Agent？」。[数据来源和读数](docs/agent-usage-calendar.md) · [0.16 新版说明](docs/release-0.16.0.md)
+
+在「账号与额度 → 本机账号与会话归属」接入 Antigravity CLI 或从栖光启动 Harness Web，按脱敏身份查近期用量。Codex 与 Antigravity 档案还可以把已关联的授权同步到托管 CPA。按 ⌘K 搜索「Claude Science」，选择模型、引用本地材料并保存独立研究会话。[账号接入](docs/accounts.md) · [研究工作区](docs/claude-desktop-gateway.md) · [插件与网关](docs/gateway-pool.md)
 
 ## 让 Agent 查这台 Mac
 
@@ -82,7 +84,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.15.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.16.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

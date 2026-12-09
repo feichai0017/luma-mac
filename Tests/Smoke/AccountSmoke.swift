@@ -73,7 +73,17 @@ private actor TestGate {
         let vault = TestVault()
         var status = 200
         let api = AccountAPI { _ in (Data(deep.utf8), status) }
-        let book = AccountBook(defaults: defaults, vault: vault, api: api)
+        let grantVault = TestVault()
+        let book = AccountBook(defaults: defaults, vault: vault, api: api, cpaVault: grantVault)
+        let testGrant = AccountProfile(name: "account grant", provider: .codex, source: .manual)
+        try book.save(testGrant, credential: "")
+        try book.setCPAGrant(testGrant.id, value: "fixture-secret", digest: "fixture-digest")
+        try book.save(testGrant, credential: "")
+        let storedGrant = try book.cpaGrant(testGrant.id)
+        precondition(storedGrant == "fixture-secret" && grantVault.interactiveReads == [true] && vault.items.isEmpty)
+        precondition(!String(decoding: defaults.data(forKey: AccountBook.storageKey)!, as: UTF8.self).contains("fixture-secret"))
+        try book.delete(testGrant.id)
+        precondition(grantVault.items.isEmpty)
         let missing = AccountProfile(name: "Missing", provider: .deepseek, source: .deepseek)
         do { try book.save(missing, credential: ""); preconditionFailure() } catch AccountFailure.missingKey {}
         var a = AccountProfile(name: " 工作 ", provider: .deepseek, source: .deepseek)

@@ -120,6 +120,17 @@ enum CPAImport {
         if present(preview, in: existing) { return .existing }
         let current = try read(row.file)
         guard current.digest == preview.digest else { throw Failure("文件已变化，请重新选择并核对。") }
+        return try publish(current, into: directory)
+    }
+
+    static func installGrant(_ payload: Data, digest: String, into directory: URL, existing: [Existing]) throws -> Status {
+        let current = try parse(payload)
+        guard current.digest == digest else { throw Failure("授权已变化，请重新核对。") }
+        if present(current, in: existing) { return .existing }
+        return try publish(current, into: directory)
+    }
+
+    private static func publish(_ current: Export, into directory: URL) throws -> Status {
         let parent = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { throw Failure("托管 CPA 的账号目录不可用。") }
         defer { close(parent) }
@@ -147,5 +158,15 @@ enum CPAImport {
             throw Failure("文件未写入托管账号目录。")
         }
         return .imported
+    }
+}
+
+extension CPAImport.Export {
+    func checkProfile(_ profile: AccountProfile) throws {
+        guard provider == profile.provider.rawValue else { throw CPAImport.Failure("服务商与档案不匹配。") }
+        if profile.provider == .codex, let expected = profile.snapshot?.accountFingerprint,
+           expected != QuotaProfile.codexIdentityFingerprint(email) {
+            throw CPAImport.Failure("导出邮箱与最近核对的 Codex 身份不匹配。")
+        }
     }
 }

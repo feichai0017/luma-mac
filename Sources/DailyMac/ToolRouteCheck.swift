@@ -262,6 +262,14 @@ enum ToolRouteCheck {
         guard waitFor({ control(match) != nil }), click(match), waitFor({
             window.sheets.isEmpty && navigation.route == route && control(choose) != nil
         }), visibleWindows() == originalWindows else { return fail("Searching for a tool did not open its controls in the host window") }
+        guard click("tool.back"), waitFor({ navigation.route == nil }) else { return fail("Could not return to the tool catalog") }
+        navigation.query = "Claude Science"
+        navigation.category = "开发"
+        guard waitFor({ control("tool.open.claude-science") != nil }), click("tool.open.claude-science"),
+              waitFor({ navigation.route == "claude-science" && control("science.workspace") != nil &&
+                        control("science.question") != nil && control("science.send") != nil }),
+              visibleWindows() == originalWindows, control("science.send")?.isAccessibilityEnabled?() == false
+        else { return fail("The research tool did not open its native editor in the existing window") }
         for (route, identifier) in [("archived-sessions", "archives.scan"), ("git-worktrees", "worktrees.choose"), ("agent-runtime", "runtime.title"), ("agent-review", "review.refresh")] {
             NotificationCenter.default.post(name: .lumaOpenTool, object: route)
             guard waitFor({ navigation.route == route && control(identifier) != nil }) else {
@@ -282,7 +290,7 @@ enum ToolRouteCheck {
               waitFor({ control("archives.scan") != nil }), visibleWindows() == originalWindows else {
             return fail("Scoped cache review, read-only locations or session archives did not complete in the same window")
         }
-        print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search, maintenance review, runtime and worktree routes")
+        print("PASS: native workspace history, editable shortcuts, cache mix filters, disk gauge, activity, full-history sessions, account switch, Desktop recovery, tool search, Claude Science workspace, maintenance review, runtime and worktree routes")
         return true
     }
 }

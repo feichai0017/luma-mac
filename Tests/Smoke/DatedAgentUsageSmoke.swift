@@ -7,7 +7,7 @@ import Darwin
     static func check(_ condition: @autoclosure () -> Bool, _ line: Int = #line) throws {
         if !condition() { throw Failed(line: line) }
     }
-    static func main() throws {
+    static func main() async throws {
         let home = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).resolvingSymlinksInPath()
         let now = Date(), yesterday = now.addingTimeInterval(-86_400)
         let t = Int(yesterday.timeIntervalSince1970 * 1000), day = ISO8601DateFormatter().string(from: yesterday)
@@ -134,6 +134,7 @@ import Darwin
         try check(across?.at == Date(timeIntervalSince1970: Double(before)/1000))
         let again = try report(.harness)
         try check(again.1.reused >= 2 && again.0.count == rowsH.count + 1)
+        try await UsageSessionAttributionSmoke.run(home: home.appendingPathComponent("ownership"))
         print("PASS dated Antigravity CLI/IDE and Harness events, real day boundaries, retry replacement, inherited records, opaque coverage and projection deduplication")
     }
 }

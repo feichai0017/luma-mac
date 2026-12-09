@@ -120,7 +120,7 @@ enum UsageAntigravityEvents {
                         if amounts == nil { parsed.unverified += 1 }
                         rows[s.step_index] = UsageObservation(id: key,
                             at: at, model: usageLabel(s.model, fallback: "unknown"), provider: "antigravity",
-                            amounts: amounts ?? .init(), activityOnly: amounts == nil, activityGroup: turn)
+                            amounts: amounts ?? .init(), activityOnly: amounts == nil, activityGroup: turn, usageSession: id.lowercased())
                     }, bad: { parsed.limited = true })
                     parsed.events = Array(rows.values)
                     return parsed

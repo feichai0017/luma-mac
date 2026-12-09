@@ -164,6 +164,9 @@ struct UsageObservation: Sendable {
     var activityOnly: Bool = false
     var activityGroup: String? = nil
     var profileID: UUID? = nil
+    var usageSession: String? = nil
+    var observedAccountID: String? = nil
+    var harnessReceipt: HarnessStatusEvidence.Receipt? = nil
 }
 
 struct UsageFileStamp: Equatable {
@@ -216,6 +219,18 @@ actor UsageLedger {
     private var lastHeatmap: (day: Date, calendar: Calendar, registry: Int?, time: Date, report: UsageHeatmapReport)?
 
     private var registryFingerprint: Int? { profileDefaults?.data(forKey: "accountBook.v1")?.hashValue }
+
+    func profileIDs(for source: UsageAnalyticsSource) throws -> Set<UUID> {
+        guard let data = profileDefaults?.data(forKey: "accountBook.v1") else { return [] }
+        guard data.count <= 8_000_000, let registry = try? JSONDecoder().decode(Registry.self, from: data),
+              Set(registry.profiles.map(\.id)).count == registry.profiles.count else { throw UsageOwnershipFiles.Issue.malformed }
+        return Set(registry.profiles.filter { $0.provider == source.rawValue }.map(\.id))
+    }
+
+    func invalidateOwnership() {
+        lastMonth = nil
+        lastHeatmap = nil
+    }
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
          environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -347,8 +362,10 @@ actor UsageLedger {
     func observations(source item: UsageAnalyticsSource, since: Date, now: Date) throws -> ([UsageObservation], UsageCoverage) {
         var info = UsageCoverage(source: item)
         if item == .antigravity || item == .harness {
-            let rows = try UsageAgentSources.read(source: item, home: home, environment: environment, since: since, now: now, info: &info)
-            return (rows.filter { $0.at >= since && $0.at <= now }, info)
+            var rows = try UsageAgentSources.read(source: item, home: home, environment: environment, since: since, now: now, info: &info)
+            do { try applyOwnership(to: &rows, source: item, info: &info) }
+            catch { info.limited = true }
+            return (rows, info)
         }
         var unique: [String: UsageObservation] = [:]
         func include(_ original: UsageObservation, from profile: UUID?) {

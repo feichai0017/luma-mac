@@ -35,43 +35,111 @@ struct HarnessAutoSetup {
         var arguments: [String] { ["web", "--patch", patch.path, "--host", "127.0.0.1", "--port", "0"] }
     }
 
-    func prepare(luma: URL) throws -> Launch {
+    private var directory: URL { home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch", isDirectory: true) }
+    private let permissionName = "account-observer-v1"
+    private let saltName = "account-salt-v1"
+
+    var accountObservationEnabled: Bool {
+        (try? withDirectory(create: false) { try permission($0) != nil }) ?? false
+    }
+
+    func setAccountObservationEnabled(_ enabled: Bool) throws {
+        try withDirectory(create: true) { dir in
+            if !enabled {
+                guard unlinkat(dir, permissionName, 0) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteNoPermission) }
+                return
+            }
+            if try permission(dir) != nil { return }
+            if try read(dir, name: saltName, limit: 64) == nil {
+                let random = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+                try write(Data(random.utf8), dir: dir, name: saltName)
+            }
+            try write(Data(UUID().uuidString.utf8), dir: dir, name: permissionName)
+        }
+    }
+
+    private func permission(_ dir: Int32) throws -> String? {
+        guard let data = try read(dir, name: permissionName, limit: 36) else { return nil }
+        let value = String(decoding: data, as: UTF8.self)
+        guard UUID(uuidString: value) != nil, try read(dir, name: saltName, limit: 64)?.count == 64 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return value
+    }
+
+    private func observerSource() throws -> Data {
+        let resource = "HarnessAccountObserver"
+        if let url = Bundle.main.url(forResource: resource, withExtension: "mjs") { return try Data(contentsOf: url) }
+        #if SWIFT_PACKAGE
+        guard let url = Bundle.module.url(forResource: resource, withExtension: "mjs") else { throw CocoaError(.fileNoSuchFile) }
+        #else
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/" + resource + ".mjs")
+        #endif
+        return try Data(contentsOf: url)
+    }
+
+    func prepare(luma: URL, observeAccount: Bool = false) throws -> Launch {
         guard let cli, luma.isFileURL, luma.path.hasPrefix("/"), !luma.path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               FileManager.default.isExecutableFile(atPath: luma.path) else { throw CocoaError(.fileNoSuchFile) }
         let config: [String: Any] = ["serverName": "luma", "transport": "stdio", "command": luma.path, "args": ["mcp"]]
-        let entry: [String: Any] = ["id": "luma-workbench-mcp", "name": "@deepseek-ai/dsh-mcp-client", "config": config]
-        let data = try JSONSerialization.data(withJSONObject: [["insert": [entry]]], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let directory = home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch", isDirectory: true)
-        let fm = FileManager.default
+        var entries: [[String: Any]] = [["id": "luma-workbench-mcp", "name": "@deepseek-ai/dsh-mcp-client", "config": config]]
+        return try withDirectory(create: true) { dir in
+            if observeAccount {
+                guard let grant = try permission(dir) else { throw CocoaError(.fileReadNoPermission) }
+                let module = try publish(try observerSource(), dir: dir, ext: "mjs")
+                entries.append(["id": "luma-harness-account", "name": module.path, "config": ["grant": grant]])
+            }
+            let data = try JSONSerialization.data(withJSONObject: [["insert": entries]], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            return Launch(cli: cli, patch: try publish(data, dir: dir, ext: "yml"))
+        }
+    }
+
+    private func withDirectory<T>(create: Bool, _ action: (Int32) throws -> T) throws -> T {
         guard directory.resolvingSymlinksInPath().standardizedFileURL.path == directory.standardizedFileURL.path else { throw CocoaError(.fileWriteNoPermission) }
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if create {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
         let dir = open(directory.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_DIRECTORY)
         guard dir >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(dir) }
         var info = stat()
-        guard fstat(dir, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o077 == 0,
-              flock(dir, LOCK_EX) == 0 else { throw CocoaError(.fileWriteNoPermission) }
-        let name = digest + ".yml"
-        let patch = directory.appendingPathComponent(name)
-        let existing = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        if existing >= 0 {
-            let handle = FileHandle(fileDescriptor: existing, closeOnDealloc: true)
-            defer { try? handle.close() }
-            guard fstat(existing, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
-                  info.st_nlink == 1, info.st_size == data.count,
-                  try handle.read(upToCount: data.count + 1) == data else { throw CocoaError(.fileReadCorruptFile) }
-        } else {
-            guard errno == ENOENT else { throw CocoaError(.fileWriteNoPermission) }
-            // Only publish complete content. Interrupted writes leave the target absent.
-            let temporaryName = UUID().uuidString
-            let fd = openat(dir, temporaryName, O_WRONLY | O_EXCL | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            defer { try? handle.close(); unlinkat(dir, temporaryName, 0) }
-            try handle.write(contentsOf: data); try handle.synchronize()
-            guard renameatx_np(dir, temporaryName, dir, name, UInt32(RENAME_EXCL)) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        guard fstat(dir, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o077 == 0, flock(dir, LOCK_EX) == 0 else {
+            throw CocoaError(.fileWriteNoPermission)
         }
-        return Launch(cli: cli, patch: patch)
+        return try action(dir)
+    }
+
+    private func read(_ dir: Int32, name: String, limit: Int) throws -> Data? {
+        let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return nil }
+            throw CocoaError(.fileReadNoPermission)
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_nlink == 1, info.st_mode & 0o077 == 0, info.st_size <= limit else { throw CocoaError(.fileReadCorruptFile) }
+        return try handle.read(upToCount: limit + 1) ?? Data()
+    }
+
+    private func publish(_ data: Data, dir: Int32, ext: String) throws -> URL {
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let name = digest + "." + ext
+        if let existing = try read(dir, name: name, limit: data.count) {
+            guard existing == data else { throw CocoaError(.fileReadCorruptFile) }
+        } else { try write(data, dir: dir, name: name) }
+        return directory.appendingPathComponent(name)
+    }
+
+    private func write(_ data: Data, dir: Int32, name: String) throws {
+        let temporary = UUID().uuidString
+        let fd = openat(dir, temporary, O_WRONLY | O_EXCL | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close(); unlinkat(dir, temporary, 0) }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        guard renameatx_np(dir, temporary, dir, name, UInt32(RENAME_EXCL)) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 }

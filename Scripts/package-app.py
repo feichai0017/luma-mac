@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
     shutil.copyfile(project / "Sources/DailyMac/Resources/Art.png", resources / "Art.png")
     shutil.copyfile(project / "Sources/DailyMac/Resources/AgentStudio.jpg", resources / "AgentStudio.jpg")
     shutil.copyfile(project / "Sources/DailyMac/Resources/SkillCatalog.json", resources / "SkillCatalog.json")
+    shutil.copyfile(project / "Sources/DailyMac/Resources/HarnessAccountObserver.mjs", resources / "HarnessAccountObserver.mjs")
     shutil.copyfile(project / "Design/Luma.icns", resources / "Luma.icns")
     shutil.copytree(project / "Sources/DailyMac/BrowserExtension", resources / "BrowserExtension")
     shutil.copyfile(project / "Vendor/PureMac/LICENSE", resources / "PureMac-LICENSE.txt")
@@ -66,8 +67,8 @@ with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory(dir=d
         "CFBundleDevelopmentRegion": "zh_CN", "CFBundleDisplayName": "栖光",
         "CFBundleName": "Luma", "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Luma",
         "CFBundleIconFile": "Luma", "CFBundlePackageType": "APPL",
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "17",
-        "CFBundleShortVersionString": "0.15.0", "LSMinimumSystemVersion": "14.0",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleVersion": "18",
+        "CFBundleShortVersionString": "0.16.0", "LSMinimumSystemVersion": "14.0",
         "CFBundleURLTypes": [{
             "CFBundleURLName": bundle_id + ".navigation",
             "CFBundleURLSchemes": ["luma-workbench-tool"],

@@ -12,7 +12,16 @@
 
 选择跟踪 Antigravity 后，可以在「账户与配额 → 后台跟踪」另行开启「允许已登录的 agy 在后台读取模型额度」。栖光通过官方 CLI 的 `agy usage --json` 显示模型组、剩余百分比与重置时间，后台约每五分钟刷新，也可以手动刷新。CLI 需为已支持独立 usage 命令的 1.x（1.5.22 起）。旧版、未登录、Gemini API Key 模式、无法解析的响应会提示不可用。额度属于当前客户端，接口没有提供可用于命名账号的身份。[Google 官方额度命令](https://antigravity.google/docs/cli/commands/usage/) · [原生 JSON 输出记录](https://github.com/google-antigravity/antigravity-cli/issues/1801)
 
-DeepSeek Harness 桌面 0.2.2-rc.5 提供 profile 启动和插件管理。当前已核实的 CLI 命令可用于发现安装，登录身份需在 Harness 内确认。Antigravity 的登录身份也需在其客户端确认。两者的每日会话用量可以在栖光首页日历查看。[Harness CLI 参考](https://github.com/deepseek-ai/deepseek-harness/tree/master/apps/cli) · [Antigravity 命令参考](https://antigravity.google/docs/cli/reference/)
+### 在本机识别账号和用量
+
+「账号与额度 → 本机账号与会话归属」显示 Antigravity CLI 和 DeepSeek Harness 的脱敏身份、最近观测时间、近 7 天或 30 天的可核对用量。首次可在对应档案的「本档案用量 → 核对用量归属」关联一个身份。随后同一身份的新增计量自动归入该档案。可随时解除，或逐次核对缺少身份的历史会话。[计量规则](agent-usage-calendar.md)
+
+- **Antigravity CLI**。接入后打开 agy 会话。官方状态行提供邮箱时，栖光在本机保留加盐摘要与遮盖后的账号标签。两个连续观测之间的计量须匹配同一账号、同一会话，间隔最多 120 秒。自定义状态行会阻止接入。「断开状态行」和「清除观测」可分别操作。命令行可用 `luma-mac-cli agent antigravity-status enable|check|disable`。[官方状态行](https://antigravity.google/docs/cli/statusline/)
+- **DeepSeek Harness**。在「设置与启动」打开账号识别，点「配置并启动 Harness」。栖光为这次 Web 服务附加扩展，按官方账号通道的事件匹配计量。已单独启动的桌面会话仍可看客户端合计。关闭后观测授权立即失效，再次启用需重新从栖光启动。命令行可用 `luma-mac-cli agent harness-observer enable|check|disable`。[Harness 账号机制](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/account.md)
+
+### 从账号中心同步到 CPA
+
+Codex、Antigravity 档案的「同步到托管 CPA」可关联你选择的标准 CPA 授权导出。选择时确认服务商和邮箱，有 Codex 登录指纹时还会核对匹配。授权单独存入本机钥匙串，账号档案只保存校验摘要。启动托管实例后点「同步到账号池」，栖光会检查本机监听进程、已有身份和授权摘要，再把私有副本写入该池。可以在原文件移走后重新同步。移除关联或档案会删除栖光的授权，池内已有副本由 CPA 独立管理。客户端原生登录和只读额度授权只用于其原有用途。[批量导入与账号池](gateway-pool.md)
 
 ## 自动接入已有登录
 

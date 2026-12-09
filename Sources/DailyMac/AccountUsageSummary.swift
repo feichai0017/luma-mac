@@ -85,6 +85,9 @@ struct TrackedAgentAccounts: View {
 
 struct AccountUsageSummary: View {
     let profile: UUID
+    let name: String
+    @State private var reviewing = false
+    @State private var revision = 0
     let source: UsageAnalyticsSource
     @State private var expanded = false
     @State private var days = 7
@@ -95,11 +98,15 @@ struct AccountUsageSummary: View {
     var body: some View {
         DisclosureGroup("本档案用量", isExpanded: $expanded) {
             if expanded {
-                if source != .antigravity && source != .harness {
+                HStack {
                     Picker("统计时段", selection: $days) {
                         Text("近 7 天").tag(7)
                         Text("近 30 天").tag(30)
                     }.pickerStyle(.segmented).frame(maxWidth: 180)
+                    Spacer()
+                    if source == .harness || source == .antigravity {
+                        Button("核对用量归属") { reviewing = true }.accessibilityIdentifier("accounts.usage.review")
+                    }
                 }
                 Group {
                     if !loaded { ProgressView().controlSize(.small) }
@@ -120,13 +127,11 @@ struct AccountUsageSummary: View {
                 }.font(.callout).padding(.vertical, 5)
             }
         }
-        .task(id: expanded ? days : 0) {
+        .sheet(isPresented: $reviewing, onDismiss: { revision += 1 }) {
+            UsageOwnershipView(source: source, profile: profile, name: name, days: days)
+        }
+        .task(id: "\(expanded)-\(days)-\(revision)") {
             guard expanded else { return }
-            if source == .antigravity || source == .harness {
-                sample = nil
-                loaded = true
-                return
-            }
             loaded = false
             failed = false
             do {

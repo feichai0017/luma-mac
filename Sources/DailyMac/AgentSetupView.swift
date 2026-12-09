@@ -70,8 +70,9 @@ struct AgentSetupView: View {
     }
 }
 
-private struct HarnessSetupView: View {
+struct HarnessSetupView: View {
     @State private var setup = HarnessAutoSetup()
+    @State private var observing = HarnessAutoSetup().accountObservationEnabled
     @State private var busy = false
     @State private var message = ""
 
@@ -81,6 +82,18 @@ private struct HarnessSetupView: View {
             if let cli = setup.cli {
                 Text("使用已安装的 Harness 启动本机 Web 界面，并自动加载栖光的只读 MCP 工具。账号、模型和授权继续由 Harness 管理。")
                     .font(.callout).foregroundStyle(LumaTheme.secondary)
+                Toggle("在本次和以后的栖光启动中识别 DeepSeek 账号", isOn: Binding(
+                    get: { observing },
+                    set: { enabled in
+                        do {
+                            try setup.setAccountObservationEnabled(enabled)
+                            observing = enabled
+                            message = enabled ? "下次从栖光启动 Harness 时生效。" : "已停止采集新的账号归属。"
+                        } catch { message = "未能更新本机账号识别设置。" }
+                    }
+                )).toggleStyle(.switch).disabled(busy).accessibilityIdentifier("setup.harness.observe")
+                Text("在本机保存脱敏账号和用量事件的关联。仅适用于下方启动的 Web 工作区，可随时关闭。")
+                    .font(.caption).foregroundStyle(LumaTheme.secondary)
                 HStack {
                     Button("配置并启动 Harness", systemImage: "play.fill") { launch() }
                         .buttonStyle(LumaButton(primary: true)).disabled(busy)
@@ -107,10 +120,11 @@ private struct HarnessSetupView: View {
         let exe = URL(fileURLWithPath: path)
         busy = true; message = ""
         let setup = self.setup
+        let observeAccount = observing
         Task {
             defer { busy = false }
             do {
-                let plan = try await Task.detached(priority: .userInitiated) { try setup.prepare(luma: exe) }.value
+                let plan = try await Task.detached(priority: .userInitiated) { try setup.prepare(luma: exe, observeAccount: observeAccount) }.value
                 let command = ([plan.cli.path] + plan.arguments).map(SessionTerminal.shellQuoted).joined(separator: " ")
                 let opened = await SessionTerminal.launch(command: command)
                 message = opened ? "已交给终端启动。Harness 会打开本机网页；首次使用可在那里登录。按终端中的 Ctrl-C 结束本次服务。" : "终端未能打开。请检查栖光的终端自动化权限。"
