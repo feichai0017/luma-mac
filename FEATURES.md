@@ -1,10 +1,10 @@
-# 栖光 0.16.0 功能对照
+# 栖光 0.16.1 功能对照
 
-**三款软件仍有功能差距。** 下表核对栖光 0.16.0（构建 18）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
+**三款软件仍有功能差距。** 下表核对栖光 0.16.1（构建 19）桌面版，另列独立商店沙盒工程的能力。对照基准是 PureMac 3.4.0、AIUsage 0.17.0，以及 2026 年 12 月 7 日查阅的 MacPaw 官网功能表。桌面源码、打包内容、真实账号验收和商店上架分别核对。[PureMac 发布说明](https://github.com/momenbasel/PureMac/releases/tag/v3.4.0) · [AIUsage 0.17.0 功能表](https://github.com/sylearn/AIUsage/blob/v0.17.0/README.md) · [CleanMyMac 各版本功能表](https://macpaw.com/support/cleanmymac/knowledgebase/missing-features)
 
 ## Agent 维护与运行观测
 
-0.16.0 加入 [Claude Science 研究工作区](docs/claude-desktop-gateway.md)、CPA 插件启停和账号授权同步。Antigravity CLI 与 Harness Web 开启接入后可自动核对登录身份和后续计量。共享历史可按会话确认归属并撤销。[操作说明](docs/accounts.md) · [AIUsage 逐项对照](docs/agent-maintenance-comparison.md)
+0.16 系列加入 [Claude Science 研究工作区](docs/claude-desktop-gateway.md)、CPA 插件启停和账号授权同步。Antigravity CLI 与 Harness Web 开启接入后可自动核对登录身份和后续计量。共享历史可按会话确认归属并撤销。[操作说明](docs/accounts.md) · [AIUsage 逐项对照](docs/agent-maintenance-comparison.md)
 
 首页使用日历按 Mac 本地日期归集五款 Agent，区分可核实的 Token、有活动但缺计量、未发现记录和来源未知。月历、近 26 周热图和菜单栏共用日账本。点某天的客户端可展开模型及四项 Token。托管 CPA 增加协议目录、官方提供商插件管理和可持久化的兼容上游。「用量分析」提供模型排行、来源覆盖和独立的代理用量，账号页可查询已登记隔离档案的归属。[日历与用量](docs/agent-usage-calendar.md)
 

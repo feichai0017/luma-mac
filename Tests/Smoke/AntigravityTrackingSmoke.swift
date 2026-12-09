@@ -6,6 +6,13 @@ import Foundation
     }
 
     static func main() throws {
+        if CommandLine.arguments[1] == "--check-symlink" {
+            let resolved = MCPAutoSetup.installedLuma()
+            try check(resolved.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } ==
+                URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath().path)
+            print("Verified installed app through a Cask-style command symlink")
+            return
+        }
         let home = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("test-user")
         let file = home.appendingPathComponent(".gemini/antigravity-cli/settings.json")
         let fm = FileManager.default

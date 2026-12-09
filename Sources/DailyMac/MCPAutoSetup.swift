@@ -50,8 +50,15 @@ struct MCPAutoSetup {
         self.binaryDirectories = binaryDirectories ?? (dirs + (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") })
     }
     static func installedLuma() -> String? {
-        guard let current = Bundle.main.executableURL, Bundle.main.bundleIdentifier == "org.lumaworkbench.DailyMac" else { return nil }
-        let real = current.resolvingSymlinksInPath().standardizedFileURL.path
+        // A Cask binary invoked via its CLI symlink can have a bundle-less
+        // Bundle.main. Identify the running image, then verify its enclosing app.
+        var bytes = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(getpid(), &bytes, UInt32(bytes.count)) > 0 else { return nil }
+        let current = URL(fileURLWithPath: String(cString: bytes)).resolvingSymlinksInPath().standardizedFileURL
+        let app = current.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "org.lumaworkbench.DailyMac",
+              bundle.executableURL?.resolvingSymlinksInPath().standardizedFileURL.path == current.path else { return nil }
+        let real = current.path
         let fm = FileManager.default
         for link in ["/opt/homebrew/bin/luma-mac-cli", "/usr/local/bin/luma-mac-cli"] {
             if URL(fileURLWithPath: link).resolvingSymlinksInPath().path == real, fm.isExecutableFile(atPath: link) { return link }

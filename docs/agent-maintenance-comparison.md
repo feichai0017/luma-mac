@@ -1,6 +1,6 @@
 # 栖光与三款 Agent 管理工具的功能对照
 
-2026 年 12 月 9 日核对。栖光以 0.16.0 桌面版源码为准。上游分别使用 AIUsage 0.17.0、Gargantua 0.5.2 和 CleanMyAgent 0.3.0 预发布版。下表的「已覆盖」对应左栏写明的具体操作。「部分覆盖」同时列出可用入口和差距。「待做」表示栖光尚无该操作入口。此前的系统清理、卸载、云端回收和系统防护对照仍见[桌面功能表](../FEATURES.md)。[AIUsage 发行版](https://github.com/sylearn/AIUsage/releases/tag/v0.17.0) · [Gargantua 发行版](https://github.com/inceptyon-labs/gargantua/releases/tag/v0.5.2) · [CleanMyAgent 预发布版](https://github.com/romainsimon/CleanMyAgent/releases/tag/v0.3.0)
+2026 年 12 月 9 日核对。栖光以 0.16.1 桌面版源码为准。上游分别使用 AIUsage 0.17.0、Gargantua 0.5.2 和 CleanMyAgent 0.3.0 预发布版。下表的「已覆盖」对应左栏写明的具体操作。「部分覆盖」同时列出可用入口和差距。「待做」表示栖光尚无该操作入口。此前的系统清理、卸载、云端回收和系统防护对照仍见[桌面功能表](../FEATURES.md)。[AIUsage 发行版](https://github.com/sylearn/AIUsage/releases/tag/v0.17.0) · [Gargantua 发行版](https://github.com/inceptyon-labs/gargantua/releases/tag/v0.5.2) · [CleanMyAgent 预发布版](https://github.com/romainsimon/CleanMyAgent/releases/tag/v0.3.0)
 
 ## AIUsage
 

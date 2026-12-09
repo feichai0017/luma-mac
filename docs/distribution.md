@@ -15,7 +15,7 @@ brew install --cask feichai0017/luma-mac/luma-mac
 
 Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持 `toolbox`、`agent` 和 `mcp` 子命令，可直接用于终端或 MCP 客户端。
 
-0.16.0（构建 18）的发行文件为 `Luma-0.16.0-macOS-arm64.dmg` 和 `SHA256SUMS`。从 DMG 安装后，请先把应用拖入「应用程序」再使用自动接入，方便客户端在下次启动时找到栖光。Cask 安装会为客户端提供可跨版本更新的命令路径。[本版发布说明](release-0.16.0.md)
+0.16.1（构建 19）的发行文件为 `Luma-0.16.1-macOS-arm64.dmg` 和 `SHA256SUMS`。从 DMG 安装后，请先把应用拖入「应用程序」再使用自动接入，方便客户端在下次启动时找到栖光。Cask 安装会为客户端提供可跨版本更新的命令路径。[本版发布说明](release-0.16.1.md)
 
 应用采用临时签名。macOS Gatekeeper 可能阻止首次打开经网络下载的应用，Homebrew 安装同样受此检查。已安装完整 Xcode 的用户也可在本机从源码构建。[Apple 的 macOS 软件分发与公证文档](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
@@ -25,7 +25,7 @@ Cask 安装的命令是 `luma-mac-cli`。源码 Formula 的 `luma-mac` 也支持
 2. 用生成的 ZIP 打包 DMG。构建会核验原应用、挂载磁盘映像并检查其内容。在下面命令中替换实际版本号。DMG 生成一次，后续核验、上传和 Cask 均使用这一份文件。
 
    ```sh
-   version=0.16.0
+   version=0.16.1
    archive="dist/Luma-${version}-macOS-arm64.zip"
    asset="dist/Luma-${version}-macOS-arm64.dmg"
    bash Scripts/build-dmg.sh "$archive" "$asset"
