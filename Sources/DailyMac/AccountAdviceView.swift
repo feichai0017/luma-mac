@@ -63,6 +63,8 @@ struct AccountAdviceView: View {
         case .missing: return "缺少完整窗口或重置时间，请刷新记录"
         case .resetElapsed: return "窗口已到重置时间，请获取新记录"
         case .outdated: return "观测时间不在最近 15 分钟内"
+        case .restricted: return "官方报告账号已触限，请等待新的服务端额度记录"
+        case .unverifiedIdentity: return "这份额度缺少账号身份，请从此档案重新启动并接收配额"
         }
     }
 }

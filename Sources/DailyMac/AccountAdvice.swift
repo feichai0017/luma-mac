@@ -14,7 +14,7 @@ struct AccountAdvice {
 
     enum State {
         case measured(Reading)
-        case refreshFailed, missing, outdated, resetElapsed
+        case refreshFailed, missing, outdated, resetElapsed, restricted, unverifiedIdentity
     }
 
     struct Row: Identifiable {
@@ -44,7 +44,8 @@ struct AccountAdvice {
             guard case .measured(let reading) = row.state else { return nil }
             return (row.id, reading)
         }
-        guard measured.count >= 2, let first = measured.first else { outcome = .insufficient; return }
+        let restricted = rows.filter { if case .restricted = $0.state { return true }; return false }.count
+        guard measured.count + restricted >= 2, let first = measured.first else { outcome = .insufficient; return }
         guard measured.allSatisfy({ $0.1.coverage == first.1.coverage }) else { outcome = .differentWindows; return }
         let maximum = measured.map { $0.1.remaining }.max()!
         guard maximum > 0 else { outcome = .exhausted; return }
@@ -57,8 +58,9 @@ struct AccountAdvice {
         guard let snapshot = profile.snapshot else { return .missing }
         let age = now.timeIntervalSince(snapshot.updated)
         guard age >= 0, age < maxAge else { return .outdated }
+        if snapshot.quotaRestricted == true { return .restricted }
         guard snapshot.completeQuotaWindows == true, !snapshot.metrics.isEmpty else { return .missing }
-        if profile.source == .codexLive && snapshot.accountFingerprint == nil { return .missing }
+        guard snapshot.accountFingerprint != nil else { return .unverifiedIdentity }
         var coverage: Set<AccountMetric.Window> = []
         var limiting: (metric: AccountMetric, reset: Date)?
         for metric in snapshot.metrics {

@@ -11,7 +11,7 @@ struct AgentDiscoveryView: View {
 
     private var choosing: Bool { editing || !monitor.preferences.hasConfigured }
     private var clients: [AgentDiscoveryClient] { AgentDiscoveryClient.allCases }
-    private var installOnly: [AgentDiscoveryClient] { clients.filter { $0.accountProvider == nil } }
+    private var installOnly: [AgentDiscoveryClient] { clients.filter { !$0.canObserveLogin } }
     private var visibleInstallChoices: [AgentDiscoveryClient] {
         guard !showMore else { return installOnly }
         return installOnly.filter { monitor.installed.contains($0) || draft.contains($0) || installOnly.prefix(4).contains($0) }
@@ -21,8 +21,8 @@ struct AgentDiscoveryView: View {
         VStack(alignment: .leading, spacing: 14) {
             if choosing {
                 choiceHeader
-                setting("跟踪账号切换", detail: "登录身份变化时，栖光会自动更新「账户与配额」。")
-                choices(clients.filter { $0.accountProvider != nil })
+                setting("跟踪账号切换", detail: "账号变化会自动更新。DeepSeek Harness 需先在「账号与额度」接入桌面版。")
+                choices(clients.filter { $0.canObserveLogin })
                 setting("跟踪客户端安装", detail: "也可以提前选择尚未安装的 Agent。")
                 choices(visibleInstallChoices)
                 if showMore || visibleInstallChoices.count < installOnly.count {
@@ -75,7 +75,7 @@ struct AgentDiscoveryView: View {
                     VStack(spacing: 1) {
                         ForEach(clients.filter { monitor.preferences.selected.contains($0) }) { client in
                             HStack(spacing: 11) {
-                                Image(systemName: client.accountProvider == nil ? "terminal" : "person.crop.circle")
+                                Image(systemName: client.canObserveLogin ? "person.crop.circle" : "terminal")
                                     .frame(width: 18).foregroundStyle(LumaTheme.secondary)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(client.title).font(.body.weight(.medium))

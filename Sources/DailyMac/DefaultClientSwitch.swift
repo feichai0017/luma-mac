@@ -364,18 +364,26 @@ struct DefaultClientSwitch {
         guard parts.count == 3, parts.prefix(2).allSatisfy({ $0 == "-" || UUID(uuidString:String($0)) != nil }) else { throw DefaultClientFailure.changed }
         return .init(current:UUID(uuidString:String(parts[0])),previous:UUID(uuidString:String(parts[1])))
     }
-    func select(_ client: Client, id: UUID?, expected: Choice) throws {
+    func select(_ client: Client, id: UUID?, expected: Choice, verify: (() throws -> Void)? = nil) throws {
         try locked {
             try ensureLaunchers()
             let url = selection(client)
             let old = try contents(url)
             guard try choice(client) == expected else { throw DefaultClientFailure.changed }
             if let id { try privateDirectory(profile(id)) }
+            try verify?()
             guard id != expected.current else { return }
             let binary = try id == nil ? "-" : executable(client).path
             guard !binary.contains("\n") else { throw DefaultClientFailure.unsafe }
             let data = [id?.uuidString.lowercased() ?? "-", expected.current?.uuidString.lowercased() ?? "-", binary].joined(separator:"\n") + "\n"
-            try replace(url, expected:old, with:Data(data.utf8))
+            let selected = Data(data.utf8)
+            try replace(url, expected:old, with:selected)
+            do { try verify?() }
+            catch {
+                // Restore the entire previous selection, including undo history.
+                try replace(url, expected:selected, with:old ?? Data("-\n-\n-\n".utf8))
+                throw error
+            }
         }
     }
     func automationExecutable(_ client: Client) throws -> URL {

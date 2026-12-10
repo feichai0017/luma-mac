@@ -1,4 +1,4 @@
-// Cordis host extension, loaded only by a user-authorized Harness Web overlay.
+// Cordis host extension, loaded only by a user-authorized Harness Desktop or Web profile.
 import * as fs from 'node:fs'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -51,9 +51,9 @@ function publish(directory, name, text) {
     catch (error) { fs.rmSync(temp, { force: true }); throw error }
 }
 
-function appendProof(record) {
+function appendProof(name, record) {
     const directory = evidenceDirectory()
-    const path = join(directory, 'events.jsonl')
+    const path = join(directory, name)
     const fd = fs.openSync(path, flags.O_RDWR | flags.O_APPEND | flags.O_CREAT | flags.O_NOFOLLOW | flags.O_NONBLOCK, 0o600)
     try {
         const size = checkFile(fd)
@@ -62,11 +62,16 @@ function appendProof(record) {
         const tail = Buffer.alloc(limit / 2)
         const count = fs.readSync(fd, tail, 0, tail.length, size - tail.length)
         const start = tail.indexOf(10) + 1
-        publish(directory, 'events.jsonl', tail.toString('utf8', start, count) + line)
+        publish(directory, name, tail.toString('utf8', start, count) + line)
     } finally { fs.closeSync(fd) }
 }
 
 export function apply(ctx, config) {
+    if (config.host !== undefined && !['desktop', 'web'].includes(config.host)) return
+    const desktop = config.host === 'desktop'
+    const heartbeatFile = desktop ? 'current-desktop.json' : 'current.json'
+    const eventsFile = desktop ? 'events-desktop.jsonl' : 'events.jsonl'
+    const permissionFile = desktop ? 'desktop-account-observer-v1' : 'account-observer-v1'
     let stopped = false
     let account = null
     let generation = 0
@@ -92,7 +97,7 @@ export function apply(ctx, config) {
     function allowed() {
         if (stopped) return false
         try {
-            if (typeof config.grant === 'string' && config.grant === localValue('account-observer-v1', 36)) return true
+            if (typeof config.grant === 'string' && config.grant === localValue(permissionFile, 36)) return true
         } catch {}
         stop()
         return false
@@ -114,7 +119,7 @@ export function apply(ctx, config) {
     function report() {
         if (!allowed()) return
         try {
-            publish(evidenceDirectory(), 'current.json', JSON.stringify({ v: 1, account, observedMS: Date.now(), grantHash }))
+            publish(evidenceDirectory(), heartbeatFile, JSON.stringify({ v: 1, account, observedMS: Date.now(), grantHash }))
         } catch {}
     }
 
@@ -151,7 +156,7 @@ export function apply(ctx, config) {
             if (!allowed() || !expected || !Number.isSafeInteger(seq) || seq < 0 || !Number.isSafeInteger(settledMS) || settledMS < 1) return
             const confirmed = await identity()
             if (!allowed() || generation !== stamp || account !== expected || confirmed !== expected) return
-            appendProof({ v: 1, account: confirmed, session, seq, settledMS, provider: 'deepseek-account' })
+            appendProof(eventsFile, { v: 1, account: confirmed, session, seq, settledMS, provider: 'deepseek-account' })
         } catch {}
     }
 
@@ -167,8 +172,24 @@ export function apply(ctx, config) {
             sessions.set(key, state)
         }
         if (event.type === 'request/header') {
-            state.accountRoute = event.data?.header?.config?.provider === 'deepseek-account'
+            state.publishedRoute = event.data?.header?.config?.provider === 'deepseek-account'
+            state.accountRoute = state.publishedRoute
         } else if (event.type === 'step/start') {
+            // Harness omits a new header when the resolved request is unchanged.
+            // The official folded header also works after attaching to a live session.
+            // A new request/header in this step supersedes this starting route.
+            state.accountRoute = false
+            try {
+                const tail = session.seq
+                if (Number.isSafeInteger(event.seq) && Number.isSafeInteger(tail)) {
+                    if (tail === event.seq + 1) {
+                        state.accountRoute = session.requestHeader?.()?.config?.provider === 'deepseek-account'
+                    } else if (tail > event.seq + 1) {
+                        // Batch publication exposes the final fold before all its callbacks.
+                        state.accountRoute = state.publishedRoute === true
+                    }
+                }
+            } catch {}
             state.turn = event.data?.turn
             state.step = event.data?.step
             state.owner = account

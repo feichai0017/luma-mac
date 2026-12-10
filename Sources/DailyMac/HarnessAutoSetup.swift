@@ -8,10 +8,16 @@ struct HarnessAutoSetup {
     let home: URL
     let applicationDirectories: [URL]
     let binDirectories: [URL]
+    let dshHome: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-         applicationDirectories: [URL]? = nil, binDirectories: [URL]? = nil) {
+         applicationDirectories: [URL]? = nil, binDirectories: [URL]? = nil,
+         environment: [String: String] = ProcessInfo.processInfo.environment) {
         self.home = home.resolvingSymlinksInPath()
+        if let raw = environment["DSH_HOME"], raw.hasPrefix("/"), raw.utf8.count < 4096,
+           !raw.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
+            self.dshHome = URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
+        } else { self.dshHome = self.home.appendingPathComponent(".dsh", isDirectory: true) }
         self.applicationDirectories = applicationDirectories ?? [home.appendingPathComponent("Applications"), URL(fileURLWithPath: "/Applications")]
         self.binDirectories = binDirectories ?? [home.appendingPathComponent(".local/bin"),
                                                 URL(fileURLWithPath: "/opt/homebrew/bin"), URL(fileURLWithPath: "/usr/local/bin")]
@@ -35,7 +41,7 @@ struct HarnessAutoSetup {
         var arguments: [String] { ["web", "--patch", patch.path, "--host", "127.0.0.1", "--port", "0"] }
     }
 
-    private var directory: URL { home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch", isDirectory: true) }
+    var directory: URL { home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch", isDirectory: true) }
     private let permissionName = "account-observer-v1"
     private let saltName = "account-salt-v1"
 
@@ -50,16 +56,22 @@ struct HarnessAutoSetup {
                 return
             }
             if try permission(dir) != nil { return }
-            if try read(dir, name: saltName, limit: 64) == nil {
-                let random = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
-                try write(Data(random.utf8), dir: dir, name: saltName)
-            }
+            try ensureSalt(dir)
             try write(Data(UUID().uuidString.utf8), dir: dir, name: permissionName)
         }
     }
 
-    private func permission(_ dir: Int32) throws -> String? {
-        guard let data = try read(dir, name: permissionName, limit: 36) else { return nil }
+    func ensureSalt(_ dir: Int32) throws {
+        if let salt = try read(dir, name: saltName, limit: 64) {
+            guard salt.count == 64 else { throw CocoaError(.fileReadCorruptFile) }
+        } else {
+            let random = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+            try write(Data(random.utf8), dir: dir, name: saltName)
+        }
+    }
+
+    func permission(_ dir: Int32, name: String = "account-observer-v1") throws -> String? {
+        guard let data = try read(dir, name: name, limit: 36) else { return nil }
         let value = String(decoding: data, as: UTF8.self)
         guard UUID(uuidString: value) != nil, try read(dir, name: saltName, limit: 64)?.count == 64 else {
             throw CocoaError(.fileReadCorruptFile)
@@ -67,9 +79,21 @@ struct HarnessAutoSetup {
         return value
     }
 
-    private func observerSource() throws -> Data {
+    func observerSource() throws -> Data {
         let resource = "HarnessAccountObserver"
         if let url = Bundle.main.url(forResource: resource, withExtension: "mjs") { return try Data(contentsOf: url) }
+        // The Cask CLI can invoke the app executable through a symlink. Bundle.main
+        // may then lose its resources; resolve the running image before using SwiftPM.
+        var bytes = [CChar](repeating: 0, count: 4096)
+        if proc_pidpath(getpid(), &bytes, UInt32(bytes.count)) > 0 {
+            let image = URL(fileURLWithPath: String(cString: bytes)).resolvingSymlinksInPath().standardizedFileURL
+            let app = image.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            if let bundle = Bundle(url: app), bundle.bundleIdentifier == "org.lumaworkbench.DailyMac",
+               bundle.executableURL?.resolvingSymlinksInPath().standardizedFileURL.path == image.path {
+                guard let url = bundle.url(forResource: resource, withExtension: "mjs") else { throw CocoaError(.fileNoSuchFile) }
+                return try Data(contentsOf: url)
+            }
+        }
         #if SWIFT_PACKAGE
         guard let url = Bundle.module.url(forResource: resource, withExtension: "mjs") else { throw CocoaError(.fileNoSuchFile) }
         #else
@@ -94,7 +118,7 @@ struct HarnessAutoSetup {
         }
     }
 
-    private func withDirectory<T>(create: Bool, _ action: (Int32) throws -> T) throws -> T {
+    func withDirectory<T>(create: Bool, _ action: (Int32) throws -> T) throws -> T {
         guard directory.resolvingSymlinksInPath().standardizedFileURL.path == directory.standardizedFileURL.path else { throw CocoaError(.fileWriteNoPermission) }
         if create {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -109,7 +133,7 @@ struct HarnessAutoSetup {
         return try action(dir)
     }
 
-    private func read(_ dir: Int32, name: String, limit: Int) throws -> Data? {
+    func read(_ dir: Int32, name: String, limit: Int) throws -> Data? {
         let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else {
             if errno == ENOENT { return nil }
@@ -123,7 +147,7 @@ struct HarnessAutoSetup {
         return try handle.read(upToCount: limit + 1) ?? Data()
     }
 
-    private func publish(_ data: Data, dir: Int32, ext: String) throws -> URL {
+    func publish(_ data: Data, dir: Int32, ext: String) throws -> URL {
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let name = digest + "." + ext
         if let existing = try read(dir, name: name, limit: data.count) {
@@ -132,7 +156,7 @@ struct HarnessAutoSetup {
         return directory.appendingPathComponent(name)
     }
 
-    private func write(_ data: Data, dir: Int32, name: String) throws {
+    func write(_ data: Data, dir: Int32, name: String) throws {
         let temporary = UUID().uuidString
         let fd = openat(dir, temporary, O_WRONLY | O_EXCL | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }

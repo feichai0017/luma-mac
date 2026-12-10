@@ -1,6 +1,6 @@
 cask "luma-mac" do
-  version "0.16.1"
-  sha256 "a37429e7197d0593441cdd032db7192b68c94c07f5f029dab5cfd2ced6ea2321"
+  version "0.17.0"
+  sha256 "c13b5784818daa9da72187a1db5b3112b646bc45ebfc8e4e8457671754513959"
 
   url "https://github.com/feichai0017/luma-mac/releases/download/v#{version}/Luma-#{version}-macOS-arm64.dmg"
   name "Luma"

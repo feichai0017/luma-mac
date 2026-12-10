@@ -9,7 +9,7 @@ enum UsageHarnessEvents {
         }
     }
 
-    private struct Kind: Decodable { let type: String }
+    private struct Kind: Decodable { let type: String; let seq: Int? }
 
     private struct Row: Decodable {
         let type: String
@@ -20,6 +20,7 @@ enum UsageHarnessEvents {
 
         struct Payload: Decodable {
             let turn, step: Int?
+            let inherited: Bool?
             let role: String?
             let header: Header?
             let usage: Meter?
@@ -57,7 +58,7 @@ enum UsageHarnessEvents {
             guard !counted.contains(id), let value = scan.file(file, compressed: file.pathExtension == "zstd", decode: {
                 parse($0, session: id)
             }) else { continue }
-            if !value.limited || !value.events.isEmpty { counted.insert(id) }
+            if !value.limited || !value.events.isEmpty || value.blocksProjection { counted.insert(id) }
             result += value.events
         }
         let projections = root.appendingPathComponent("storages/session_projcache/sessions")
@@ -74,28 +75,54 @@ enum UsageHarnessEvents {
     private static func parse(_ data: Data, session id: String) -> UsageAgentSources.Parsed {
         var parsed = UsageAgentSources.Parsed()
         let decoder = JSONDecoder()
+        let lines = data.split(separator: 10)
+        guard let first = lines.first, first.count <= 4 * 1024 * 1024, let header = try? decoder.decode(Row.self, from: first),
+              header.type == "session", header.version == 4, header.id == id else { parsed.limited = true; return parsed }
+        let seeded = header.isSeeded == true
+        let invalidBoundary = UsageAgentSources.Parsed(limited: true, blocksProjection: true)
+        guard header.inheritedEventCount.map({ $0 >= 0 && (seeded || $0 == 0) }) ?? true else { return invalidBoundary }
+        var records = lines.dropFirst()
+        if seeded {
+            // Physical v4 normally omits the count. The official decoder uses
+            // the last tagged marker. Earlier ones belong to copied ancestors.
+            var next = 0, lastCut: Int?
+            for line in records {
+                guard !Task.isCancelled, line.count <= 4 * 1024 * 1024,
+                      let kind = try? decoder.decode(Kind.self, from: line), kind.type != "session",
+                      kind.seq == next else { return invalidBoundary }
+                if kind.type == "session/end-seed" {
+                    guard let marker = try? decoder.decode(Row.self, from: line), let data = marker.data,
+                          data.inherited != false else { return invalidBoundary }
+                    if data.inherited == true { lastCut = next }
+                }
+                next += 1
+            }
+            guard let lastCut, header.inheritedEventCount.map({ $0 == lastCut }) ?? true else { return invalidBoundary }
+            records = records.dropFirst(lastCut + 1)
+        }
         let sessionDigest = HarnessStatusEvidence.digest(id)
-        var recognized = false, seeded = false, inherited = 0
-        var model = "unknown", provider = "unknown", cwd: String?
+        let cwd = usageDirectory(header.cwd)
+        var invalidLineage = false
+        var model = "unknown", provider = "unknown"
         var last: (turn: Int, step: Int, index: Int)?
         var currentTurn: Int?
         var stepStart: (turn: Int, step: Int, ms: Int)?
         var seen = Set<Int>()
         let supported: Set<String> = ["session", "request/header", "session/end-seed", "llm/retry-started", "turn/start", "turn/end", "step/start", "step/end", "user/message", "assistant/attempt", "assistant/message"]
-        UsageAgentSources.lines(data, { line in
+        func apply(_ line: Data) {
             guard let kind = try? decoder.decode(Kind.self, from: line) else { parsed.unverified += 1; return }
             guard supported.contains(kind.type) else { return }
-            guard let row = try? decoder.decode(Row.self, from: line) else { parsed.unverified += 1; return }
-            if row.type == "session" {
-                recognized = row.version == 4 && row.id == id
-                seeded = row.isSeeded == true
-                inherited = max(0, row.inheritedEventCount ?? 0)
-                cwd = usageDirectory(row.cwd)
+            if kind.type == "session" { invalidLineage = true; return }
+            guard let row = try? decoder.decode(Row.self, from: line) else {
+                if kind.type == "session/end-seed" { invalidLineage = true }
+                parsed.unverified += 1
                 return
             }
-            guard recognized, let seq = row.seq, seq >= 0, seen.insert(seq).inserted else { return }
-            if row.type == "session/end-seed" { seeded = false; inherited = 0; return }
-            guard !seeded, seq > inherited || inherited == 0 else { return }
+            if row.type == "session/end-seed" {
+                if row.data == nil || row.data?.inherited != nil { invalidLineage = true }
+                return
+            }
+            guard let seq = row.seq, seq >= 0, seen.insert(seq).inserted else { return }
             if row.type == "turn/start" { currentTurn = row.data?.turn; return }
             if row.type == "turn/end" { currentTurn = nil; return }
             if row.type == "step/start" {
@@ -146,8 +173,13 @@ enum UsageHarnessEvents {
                 last = (turn, step, parsed.events.count)
                 parsed.events.append(event)
             }
-        }, bad: { parsed.limited = true })
-        if !recognized || seeded { parsed.limited = true }
+        }
+        for line in records {
+            if Task.isCancelled { parsed.limited = true; break }
+            guard line.count <= 4 * 1024 * 1024 else { parsed.limited = true; continue }
+            apply(line)
+            if invalidLineage { return invalidBoundary }
+        }
         return parsed
     }
 

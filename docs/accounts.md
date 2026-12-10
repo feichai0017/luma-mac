@@ -17,7 +17,7 @@
 「账号与额度 → 本机账号与会话归属」显示 Antigravity CLI 和 DeepSeek Harness 的脱敏身份、最近观测时间、近 7 天或 30 天的可核对用量。首次可在对应档案的「本档案用量 → 核对用量归属」关联一个身份。随后同一身份的新增计量自动归入该档案。可随时解除，或逐次核对缺少身份的历史会话。[计量规则](agent-usage-calendar.md)
 
 - **Antigravity CLI**。接入后打开 agy 会话。官方状态行提供邮箱时，栖光在本机保留加盐摘要与遮盖后的账号标签。两个连续观测之间的计量须匹配同一账号、同一会话，间隔最多 120 秒。自定义状态行会阻止接入。「断开状态行」和「清除观测」可分别操作。命令行可用 `luma-mac-cli agent antigravity-status enable|check|disable`。[官方状态行](https://antigravity.google/docs/cli/statusline/)
-- **DeepSeek Harness**。在「设置与启动」打开账号识别，点「配置并启动 Harness」。栖光为这次 Web 服务附加扩展，按官方账号通道的事件匹配计量。已单独启动的桌面会话仍可看客户端合计。关闭后观测授权立即失效，再次启用需重新从栖光启动。命令行可用 `luma-mac-cli agent harness-observer enable|check|disable`。[Harness 账号机制](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/account.md)
+- **DeepSeek Harness**。在「本机账号与会话归属」打开接入设置，选择「接入桌面版」。通过访达或 Dock 正常打开 DSH，栖光就能识别桌面登录身份，并核对 DeepSeek 账号通道的新增计量。桌面与 Web 的授权、当前账号及撤销操作相互独立，原来的 Web 启动方式仍可使用。命令行可用 `luma-mac-cli agent harness-desktop enable|check|disable`，Web 对应 `agent harness-observer`。账号切换不会把旧的共享会话重新算到新账号。[Harness 账号机制](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/account.md)
 
 ### 从账号中心同步到 CPA
 
@@ -69,6 +69,14 @@ Codex 和 Claude 的 CLI 登录档案留在本机的栖光应用支持目录。�
 3. 「恢复原客户端默认」恢复此前的命令和环境。「切回」可重新选择上一个档案。「移除接入」删除对应的 shell 配置段，重新打开终端后仅使用原有 PATH。移除正在使用的栖光账号也会解除其默认选择。
 
 IDE 或定时任务如支持自定义 CLI 可执行文件，可点「复制供 IDE 或自动化使用的启动路径」。将绝对路径填入工具后，即使没有加载交互 shell 配置，每次启动也会读取所选档案。
+
+### 选回已有登录，核对额度归属
+
+如果原先已在 Codex 或 Claude Code 登录并通过栖光登记，展开「默认客户端账号与配额建议」，在「原客户端登记的登录」中点「核对并切回」。栖光会询问它能看到的原客户端目录，核实登录后切回。账号已登出或已更换时，界面会让你重新核对。长期交替使用多个登录，可以给每个账号建立独立档案。设为默认后栖光会再次读取官方身份，遇到身份变化就恢复此前的选择。[Codex 认证](https://developers.openai.com/codex/auth/) · [Claude Code 多账号配置](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts)
+
+- **Codex** 在读取用量前后核对订阅登录与工作区。若服务端同时提供计费账号 ID，栖光只保存它的摘要。同一邮箱切到另一计费账号后，原档案会保留上次读数并提示身份不符。服务端明确报告套餐或消费控制已触限时，该档案暂停参与推荐。缺少恢复确认的后续读数继续保留限制。有可用的重置次数时，账号详情会单独列出。[Codex 0.166 官方配额响应](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
+- **Claude Code** 从独立档案点「启动并接收配额」。栖光用官方登录状态核对启动时与采集窗口时的邮箱和组织，并为这次读数保存摘要。一个窗口完全相同的重复回调在一分钟内复用原读数和原时间。旧会话仍可显示窗口，重新从档案启动并收到已核对的新读数后才参与账号推荐。[Claude Code 官方状态行](https://code.claude.com/docs/en/statusline)
+- **OpenCode** 支持原生多账号的版本可以在同一面板列出已有连接，选择账号后重新核对该服务商的活动连接。1.x 只报告已存服务商数量，适合通过独立档案登录和启动。[OpenCode 官方账号命令](https://opencode.ai/docs/cli/providers/)
 
 | 客户端 | 栖光核对的身份 | 配置、历史与适用范围 |
 | --- | --- | --- |

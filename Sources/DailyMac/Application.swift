@@ -9,6 +9,23 @@ struct LumaEntry {
         if arguments.count >= 3, arguments[1] == "agent", arguments[2] == "antigravity-status" {
             exit(AntigravityStatusLine.run(Array(arguments.dropFirst(3))))
         }
+        if arguments.count >= 3, arguments[1] == "agent", arguments[2] == "harness-desktop" {
+            let setup = HarnessAutoSetup()
+            do {
+                switch Array(arguments.dropFirst(3)) {
+                case ["enable"]: try setup.connectDesktop()
+                case ["disable"]: try setup.disconnectDesktop()
+                case ["check"]: break
+                default: exit(2)
+                }
+                print(try setup.desktopConnection().rawValue)
+                exit(0)
+            } catch {
+                let message = "无法更新或核对 Harness 桌面版接入。" + error.localizedDescription + "\n"
+                FileHandle.standardError.write(Data(message.utf8))
+                exit(1)
+            }
+        }
         if arguments.count >= 3, arguments[1] == "agent", arguments[2] == "harness-observer" {
             let setup = HarnessAutoSetup()
             do {
@@ -27,7 +44,7 @@ struct LumaEntry {
         }
         if let code = SystemToolCLI.run(Array(arguments.dropFirst())) { exit(code) }
         if arguments.count >= 2, arguments[1] == "quota" {
-            guard arguments.count == 4, arguments[2] == "claude-status", let id = UUID(uuidString:arguments[3]),
+            guard (4...5).contains(arguments.count), arguments[2] == "claude-status", let id = UUID(uuidString:arguments[3]),
                   AccountBook.shared.state.profiles.contains(where: { $0.id == id && $0.source == .claudeStatus }) else { exit(2) }
             do {
                 var input = Data()
@@ -35,8 +52,14 @@ struct LumaEntry {
                     guard input.count + chunk.count <= 128*1024 else { exit(2) }
                     input.append(chunk)
                 }
-                let snapshot = try QuotaProfile.captureClaude(input,at:Date(),folder:QuotaProfile.directory(id))
-                DistributedNotificationCenter.default().post(name:Notification.Name("org.lumaworkbench.quotaEvent"),object:id.uuidString)
+                let received = Date()
+                let snapshot = try QuotaProfile.captureClaude(input, at: received, folder: QuotaProfile.directory(id),
+                                                              launchFingerprint: arguments.count == 5 ? arguments[4] : nil) {
+                    try QuotaProfile.subscriptionFingerprint(DefaultClientSwitch().identity(.claude, id: id).binding, for: .claude)
+                }
+                if snapshot.updated == received {
+                    DistributedNotificationCenter.default().post(name:Notification.Name("org.lumaworkbench.quotaEvent"),object:id.uuidString)
+                }
                 print(snapshot.metrics.map { $0.title+" "+$0.display }.joined(separator:" · "))
             } catch ProfileQuotaError.empty { print("栖光 · 等待服务端配额") }
             catch { exit(1) }

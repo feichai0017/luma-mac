@@ -86,8 +86,24 @@ struct DefaultClientSwitchView: View {
                     } catch { message = error.localizedDescription }
                 }.buttonStyle(.link).disabled(busy).accessibilityIdentifier("defaultClients.copyLauncher")
                 let matching = profiles.filter(client.accepts)
+                if client != .opencode {
+                    let original = profiles.filter { $0.provider.rawValue == client.rawValue && $0.source == .nativeLogin }
+                    if !original.isEmpty {
+                        Text("原客户端登记的登录").font(.subheadline.bold())
+                        ForEach(original) { profile in
+                            HStack {
+                                Text(profile.name)
+                                Spacer()
+                                Button(choice.current == nil ? "核对当前身份" : "核对并切回") { selectOriginal(profile) }
+                                    .disabled(busy)
+                            }
+                        }
+                        Text("核对栖光所见的原客户端目录。若原客户端已登出或换了账号，请先在官方客户端重新登录。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if matching.isEmpty {
-                    Text(client == .opencode ? "先添加一个 OpenCode 账户档案，再从这里登录。" : "请在上方添加该客户端的官方登录档案。")
+                    Text(client == .opencode ? "先添加一个 OpenCode 账户档案，再从这里登录。" : "还没有独立登录档案。如需保留多个登录，可在账户与配额中添加。")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(matching) { profile in
@@ -156,9 +172,9 @@ struct DefaultClientSwitchView: View {
         let target = client, before = choice, store = self.store
         busy = true; message = ""
         Task {
-            defer { busy = false }
             do {
                 let identity = try await Task.detached(priority:.userInitiated) { try store.identity(target,id:profile.id) }.value
+                busy = false
                 let entry = BindingPrompt(id:profile.id, name:profile.name, client:target, expected:before, identity:identity, recommended:recommended)
                 if let bound = UserDefaults.standard.string(forKey:key(for:profile.id)) {
                     guard bound == (identity.binding ?? "opencode-v1-profile") else {
@@ -166,29 +182,59 @@ struct DefaultClientSwitchView: View {
                     }
                     apply(entry)
                 } else { prompt = entry }
-            } catch { message = error.localizedDescription }
+            } catch { busy = false; message = error.localizedDescription }
         }
     }
     private func apply(_ entry: BindingPrompt) {
+        guard let profile = profiles.first(where: { $0.id == entry.id && entry.client.accepts($0) }) else {
+            message = "该档案已经移除，请刷新列表。"; return
+        }
+        if entry.client != .opencode, let recorded = profile.snapshot?.accountFingerprint,
+           recorded != QuotaProfile.subscriptionFingerprint(entry.identity.binding, for: entry.client) {
+            message = "当前登录与此档案的上次配额身份不同。请核对登录，或为新账号另建档案。"; return
+        }
         if entry.recommended {
-            guard let source = adviceSource(for: entry.client),
+            guard let source = adviceSource(for: entry.client), profile.snapshot?.accountFingerprint != nil,
                   case .preferred(entry.id) = advice(for: source, at: Date()).outcome else {
                 message = "配额记录或建议已变化，请查看最新比较。"; return
             }
-            if entry.client == .codex {
-                let snapshot = profiles.first(where: { $0.id == entry.id })?.snapshot
-                guard let observed = snapshot?.accountFingerprint,
-                      observed == QuotaProfile.codexIdentityFingerprint(entry.identity.binding) else {
-                    message = "无法将当前登录与这次额度记录对应。请刷新该档案后重新比较。"; return
-                }
-            }
         }
-        do {
-            try store.select(entry.client,id:entry.id,expected:entry.expected)
-            UserDefaults.standard.set(entry.identity.binding ?? "opencode-v1-profile",forKey:key(for:entry.id))
-            reload()
-            message = entry.identity.detail + " · " + (installed ? "已选择默认档案。" : "档案已选择。请接入终端，或手动将栖光目录加入 PATH。")
-        } catch { message = error.localizedDescription }
+        let target = store
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try target.select(entry.client, id: entry.id, expected: entry.expected) {
+                        if entry.client == .codex, profile.snapshot?.quotaScopeFingerprint != nil {
+                            let current = try QuotaProfile.codex(cli: target.executable(.codex), folder: target.ensureProfile(entry.id))
+                            try QuotaProfile.verifyContinuity(current, previous: profile.snapshot)
+                            if entry.recommended, current.quotaRestricted == true { throw AccountFailure.limited }
+                            return
+                        }
+                        guard try target.identity(entry.client, id: entry.id).binding == entry.identity.binding
+                        else { throw AccountFailure.wrongIdentity }
+                    }
+                }.value
+                UserDefaults.standard.set(entry.identity.binding ?? "opencode-v1-profile",forKey:key(for:entry.id))
+                reload()
+                message = entry.identity.detail + " · " + (installed ? "已核对默认档案。" : "已核对档案。请接入终端，或手动将栖光目录加入 PATH。")
+            } catch { reload(); message = error.localizedDescription }
+        }
+    }
+    private func selectOriginal(_ profile: AccountProfile) {
+        let previous = choice
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try AccountAutoSetup().selectOriginal(profile, expected: previous)
+                }.value
+                reload()
+                message = "已核实「" + profile.name + "」为原客户端的当前登录。普通终端沿用原客户端环境。"
+            } catch { reload(); message = error.localizedDescription }
+        }
     }
     private func loginOpenCode(_ profile: AccountProfile) {
         do {

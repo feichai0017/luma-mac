@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -32,22 +33,26 @@ def run(args,*,config=None,stdin=None,allowed=(0,)):
 def shell(args,**kwargs):
     return run(["/bin/zsh","-dfc",". \"$HOME/.zshrc\"\n" + shlex.join(map(str,args))],**kwargs)
 run([check,root,"setup"])
+version_out, version_err = run([tools/"opencode", "--version"])
+match = re.fullmatch(r"(?:opencode )?v?([12])\.\d+\.\d+(?:[-+][\w.-]+)?", (version_out + version_err).strip())
+if match is None: raise RuntimeError("Unable to identify the installed OpenCode version")
+legacy_opencode = match.group(1) == "1"
 ids = [str(uuid.uuid4()) for _ in range(2)]
 for n, account in enumerate(ids):
     folder = home/"Library/Application Support/Luma/QuotaProfiles"/account
     folder.mkdir(parents=True,mode=0o700)
     key = "sk-luma-disconnected-fixture-" + ("1234" if n == 0 else "9876")
     run([tools/"codex","-c",'cli_auth_credentials_store="file"',"login","--with-api-key"],config={"CODEX_HOME":str(folder)},stdin=key+"\n")
-    # Known dummy names; no OAuth tokens or real keys. Legacy OpenCode reports provider metadata.
-    opdata = folder/"opencode"
-    opdata.mkdir()
-    (opdata/"auth.json").write_text(json.dumps({("anthropic","openai")[n]:{"type":"api","key":"local-fixture-key"}}))
     run([check,root,"switch","codex",account])
     out,err = shell(["codex","login","status"])
     assert key[-4:] in out+err, "plain Codex must identify the selected fake key"
-    run([check,root,"switch","opencode",account])
-    out,err = shell(["opencode","auth","list"])
-    assert ("Anthropic","OpenAI")[n] in out and "1 credentials" in out, "plain OpenCode must load the chosen auth store"
+    if legacy_opencode:
+        opdata = folder/"opencode"
+        opdata.mkdir()
+        (opdata/"auth.json").write_text(json.dumps({("anthropic","openai")[n]:{"type":"api","key":"local-fixture-key"}}))
+        run([check,root,"switch","opencode",account])
+        out,err = shell(["opencode","auth","list"])
+        assert ("Anthropic","OpenAI")[n] in out and "1 credentials" in out, "plain OpenCode must load the chosen auth store"
     run([check,root,"switch","claude",account])
     # The packaged Claude CLI owns subscription login. With keychain and network access disabled, exercise
     # its ordinary binary in the selected profile with a local settings read / diagnostic only.
@@ -61,16 +66,17 @@ for n, account in enumerate(ids):
 (folder/"config.toml").write_text('cli_auth_credentials_store="file"\n')
 for kind, config in [
     ("codex", {"CODEX_HOME":str(folder)}), ("claude", {"CLAUDE_CONFIG_DIR":str(folder)}),
-    ("opencode", {"XDG_DATA_HOME":str(folder)}),
 ]:
     run([check,root,"native-probe",kind],config=config)
-print("PASS account onboarding read all three actual CLIs offline. No provider credential file was copied.")
+if legacy_opencode:
+    run([check,root,"native-probe","opencode"],config={"XDG_DATA_HOME":str(folder)})
+    print("PASS actual OpenCode 1.x auth list distinguished both synthetic provider stores.")
 assert not (home/".codex/auth.json").exists() and not (home/"data/opencode/auth.json").exists()
-print("PASS actual Codex login status distinguished two offline API keys, actual OpenCode v1 auth list distinguished two provider stores, actual Claude auth status distinguished logged-out and offline API-key profiles. No live OAuth or inference.")
+print("PASS actual Codex distinguished two isolated logins, and Claude distinguished signed-out and API-key profiles. No live OAuth or inference.")
 
 # OpenCode 2.x uses an ephemeral local server even in standalone mode.
 # Provision two fictional connections through its own interactive prompt.
-if newer := os.environ.get("OPENCODE2_BIN"):
+if newer := (os.environ.get("OPENCODE2_BIN") or (None if legacy_opencode else str(opencode))):
     import fcntl
     import pty
     import select

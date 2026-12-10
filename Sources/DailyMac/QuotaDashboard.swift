@@ -119,10 +119,15 @@ struct QuotaProfileControls:View {
         }
     }
     private func launch(_ login:Bool) {
-        do {
-            let cmd = try QuotaProfile.command(for:profile,login:login,app:Bundle.main.executableURL!.path)
-            Task { feedback = await SessionTerminal.launch(command:cmd) ? "已交给终端。" : "终端未接受命令。" }
-        } catch { feedback = error.localizedDescription }
+        let account = profile, app = Bundle.main.executableURL!.path
+        Task {
+            do {
+                let cmd = try await Task.detached(priority: .userInitiated) {
+                    try QuotaProfile.command(for: account, login: login, app: app)
+                }.value
+                feedback = await SessionTerminal.launch(command:cmd) ? "已交给终端。" : "终端未接受命令。"
+            } catch { feedback = error.localizedDescription }
+        }
     }
 }
 #endif

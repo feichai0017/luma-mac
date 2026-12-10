@@ -4,6 +4,17 @@ import Foundation
 @main
 struct HarnessAutoSetupSmoke {
     static func main() throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[2].hasPrefix("--desktop-") {
+            let setup = HarnessAutoSetup(home: URL(fileURLWithPath: CommandLine.arguments[1]))
+            switch CommandLine.arguments[2] {
+            case "--desktop-connect": try setup.connectDesktop()
+            case "--desktop-disconnect": try setup.disconnectDesktop()
+            case "--desktop-check": break
+            default: exit(2)
+            }
+            print(try setup.desktopConnection().rawValue)
+            return
+        }
         if CommandLine.arguments.count == 4, CommandLine.arguments[2] == "--observe" {
             let home = URL(fileURLWithPath: CommandLine.arguments[1])
             let setup = HarnessAutoSetup(home: home)

@@ -5,6 +5,15 @@ import CryptoKit
 /// A presence observation alone cannot identify a request or its cost.
 enum HarnessStatusEvidence {
     typealias Issue = UsageOwnershipFiles.Issue
+    enum Host: CaseIterable { case desktop, web
+        var grantFile: String { self == .desktop ? "desktop-account-observer-v1" : "account-observer-v1" }
+        var heartbeat: String { self == .desktop ? "current-desktop.json" : "current.json" }
+        var events: String { self == .desktop ? "events-desktop.jsonl" : "events.jsonl" }
+    }
+    struct Presence {
+        let identity: UsageObservedIdentity?
+        let observedAt: Date
+    }
     private static let linkFile = "harness-links-v1.json"
     private struct Current: Decodable {
         let v: Int
@@ -47,35 +56,58 @@ enum HarnessStatusEvidence {
     private static func links(home: URL) throws -> [String: UUID] {
         try UsageOwnershipFiles(home: home).read([String:UUID].self, linkFile) ?? [:]
     }
-    static func current(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                        environment: [String: String] = ProcessInfo.processInfo.environment) throws -> UsageObservedIdentity? {
-        // Revoking and re-enabling the extension creates a new grant. A fresh
-        // heartbeat from the previous launch must not survive that transition.
+    static func presence(_ host: Host, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                         environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Presence? {
         let launch = home.resolvingSymlinksInPath().appendingPathComponent("Library/Application Support/Luma/HarnessLaunch")
-        guard let data = try UsageOwnershipFiles(folder: launch).data("account-observer-v1") else { return nil }
+        guard let data = try UsageOwnershipFiles(folder: launch).data(host.grantFile) else { return nil }
         guard data.count == 36, let grant = String(data: data, encoding: .utf8),
               UUID(uuidString: grant)?.uuidString == grant else { throw Issue.malformed }
-        guard let row = try location(home, environment).read(Current.self, "current.json") else { return nil }
+        guard let row = try location(home, environment).read(Current.self, host.heartbeat) else { return nil }
         let now = Int(Date().timeIntervalSince1970 * 1000)
         guard row.v == 1, row.observedMS > 0, row.observedMS <= now + 5_000 else { throw Issue.malformed }
         guard row.grantHash == digest(grant), row.observedMS >= now - 90_000 else { return nil }
-        guard let id = row.account else { return nil }
+        let observedAt = Date(timeIntervalSince1970: Double(row.observedMS) / 1000)
+        guard let id = row.account else { return Presence(identity: nil, observedAt: observedAt) }
         guard valid(id) else { throw Issue.malformed }
-        return identity(id, ms: row.observedMS, profile: try links(home: home)[id])
+        return Presence(identity: identity(id, ms: row.observedMS, profile: try links(home: home)[id]), observedAt: observedAt)
     }
+
+    static func current(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                        environment: [String: String] = ProcessInfo.processInfo.environment) throws -> UsageObservedIdentity? {
+        let active = try Host.allCases.compactMap { try presence($0, home: home, environment: environment)?.identity }
+        guard Set(active.map(\.id)).count == 1 else { return nil }
+        return active.max { $0.observedAt < $1.observedAt }
+    }
+
     static func load(home: URL, environment: [String: String]) throws -> State {
         var state = State()
-        do {
-            if let current = try current(home: home, environment: environment) {
-                state.current = current.id
-                state.accounts[current.id] = current
-            }
-        } catch { state.partial = true }
-        guard let data = try location(home, environment).data("events.jsonl") else { return state }
-        let decoder = JSONDecoder()
-        let links = try links(home: home)
         var conflicts = Set<Receipt>()
+        var liveIDs = Set<String>()
+        let files = location(home, environment)
+        let links = try links(home: home)
         let latest = Int(Date().timeIntervalSince1970 * 1000) + 300_000
+        for host in Host.allCases {
+            do {
+                if let active = try presence(host, home: home, environment: environment)?.identity {
+                    liveIDs.insert(active.id)
+                    if active.observedAt > state.accounts[active.id]?.observedAt ?? .distantPast {
+                        state.accounts[active.id] = active
+                    }
+                }
+            } catch { state.partial = true }
+            do {
+                if let data = try files.data(host.events) {
+                    ingest(data, latest: latest, links: links, state: &state, conflicts: &conflicts)
+                }
+            } catch { state.partial = true }
+        }
+        state.current = liveIDs.count == 1 ? liveIDs.first : nil
+        return state
+    }
+
+    private static func ingest(_ data: Data, latest: Int, links: [String: UUID], state: inout State,
+                               conflicts: inout Set<Receipt>) {
+        let decoder = JSONDecoder()
         for (index, line) in data.split(separator: 10, maxSplits: 50_000).enumerated() {
             if index >= 50_000 || Task.isCancelled { state.partial = true; break }
             guard line.count <= 1024, let row = try? decoder.decode(Event.self, from: line), row.v == 1,
@@ -98,7 +130,6 @@ enum HarnessStatusEvidence {
                 state.accounts[row.account] = account
             }
         }
-        return state
     }
     static func link(_ id: String, to profile: UUID?, expected: UUID?, allowed: Set<UUID>,
                      home: URL, environment: [String: String]) throws {

@@ -92,6 +92,25 @@ import Foundation
         let both = try command("claude 'a b'\n" + chooser + " || exit 1\nclaude 'c d'")
         try require(both == folder1.path + "|unset|a b\n" + folder2.path + "|unset|c d","ordinary command in same pre-existing shell")
         try require(store.choice(.claude) == .init(current:two,previous:one),"restart-safe previous account")
+        let previous = try store.choice(.claude)
+        var probes = 0
+        try require(rejects {
+            try store.select(.claude, id: one, expected: previous) {
+                probes += 1
+                if probes == 2 { throw AccountFailure.wrongIdentity }
+            }
+        }, "post-switch login race")
+        try require(probes == 2 && (try store.choice(.claude)) == previous,"rollback restores selection and previous history")
+        let clientSetup = AccountAutoSetup(home: home, environment: ["CLAUDE_CONFIG_DIR":folder1.path, "PATH":local.path])
+        let binding = try clientSetup.observe(.claude)[0].binding
+        let enrolled = AccountProfile(name:"existing", provider:.claude, source:.nativeLogin, nativeBinding:binding)
+        var changed = enrolled
+        changed.nativeBinding = String(repeating:"0",count:64)
+        try require(rejects { try clientSetup.selectOriginal(changed,expected:previous) }, "stale original login")
+        try require(try store.choice(.claude) == previous,"mismatched account leaves default unchanged")
+        try clientSetup.selectOriginal(enrolled,expected:previous)
+        try require(try store.choice(.claude).current == nil,"restore enrolled official account")
+        try store.select(.claude,id:two,expected:store.choice(.claude))
         try require(rejects { try store.select(.claude,id:nil,expected:none) },"stale selection")
         try store.select(.claude,id:nil,expected:store.choice(.claude))
         try require(try command("claude test") == "system|fixture-only|test","original configuration restored")

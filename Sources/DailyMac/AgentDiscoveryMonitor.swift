@@ -27,6 +27,7 @@ import Combine
         var link: @MainActor ([AccountAutoSetup.Reading]) throws -> [UUID]
         var watch: @MainActor (Set<Client>, Bool, @escaping ChangeHandler) -> (@MainActor () -> Void)?
 
+        var desktopPresence: () throws -> HarnessStatusEvidence.Presence? = { nil }
         var nativeQuota: () throws -> AntigravityNativeQuota.Sample = { try AntigravityNativeQuota.read() }
 
         @MainActor static func live() -> Self {
@@ -37,7 +38,7 @@ import Combine
                 guard let watcher = AgentDiscoveryInventory().watch(selected: selected, discoverNew: discover, onChange: changed)
                 else { return nil }
                 return { watcher.stop() }
-            })
+            }, desktopPresence: { try HarnessStatusEvidence.presence(.desktop) })
         }
     }
 
@@ -99,7 +100,7 @@ import Combine
     }
 
     func observation(for client: Client) -> AgentConnectionStatus.Observation? {
-        stored.observations?[client.rawValue]
+        stored.observations?[client.rawValue]?.forDisplay(client: client.rawValue)
     }
 
     func start() {
@@ -335,6 +336,26 @@ import Combine
             accountStatus[client] = nil
             nextProbe[client] = nil
             failures[client] = nil
+        }
+        if present.contains(.harness), preferences.selected.contains(.harness) {
+            let read = source.desktopPresence
+            let result = await Task.detached(priority: .utility) { Result { try read() } }.value
+            guard active, generation == version, !Task.isCancelled else { return }
+            switch result {
+            case .success(let presence):
+                observations["harness"]?.login = presence.map { $0.identity == nil ? .unconfirmed : .confirmed }
+                observations["harness"]?.loginObservedAt = presence?.observedAt
+                accountStatus[.harness] = presence.map { $0.identity?.title ?? "桌面版已连接，尚未确认登录。" }
+                if let presence {
+                    // Clear a closed host's last observation even if its files stop changing.
+                    let expiry = presence.observedAt.addingTimeInterval(91)
+                    queued[.harness] = min(expiry, queued[.harness] ?? .distantFuture)
+                }
+            case .failure:
+                observations["harness"]?.login = .checkFailed
+                observations["harness"]?.loginObservedAt = Date()
+                accountStatus[.harness] = "暂时无法读取桌面版的本机观测。"
+            }
         }
         for client in Client.allCases where present.contains(client) && preferences.selected.contains(client) {
             guard active, generation == version, !Task.isCancelled else { return }

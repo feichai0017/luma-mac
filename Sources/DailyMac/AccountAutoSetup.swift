@@ -85,6 +85,22 @@ struct AccountAutoSetup {
         try observe(provider, includeQuota: true, managedProfileID: nil)
     }
 
+    /// Restore the original CLI only when its currently authenticated identity
+    /// still matches this previously enrolled account. No quota call is needed.
+    func selectOriginal(_ profile: AccountProfile, expected: DefaultClientSwitch.Choice) throws {
+        guard profile.source == .nativeLogin, [.claude, .codex].contains(profile.provider),
+              let binding = profile.nativeBinding, let client = DefaultClientSwitch.Client(rawValue: profile.provider.rawValue)
+        else { throw Issue.unsupported }
+        let defaults = DefaultClientSwitch(home: home, environment: environment)
+        try defaults.select(client, id: nil, expected: expected) {
+            let readings = try observe(profile.provider, includeQuota: profile.snapshot?.quotaScopeFingerprint != nil, managedProfileID: nil)
+            guard let current = readings.first(where: { $0.active && $0.binding == binding && $0.snapshot.accountFingerprint != nil }) else {
+                throw AccountFailure.wrongIdentity
+            }
+            try QuotaProfile.verifyContinuity(current.snapshot, previous: profile.snapshot)
+        }
+    }
+
     func observeForDiscovery(_ provider: AccountProvider) throws -> [Reading] {
         let clean = DefaultClientSwitch.discoveryEnvironment(environment)
         let defaults = DefaultClientSwitch(home: home, environment: clean, forDiscovery: true)
@@ -110,13 +126,17 @@ struct AccountAutoSetup {
         let cli = try discoveredCLI ?? executable(provider)
         let (contextEnvironment, scope) = try context(provider, cli: cli)
         let env = discoveredCLI == nil ? contextEnvironment : DefaultClientSwitch.discoveryEnvironment(contextEnvironment)
-        func reading(_ identity: String, title: String, note: String, metrics: [AccountMetric] = [], notes: [String] = [], active: Bool = true) -> Reading {
+        func reading(_ identity: String, title: String, note: String, quota: AccountSnapshot? = nil, active: Bool = true) -> Reading {
             let key = [provider.rawValue, scope, identity].joined(separator: "\u{1F}")
             let hash = SHA256.hash(data: Data(key.utf8)).map { String(format:"%02x",$0) }.joined()
-            let fingerprint = provider == .codex && identity.hasPrefix("user:")
-                ? QuotaProfile.codexIdentityFingerprint(String(identity.dropFirst(5))) : nil
+            let fingerprint = identity.hasPrefix("user:") ? DefaultClientSwitch.Client(rawValue: provider.rawValue).flatMap {
+                QuotaProfile.subscriptionFingerprint(String(identity.dropFirst(5)), for: $0)
+            } : nil
             return Reading(provider: provider, title: String(title.prefix(80)), binding: hash,
-                           snapshot: .init(updated: Date(), metrics: metrics, notes: [note] + notes, accountFingerprint: fingerprint), active: active, managedProfileID: managedProfileID)
+                           snapshot: .init(updated: Date(), metrics: quota?.metrics ?? [], notes: [note] + (quota?.notes ?? []),
+                                           accountFingerprint: fingerprint, completeQuotaWindows: quota?.completeQuotaWindows,
+                                           quotaRestricted: quota?.quotaRestricted, quotaScopeFingerprint: quota?.quotaScopeFingerprint),
+                           active: active, managedProfileID: managedProfileID)
         }
         do {
             switch provider {
@@ -133,7 +153,7 @@ struct AccountAutoSetup {
                     let quota = try? QuotaProfile.codexLimits(limits(), now:Date(), identity:nil)
                     return reading("user:" + email.lowercased(), title:"Codex · " + email,
                                    note:quota == nil ? "Codex 已确认订阅登录；本次未取得配额窗口。" : "Codex 已确认订阅登录。",
-                                   metrics:quota?.metrics ?? [], notes:quota?.notes ?? [])
+                                   quota:quota)
                 }]
             case .claude:
                 let data = try DefaultClientSwitch.inspect(cli, ["auth","status","--json"], env: env, cwd: home)

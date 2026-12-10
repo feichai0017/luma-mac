@@ -58,7 +58,9 @@ enum QuotaProfile {
             command = claudeEnvironment(for:path) + [cli]
             if login { command += ["auth","login"] }
             else {
-                let hook = q(app) + " quota claude-status " + profile.id.uuidString
+                let identity = try? DefaultClientSwitch().identity(.claude, id: profile.id)
+                let fingerprint = subscriptionFingerprint(identity?.binding, for: .claude)
+                let hook = q(app) + " quota claude-status " + profile.id.uuidString + (fingerprint.map { " " + $0 } ?? "")
                 let data = try JSONSerialization.data(withJSONObject:["statusLine":["type":"command","command":hook]])
                 command += ["--settings",String(decoding:data,as:UTF8.self)]
             }
@@ -66,7 +68,8 @@ enum QuotaProfile {
         return command.map(q).joined(separator:" ")
     }
 
-    static func captureClaude(_ input:Data, at date:Date, folder:URL) throws -> AccountSnapshot {
+    static func captureClaude(_ input:Data, at date:Date, folder:URL, launchFingerprint: String? = nil,
+                              currentFingerprint: (() throws -> String?)? = nil) throws -> AccountSnapshot {
         struct Status:Decodable {
             struct Window:Decodable { let used_percentage:Decimal?; let resets_at:Double? }
             let rate_limits:[String:Window]?
@@ -90,18 +93,30 @@ enum QuotaProfile {
             metrics.append(metric)
         }
         guard !metrics.isEmpty else { throw ProfileQuotaError.empty }
-        let result = AccountSnapshot(updated:date,metrics:metrics,notes:notes+["Claude Code 状态栏事件 · 时间为本机收到事件的时间。"],completeQuotaWindows:complete)
+        if let record = try? claudeRecord(folder), record.snapshot.accountFingerprint == launchFingerprint,
+           record.snapshot.metrics == metrics, record.snapshot.completeQuotaWindows == complete,
+           (0..<60).contains(date.timeIntervalSince(record.snapshot.updated)) {
+            return record.snapshot
+        }
+        if let launchFingerprint {
+            guard launchFingerprint.utf8.count == 64, try currentFingerprint?() == launchFingerprint else { throw AccountFailure.wrongIdentity }
+            notes.append("Claude Code 状态栏 · 已核对启动时与收到配额时的订阅登录。")
+        } else { notes.append("Claude Code 状态栏 · 仅按档案记录，账号未经核实。") }
+        let result = AccountSnapshot(updated:date,metrics:metrics,notes:notes,accountFingerprint:launchFingerprint,completeQuotaWindows:complete)
         let data = try JSONEncoder().encode(ClaudeRecord(snapshot:result,expires:expiry))
         try data.write(to:folder.appending(path:"claude-quota.json"),options:.atomic)
         return result
     }
     private struct ClaudeRecord:Codable { let snapshot:AccountSnapshot; let expires:Date? }
+    private static func claudeRecord(_ folder: URL) throws -> ClaudeRecord? {
+        let url = folder.appending(path:"claude-quota.json")
+        guard let data = try DefaultClientSwitch(home: folder, environment: [:]).contents(url, limit: 32768) else { return nil }
+        return try JSONDecoder().decode(ClaudeRecord.self, from: data)
+    }
     static func snapshot(_ profile:AccountProfile) async throws -> AccountSnapshot {
         let folder = try directory(profile.id)
         if profile.source == .claudeStatus {
-            let url = folder.appending(path:"claude-quota.json")
-            guard url.resolvingSymlinksInPath().path == url.path, let size = try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size < 32768,
-                  let row = try? JSONDecoder().decode(ClaudeRecord.self,from:Data(contentsOf:url)), row.expires.map({$0>Date()}) ?? true else { throw ProfileQuotaError.empty }
+            guard let row = try claudeRecord(folder), row.expires.map({$0>Date()}) ?? true else { throw ProfileQuotaError.empty }
             return row.snapshot
         }
         let cli = try executable("codex")
@@ -174,20 +189,43 @@ enum QuotaProfile {
             }
             throw ProfileQuotaError.timeout
         }
-        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.16.1"]]])
+        try send(["id":1,"method":"initialize","params":["clientInfo":["name":"luma","title":"Luma","version":"0.17.0"]]])
         _ = try receive(1)
         try send(["method":"initialized","params":[:]])
         try send(["id":2,"method":"account/read","params":["refreshToken":false]])
         guard let account = try receive(2)["account"] as? [String:Any] else { throw ProfileQuotaError.login }
         return try body(account) {
             try send(["id":3,"method":"account/rateLimits/read","params":[:]])
-            return try receive(3)
+            let limits = try receive(3)
+            try send(["id":4,"method":"account/read","params":["refreshToken":false]])
+            guard let after = try receive(4)["account"] as? [String:Any],
+                  (account["type"] as? String) == (after["type"] as? String),
+                  (account["email"] as? String)?.lowercased() == (after["email"] as? String)?.lowercased(),
+                  (account["workspaceName"] as? String) == (after["workspaceName"] as? String)
+            else { throw AccountFailure.wrongIdentity }
+            return limits
         }
     }
 
     static func codexIdentityFingerprint(_ identity: String?) -> String? {
         guard let identity, !identity.isEmpty, identity.utf8.count <= 256 else { return nil }
         return SHA256.hash(data: Data(identity.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func subscriptionFingerprint(_ binding: String?, for client: DefaultClientSwitch.Client) -> String? {
+        guard let binding else { return nil }
+        switch client {
+        case .codex: return binding.contains("@") ? codexIdentityFingerprint(binding) : nil
+        case .claude:
+            guard binding.contains("@"), binding.contains("|"), binding.utf8.count <= 520 else { return nil }
+            return SHA256.hash(data: Data(binding.lowercased().utf8)).map { String(format: "%02x",$0) }.joined()
+        case .opencode: return nil
+        }
+    }
+
+    static func verifyContinuity(_ snapshot: AccountSnapshot, previous: AccountSnapshot?) throws {
+        if let id = previous?.accountFingerprint, snapshot.accountFingerprint != id { throw AccountFailure.wrongIdentity }
+        if let scope = previous?.quotaScopeFingerprint, snapshot.quotaScopeFingerprint != scope { throw AccountFailure.wrongIdentity }
     }
 
     static func codexLimits(_ response:[String:Any],now:Date,identity:String?) throws -> AccountSnapshot {
@@ -198,8 +236,13 @@ enum QuotaProfile {
         }
         var metrics:[AccountMetric] = [], notes:[String] = []
         var complete = limits.count <= 32
+        var restricted = response["ordinaryUsageAllowed"] as? Bool == false
         for key in limits.keys.sorted().prefix(32) {
             guard let limit = limits[key] else { continue }
+            if limit["spendControlReached"] as? Bool == true || [
+                "rate_limit_reached", "workspace_owner_credits_depleted", "workspace_member_credits_depleted",
+                "workspace_owner_usage_limit_reached", "workspace_member_usage_limit_reached"
+            ].contains(limit["rateLimitReachedType"] as? String ?? "") { restricted = true }
             var found = false
             for name in ["primary","secondary"] {
                 guard let raw = limit[name], !(raw is NSNull) else { continue }
@@ -218,8 +261,18 @@ enum QuotaProfile {
             }
             if !found { complete = false }
         }
-        guard !metrics.isEmpty else { throw ProfileQuotaError.empty }
+        guard !metrics.isEmpty || restricted else { throw ProfileQuotaError.empty }
+        if restricted { notes.append("官方报告套餐用量或消费控制已触限，已暂停推荐该账号。") }
+        if let summary = response["rateLimitResetCredits"] as? [String:Any], let available = summary["availableCount"] as? Int, available >= 0 {
+            notes.append("服务端报告可用配额重置次数 " + String(available))
+        }
         if let identity { notes.insert("官方登录身份 · "+String(identity.prefix(150)),at:0) }
-        return .init(updated:now,metrics:metrics,notes:notes,accountFingerprint:codexIdentityFingerprint(identity),completeQuotaWindows:complete)
+        let scope = (response["accountId"] as? String).flatMap { id -> String? in
+            guard !id.isEmpty, id.utf8.count <= 256, id.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        let restriction: Bool? = restricted ? true : (response["ordinaryUsageAllowed"] as? Bool == true ? false : nil)
+        return .init(updated:now,metrics:metrics,notes:notes,accountFingerprint:codexIdentityFingerprint(identity),
+                     completeQuotaWindows:complete,quotaRestricted:restriction,quotaScopeFingerprint:scope)
     }
 }

@@ -49,7 +49,7 @@ struct ClaudeScienceSession: Codable, Identifiable {
         return value
     }
 
-    private static func read(_ file: URL, limit: Int) throws -> Data {
+    static func read(_ file: URL, limit: Int) throws -> Data {
         guard file.isFileURL else { throw ClaudeScienceClient.Issue.file }
         let fd = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw ClaudeScienceClient.Issue.file }

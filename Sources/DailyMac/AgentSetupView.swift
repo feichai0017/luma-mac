@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 
 struct AgentSetupView: View {
     var showsTitle = true
@@ -79,28 +80,30 @@ struct HarnessSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("在 Harness 中使用栖光", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+            if let app = setup.desktop {
+                HarnessDesktopControls(setup: setup, app: app)
+                Divider()
+            }
             if let cli = setup.cli {
-                Text("使用已安装的 Harness 启动本机 Web 界面，并自动加载栖光的只读 MCP 工具。账号、模型和授权继续由 Harness 管理。")
+                Text("Harness Web").font(.subheadline.weight(.semibold))
+                Text("从栖光启动本机 Web 工作区，可使用只读 MCP 工具。登录和模型设置仍在 Harness 内完成。")
                     .font(.callout).foregroundStyle(LumaTheme.secondary)
-                Toggle("在本次和以后的栖光启动中识别 DeepSeek 账号", isOn: Binding(
+                Toggle("识别通过栖光启动的 Web 账号", isOn: Binding(
                     get: { observing },
                     set: { enabled in
                         do {
                             try setup.setAccountObservationEnabled(enabled)
                             observing = enabled
-                            message = enabled ? "下次从栖光启动 Harness 时生效。" : "已停止采集新的账号归属。"
+                            message = enabled ? "下次从栖光启动 Harness 时生效。" : "已停止记录新的 Web 账号归属。"
                         } catch { message = "未能更新本机账号识别设置。" }
                     }
                 )).toggleStyle(.switch).disabled(busy).accessibilityIdentifier("setup.harness.observe")
                 Text("在本机保存脱敏账号和用量事件的关联。仅适用于下方启动的 Web 工作区，可随时关闭。")
                     .font(.caption).foregroundStyle(LumaTheme.secondary)
                 HStack {
-                    Button("配置并启动 Harness", systemImage: "play.fill") { launch() }
+                    Button("启动 Harness Web", systemImage: "play.fill") { launch() }
                         .buttonStyle(LumaButton(primary: true)).disabled(busy)
                         .accessibilityIdentifier("setup.harness.launch")
-                    if let app = setup.desktop {
-                        Button("打开桌面客户端") { NSWorkspace.shared.open(app) }.buttonStyle(LumaButton())
-                    }
                 }
                 Text(cli.path).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(LumaTheme.secondary)
             } else {
@@ -133,6 +136,94 @@ struct HarnessSetupView: View {
     }
 }
 
+
+
+private struct HarnessDesktopControls: View {
+    let setup: HarnessAutoSetup
+    let app: URL
+    @State private var connection: HarnessAutoSetup.DesktopConnection?
+    @State private var presence: HarnessStatusEvidence.Presence?
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Harness 桌面版").font(.subheadline.weight(.semibold))
+                Spacer()
+                if connection == .configured {
+                    Label(presence == nil ? "等待桌面响应" : "已收到桌面响应",
+                          systemImage: presence == nil ? "clock" : "checkmark.circle.fill")
+                        .font(.caption).foregroundStyle(presence == nil ? LumaTheme.secondary : LumaTheme.mint)
+                }
+            }
+            Text(status).font(.caption).foregroundStyle(LumaTheme.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if connection != .configured {
+                    Button(connection == .needsRepair ? "修复桌面连接" : "连接桌面版") { change(true) }
+                        .buttonStyle(LumaButton(primary: true)).disabled(busy || (connection == nil && failure == nil))
+                        .accessibilityIdentifier("setup.harness.desktop.connect")
+                }
+                if connection == .configured || connection == .needsRepair || failure != nil {
+                    Button("断开桌面连接") { change(false) }
+                        .buttonStyle(LumaButton()).disabled(busy).accessibilityIdentifier("setup.harness.desktop.disconnect")
+                }
+                Button("打开桌面客户端") { NSWorkspace.shared.open(app) }.buttonStyle(LumaButton())
+            }
+            if let failure { Text(failure).font(.caption).foregroundStyle(LumaTheme.warm).textSelection(.enabled) }
+        }.task { await refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if !busy { Task { await refresh() } }
+        }
+        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+            if !busy, connection == .configured, NSApp.isActive { Task { await refreshPresence() } }
+        }
+    }
+
+    private var status: String {
+        switch connection {
+        case .configured:
+            if let presence { return presence.identity.map { $0.title + " · " + lumaTime(presence.observedAt) }
+                ?? "桌面扩展已运行，当前未返回登录身份。" }
+            return "已写入桌面版扩展配置。打开 Harness 后会自动加载；若已打开仍无响应，请保存工作后退出并重新打开。"
+        case .needsRepair: return "扩展配置或授权已变化。修复会重新启用栖光扩展；断开会撤销桌面授权。"
+        case .disconnected: return "连接后，每次通过访达或 Dock 打开 Harness 都会在本机识别登录账号，并核对今后的用量。只向桌面配置加入一个栖光扩展。"
+        case nil: return "正在检查桌面连接。"
+        }
+    }
+
+    private func refreshPresence() async {
+        presence = try? await Task.detached(priority: .utility) { try HarnessStatusEvidence.presence(.desktop) }.value
+    }
+
+    private func refresh() async {
+        let model = setup
+        do {
+            let found = try await Task.detached(priority: .utility) { try model.desktopConnection() }.value
+            connection = found
+            if found == .configured { await refreshPresence() } else { presence = nil }
+            failure = nil
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func change(_ connect: Bool) {
+        busy = true
+        let model = setup
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    if connect { try model.connectDesktop() } else { try model.disconnectDesktop() }
+                }.value
+                await refresh()
+            } catch {
+                let operationError = error.localizedDescription
+                await refresh()
+                failure = operationError
+            }
+            busy = false
+        }
+    }
+}
 
 /// These clients own the interactive Google sign-in flow. Starting the app
 /// does not prove identity or grant Luma access to subscription metrics.

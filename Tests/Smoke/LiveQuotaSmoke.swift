@@ -29,7 +29,9 @@ struct LiveQuotaSmoke {
             req=json.loads(line)
             if 'id' not in req: continue
             if req['method']=='initialize': result={}
-            elif req['method']=='account/read': result={'account':{'type':'chatgpt','email':os.path.basename(os.getcwd())}}
+            elif req['method']=='account/read':
+                workspace = 'switched' if req['id'] == 4 and os.path.exists('change-workspace') else 'starting'
+                result={'account':{'type':'chatgpt','email':os.path.basename(os.getcwd()),'workspaceName': workspace}}
             elif req['method']=='account/rateLimits/read':
                 result={'rateLimits':{'limitId':'codex','primary':{'usedPercent':32,'windowDurationMins':300}},
                         'rateLimitsByLimitId':{'another':{'secondary':{'usedPercent':82,'windowDurationMins':10080}}}}
@@ -43,6 +45,11 @@ struct LiveQuotaSmoke {
             try check(snapshot.metrics.map(\.value).sorted() == [32,82])
             try check(snapshot.notes.contains { $0.contains(folder.lastPathComponent) })
         }
+        try Data().write(to: first.appending(path:"change-workspace"))
+        do {
+            _ = try QuotaProfile.codex(cli:cli,folder:first,timeout:7)
+            throw Failure.unexpected
+        } catch AccountFailure.wrongIdentity {}
         let suiteName = "luma-fixture-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:suiteName)!
         defer { defaults.removePersistentDomain(forName:suiteName) }

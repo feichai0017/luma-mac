@@ -85,11 +85,12 @@ import Darwin
         var larger = meter; larger["outputTokens"] = 7
         let settled = slot.merging(["usage":larger,"stream":stream]) { _, new in new }
         let rows: [[String:Any]] = [["type":"session","version":4,"id":h,"isSeeded":true,"cwd":"/private/tmp/fixture"],
+            r(0,"turn/start",["turn":0]),
             r(1,"assistant/message",settled),r(2,"session/end-seed",["inherited":true]),
             r(3,"request/header",["header":["config":["model":"example","provider":"vendor"]]]),
             r(4,"user/message",["role":"user"]),
             r(5,"assistant/attempt",used),r(6,"assistant/message",settled),
-            r(7,"llm/retry-started",slot),r(8,"assistant/attempt",used),r(8,"assistant/attempt",used)]
+            r(7,"llm/retry-started",slot),r(8,"assistant/attempt",used)]
         try write(path, rows)
         try check(chflags(home.appendingPathComponent(".dsh/sessions/shard").path, UInt32(UF_HIDDEN)) == 0)
         func dayKey(_ date: Date) -> String {
@@ -135,6 +136,83 @@ import Darwin
         let again = try report(.harness)
         try check(again.1.reused >= 2 && again.0.count == rowsH.count + 1)
         try await UsageSessionAttributionSmoke.run(home: home.appendingPathComponent("ownership"))
+        try await forkHistory(home: home.appendingPathComponent("forks"), now: now)
         print("PASS dated Antigravity CLI/IDE and Harness events, real day boundaries, retry replacement, inherited records, opaque coverage and projection deduplication")
+    }
+
+    private static func forkHistory(home: URL, now: Date) async throws {
+        typealias Object = [String: Any]
+        let timestamp = Int(now.addingTimeInterval(-600).timeIntervalSince1970 * 1000)
+        func event(_ seq: Int, _ type: String, _ data: Object) -> Object {
+            ["seq": seq, "time": timestamp + seq, "type": type, "data": data]
+        }
+        func assistant(_ seq: Int, _ amount: Int) -> Object {
+            event(seq, "assistant/message", ["turn": seq, "step": 0, "usage": ["inputTokens":amount, "outputTokens":0]])
+        }
+        func route(_ seq: Int, _ model: String) -> Object {
+            event(seq, "request/header", ["header": ["config": ["provider":"deepseek-account", "model":model]]])
+        }
+        func marker(_ seq: Int) -> Object { event(seq, "session/end-seed", ["inherited":true]) }
+        func write(_ id: String, _ seeded: Bool, _ rows: [Object], cut: Int? = nil) throws {
+            let url = home.appendingPathComponent(".dsh/sessions/aa/" + id + "/session.v4.jsonl")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var header: Object = ["type":"session", "id":id, "version":4, "isSeeded":seeded]
+            header["inheritedEventCount"] = cut
+            var bytes = Data()
+            for row in [header] + rows { bytes.append(try JSONSerialization.data(withJSONObject:row)); bytes.append(10) }
+            try bytes.write(to:url)
+        }
+        let parent = [route(0,"parent"), assistant(1,10), event(2,"session/end-seed",[:])]
+        let firstFork = parent + [marker(3), route(4,"child"), assistant(5,20)]
+        let secondFork = firstFork + [marker(6), route(7,"grandchild"), assistant(8,30), assistant(9,4)]
+        try write("parent",false,parent + [parent[1]]) // A repeated meter is settled once.
+        try write("child",true,firstFork,cut:3)
+        try write("grandchild",true,secondFork) // Official on-disk v4 omits the count.
+        try write("no-local-header",true,firstFork + [marker(6), assistant(7,2)],cut:6)
+        func read() throws -> ([UsageObservation], UsageCoverage) {
+            var info = UsageCoverage(source:.harness)
+            let found = try UsageAgentSources.read(source:.harness, home:home, environment:[:], since:now.addingTimeInterval(-86400),
+                                                   now:now, info:&info)
+            return (found,info)
+        }
+        let (good, coverage) = try read()
+        let totals = Dictionary(grouping:good, by: { $0.usageSession ?? "" }).mapValues { $0.reduce(0) { $0 + $1.amounts.total } }
+        try check(totals == ["parent":10,"child":20,"grandchild":34,"no-local-header":2] && !coverage.limited)
+        try check(good.filter { $0.usageSession == "grandchild" }.allSatisfy { $0.model == "grandchild" && $0.harnessReceipt != nil })
+        try check(good.first { $0.usageSession == "no-local-header" }.map { $0.provider == "unknown" && $0.harnessReceipt == nil } == true)
+        try write("cut-mismatch",true,secondFork,cut:3)
+        try write("cut-past-end",true,secondFork,cut:99)
+        try write("cut-negative",true,secondFork,cut:-1)
+        try write("missing-marker",true,parent)
+        try write("invalid-marker",true,parent + [event(3,"session/end-seed",["inherited":"true"]), assistant(4,1000)])
+        try write("gap",true,[route(0,"parent"),marker(2),assistant(3,1000)],cut:2)
+        try write("unseeded-marked",false,firstFork)
+        let projections = home.appendingPathComponent(".dsh/storages/session_projcache/sessions")
+        try FileManager.default.createDirectory(at:projections,withIntermediateDirectories:true)
+        let c = Calendar.current.dateComponents([.year,.month,.day],from:now)
+        let key = String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!)
+        let fallback: Object = ["version":7,"record":["identity":["isSeeded":false,"inheritedEventCount":0],
+            "rows":["contextActivity":["ver":7,"val":["days":[key:["requests":1,"tokens":1000,
+                "cost":["vendor":["wrong":["off":["uncached":1000,"cacheRead":0,"cacheWrite":0,"output":0]]]]]]]]]]]
+        try JSONSerialization.data(withJSONObject:fallback).write(to:projections.appendingPathComponent("cut-mismatch.json"))
+        let (withBroken, partial) = try read()
+        try check(partial.limited && Set(withBroken.map(\.id)) == Set(good.map(\.id)))
+        let ledger = UsageLedger(home:home, environment:[:])
+        let candidates = try await ledger.sessionCandidates(source:.harness,days:7)
+        try check(candidates.count == 4 && candidates.reduce(0) { $0 + $1.amounts.total } == 66)
+        let evidence = home.appendingPathComponent(".dsh/storages/luma-usage/v1")
+        try FileManager.default.createDirectory(at:evidence,withIntermediateDirectories:true)
+        let account = String(repeating:"a",count:64)
+        let receipts = evidence.appendingPathComponent("events.jsonl")
+        var proof = Data()
+        for seq in [1,5,8,9] {
+            let row: Object = ["v":1,"account":account,"session":HarnessStatusEvidence.digest("grandchild"),
+                               "seq":seq,"settledMS":timestamp+seq,"provider":"deepseek-account"]
+            proof.append(try JSONSerialization.data(withJSONObject:row)); proof.append(10)
+        }
+        try proof.write(to:receipts)
+        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:receipts.path)
+        let observed = try await ledger.observedHarness(days:7)
+        try check(observed.count == 1 && observed[0].amounts.total == 34)
     }
 }

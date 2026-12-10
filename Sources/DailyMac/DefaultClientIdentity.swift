@@ -27,7 +27,8 @@ extension DefaultClientSwitch {
                 return .init(detail:"Claude Code 已确认档案里的 API Key 登录，官方状态未提供账户名称。",binding:"claude-api-key")
             }
             guard value.loggedIn, let email = value.email, let method = value.authMethod,
-                  ["claude.ai","oauth_token","oauth"].contains(method), Self.safeField(email) else { throw DefaultClientFailure.login }
+                  ["claude.ai","oauth_token","oauth"].contains(method), Self.safeField(email), email.contains("@"), !email.contains("|"),
+                  value.orgId.map({ $0.isEmpty || (Self.safeField($0) && !$0.contains("|")) }) ?? true else { throw DefaultClientFailure.login }
             return .init(detail:email, binding:email.lowercased() + "|" + (value.orgId ?? ""))
         case .opencode:
             var env = environment(client,profile:folder)

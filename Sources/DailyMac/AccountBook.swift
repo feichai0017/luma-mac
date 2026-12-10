@@ -252,7 +252,9 @@ struct AccountBookState: Codable, Equatable {
                     profile.snapshot = reading.snapshot
                 }
             } else {
-                profile.snapshot = reading.snapshot
+                if let previous = profile.snapshot?.quotaScopeFingerprint,
+                   previous != reading.snapshot.quotaScopeFingerprint { throw AccountFailure.wrongIdentity }
+                profile.snapshot = reading.snapshot.preservingRestriction(from: profile.snapshot)
                 profile.failedAttempts = nil
                 if let minutes = profile.refreshMinutes { profile.nextRefresh = now().addingTimeInterval(Double(minutes * 60)) }
             }
@@ -357,12 +359,16 @@ struct AccountBookState: Codable, Equatable {
                 }.value
                 guard let reading = readings.first(where: { $0.binding == profile.nativeBinding }) else { throw AccountFailure.wrongIdentity }
                 snapshot = reading.snapshot
+                if let previous = profile.snapshot?.quotaScopeFingerprint, previous != snapshot.quotaScopeFingerprint {
+                    throw AccountFailure.wrongIdentity
+                }
                 #endif
             } else if profile.source.usesLocalProfile {
                 #if LUMA_STORE
                 throw AccountFailure.input
                 #else
                 snapshot = try await QuotaProfile.snapshot(profile)
+                try QuotaProfile.verifyContinuity(snapshot, previous: profile.snapshot)
                 #endif
             } else {
                 var key = try vault.read(id, interactive: !background)
@@ -379,7 +385,7 @@ struct AccountBookState: Codable, Equatable {
             guard pending[id] == generation, let index = state.profiles.firstIndex(where: { $0.id == id }) else { return }
             var new = state
             let hadWarning = new.profiles[index].lastWarning == true
-            new.profiles[index].snapshot = snapshot
+            new.profiles[index].snapshot = snapshot.preservingRestriction(from: profile.snapshot)
             new.profiles[index].failedAttempts = nil
             new.profiles[index].nextRefresh = profile.refreshMinutes.map { now().addingTimeInterval(Double($0 * 60)) }
             let shouldWarn = new.profiles[index].warning != nil

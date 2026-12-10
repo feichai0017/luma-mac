@@ -29,12 +29,24 @@
 
 ## Claude Science 研究工作区
 
-按 ⌘K 搜索「Claude Science 研究工作区」，或在「Agent 接入 → CPA 订阅池」展开同名面板。「打开 Claude Science」会优先打开常用安装目录里通过 Anthropic 签名验证的独立应用，否则进入官方网页。官方登录、组织权限和资料迁移由 Claude 处理。独立应用正向 Claude 迁移，旧项目可通过「迁移官方资料」进入原厂流程。[官方工作区](https://claude.ai/science) · [独立应用迁移说明](https://claude.com/docs/claude-science/overview)
+按 ⌘K 搜索「Claude Science 研究工作区」，也可从「Agent 接入 → CPA 订阅池」展开。「打开官方 Science」直达 [claude.ai/science](https://claude.ai/science)。使用官方研究环境需要受支持的已登录账号；Team 和 Enterprise 还受组织设置控制。栖光不会读取官方登录凭据。[官方使用说明](https://support.claude.com/en/articles/16563838-get-started-with-claude-science)
+
+### 已有旧版 Claude Science 项目
+
+展开「旧版 Claude Science 与资料迁移」。栖光只在展开时或点「刷新」时检查独立 macOS 应用、其可见进程和默认 `~/.claude-science/orgs` 目录。已安装且通过 Anthropic 签名检查的旧版可以直接启动。选择自定义存储目录后可在 Finder 定位 `orgs`。栖光不会枚举项目、启动远程作业、复制或上传目录。
+
+1. 等远程任务结束。若需要手写的 Notebook 单元，先在每个旧版会话菜单中打开 View notebook，选择 .ipynb 导出并解压 ZIP。普通项目迁移不会保留所有手写单元及其输出。准备好以后用 ⌘Q 退出独立应用。
+2. 通过「前往官方迁移」在浏览器核实目标账号及组织，选择 `orgs` 和要上传的项目。原件留在本机。旧版此后的编辑不会自动同步。
+3. 查看官方迁移报告并重新授权连接器、存储与远程计算。在「引用材料 → Jupyter Notebook 单元」或「预览已导出的 Notebook」可选取解压出的 `.ipynb` 文件，在栖光继续阅读或引用一条单元。栖光只取选中代码或 Markdown 的源文本，不运行代码，不把输出、附件、元数据或其他单元加入草稿。预览和加入草稿期间不发送网络请求。
+
+官方已停止提供独立应用下载。按 [Anthropic 迁移 FAQ](https://claude.com/docs/claude-science/migration-faq)，个人和 Team 版独立应用可用至 2026 年 12 月 16 日，Enterprise 至 2027 年 1 月 8 日。停用日期和组织可迁移范围以官方说明为准。栖光不能启动未安装的旧版、开通订阅、代迁移账号、远程作业或访问受管组织的项目。
+
+### 栖光内使用自己的研究路由
 
 栖光内的研究会话通过你授权的模型服务工作。选用已启动的栖光网关、本机 CPA 或自定义端点。栖光网关显示当前方案和上游，固定模型跟随方案。CPA 可读取该协议的模型清单。自定义端点填写 HTTPS API 前缀（如 `https://api.anthropic.com/v1`）或本机回环地址，按网关要求使用 x-api-key 或 Bearer。手动切换地址会清除原密钥。
 
 - **提问**。选用 Messages、Responses 或 Chat，可按模型支持情况指定推理强度。「发送」会向所选服务提交请求，可能计费。每次默认只发送编辑框里的内容；勾选附带上文后还会发送当前会话的过往问答，最多 32 轮。每次成功发送后该选项复位。不同路由可能把材料送往不同的服务商。
-- **引用材料**。选择 UTF-8 文本、Markdown、CSV 或 JSON，单个文件上限 96 KiB。也可引用本机技能的 SKILL.md 正文。内容会先插入编辑框，可在发送前编辑。「Claude Code 项目的 MCP 与 Skills」复用项目工具目录，登记或移除工具仍需单独确认。研究会话只接收文本回复。
+- **引用材料**。选择 UTF-8 文本、Markdown、CSV 或 JSON，单个文件上限 96 KiB。也可引用本机技能的 SKILL.md 正文。内容会先插入编辑框，可在发送前编辑。Notebook 支持 [nbformat 4](https://nbformat.readthedocs.io/en/latest/format_description.html)，最大 4 MiB、4,096 个单元，每个可选单元上限 96 KiB。「Claude Code 项目的 MCP 与 Skills」复用项目工具目录，登记或移除工具仍需单独确认。研究会话只接收文本回复。
 - **会话与副本**。栖光在运行期间保留问答和草稿，可新建、切换会话或恢复刚关闭的会话。退出前使用「会话副本 → 另存已完成的对话」保存私有 JSON，文件包含已发送文字、回复、时间、模型、协议、推理强度和目标主机。副本上限 8 MiB，权限为 `0600`。选择「以新会话打开副本」会校验格式后建立单独会话。网关密钥和未发送草稿留在内存中，打开副本时由你重新选择路由。
 
 可运行 `bash Scripts/test-claude-science.sh`，用隔离回环服务验证原生输入、请求范围、三种协议、重定向拒绝和副本恢复。[Claude Messages](https://platform.claude.com/docs/en/api/messages/create) · [推理强度](https://platform.claude.com/docs/en/build-with-claude/effort) · [参考产品功能](https://github.com/sylearn/AIUsage/tree/v0.17.0)

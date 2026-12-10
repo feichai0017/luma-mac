@@ -1,5 +1,4 @@
 import AppKit
-import Security
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,6 +6,7 @@ struct ClaudeScienceWorkspaceView: View {
     private enum Source: String, CaseIterable { case gateway = "栖光网关", cpa = "本机 CPA", custom = "自定义" }
 
     let cpa: CPALocalAPI?
+    private let chooseNotebook: () -> URL?
     @ObservedObject private var gateway = LocalGatewayModel.shared
     @ObservedObject private var managed = CPAInstallModel.shared
     @ObservedObject private var notebook = ClaudeScienceNotebook.shared
@@ -23,8 +23,11 @@ struct ClaudeScienceWorkspaceView: View {
     @State private var note = ""
     @State private var skills = [URL]()
     @State private var showTools = false
+    @State private var material: ClaudeScienceNotebookMaterial?
+    @State private var selectedCell: Int?
 
-    init(cpa: CPALocalAPI? = nil, initialModel: String = "") {
+    init(cpa: CPALocalAPI? = nil, initialModel: String = "", chooseNotebook: @escaping () -> URL? = Self.openNotebookPanel) {
+        self.chooseNotebook = chooseNotebook
         self.cpa = cpa
         _source = State(initialValue: cpa == nil ? .gateway : .cpa)
         _model = State(initialValue: initialModel)
@@ -55,10 +58,10 @@ struct ClaudeScienceWorkspaceView: View {
                 Label("栖光研究工作区", systemImage: "book.pages").font(.title3.bold())
                     .accessibilityIdentifier("science.workspace")
                 Spacer()
-                Button("打开 Claude Science") { openOfficial() }.buttonStyle(.link)
+                Link("打开官方 Science ↗", destination: ClaudeScienceMigration.workspace)
                     .accessibilityIdentifier("science.official")
-                Link("迁移官方资料", destination: URL(string: "https://claude.ai/move-claude-science")!)
             }
+            ClaudeScienceMigrationView(previewNotebook: readNotebook)
             sessionToolbar.disabled(task != nil)
             routes.disabled(task != nil)
             if !notebook.current.turns.isEmpty { conversation }
@@ -74,6 +77,7 @@ struct ClaudeScienceWorkspaceView: View {
                 }
                 .accessibilityLabel("研究问题与引用材料").accessibilityIdentifier("science.question")
             actions
+            if let material { preview(material) }
             if !note.isEmpty { Text(note).font(.callout).foregroundStyle(LumaTheme.warm).textSelection(.enabled) }
             Text("只发送编辑框里的文字和勾选的上文。会话保留至栖光退出，可另存为本地副本。")
                 .font(.caption).foregroundStyle(LumaTheme.secondary)
@@ -88,7 +92,7 @@ struct ClaudeScienceWorkspaceView: View {
         .onChange(of: bearer) { _, _ in models = []; history = false }
         .onChange(of: gateway.state.activePlan) { _, _ in if source == .gateway { resetRoute() } }
         .onChange(of: currentCPA?.port) { _, _ in if source == .cpa { resetRoute() } }
-        .onChange(of: notebook.selected) { _, _ in history = false; note = "" }
+        .onChange(of: notebook.selected) { _, _ in history = false; note = ""; material = nil; selectedCell = nil }
         .onDisappear { task?.cancel(); task = nil }
     }
 
@@ -177,7 +181,10 @@ struct ClaudeScienceWorkspaceView: View {
 
     private var actions: some View {
         HStack(spacing: 9) {
-            Button("引用文本…") { load(reference: true) }.disabled(task != nil)
+            Menu("引用材料") {
+                Button("文本文件…") { load(reference: true) }
+                Button("Jupyter Notebook 单元…") { readNotebook() }
+            }.fixedSize().disabled(task != nil).accessibilityIdentifier("science.materials")
             Menu("引用技能") {
                 Button("查找本机 Skills") {
                     run { skills = await Task.detached { AgentToolCatalog.existingSkills() }.value
@@ -286,22 +293,55 @@ struct ClaudeScienceWorkspaceView: View {
         catch { note = "请在个人目录选择一个新文件名，现有文件已保留。" }
     }
 
-    private func openOfficial() {
-        let web = URL(string: "https://claude.ai/science")!
-        let apps = [URL(fileURLWithPath: "/Applications"), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+    static func openNotebookPanel() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "ipynb") ?? .json]
+        panel.resolvesAliases = false
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func readNotebook() {
+        guard let url = chooseNotebook() else { return }
+        material = nil
+        selectedCell = nil
         run {
-            let verified = await Task.detached {
-                apps.map { $0.appendingPathComponent("Claude Science.app") }.first { url in
-                    var code: SecStaticCode?, requirement: SecRequirement?
-                    let team = #"anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW""#
-                    guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
-                          SecRequirementCreateWithString(team as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
-                    return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
-                }
-            }.value
+            let parsed = try await Task.detached { try ClaudeScienceNotebookMaterial(url) }.value
             try Task.checkCancellation()
-            if let verified { NSWorkspace.shared.open(verified) }
-            else { NSWorkspace.shared.open(web) }
+            material = parsed
+            selectedCell = parsed.cells.first?.id
         }
+    }
+
+    @ViewBuilder private func preview(_ material: ClaudeScienceNotebookMaterial) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Notebook 单元").font(.headline)
+            Text("只读取代码和 Markdown 的源文本，不执行代码。输出、附件和元数据不会加入草稿。")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Picker("选择单元", selection: $selectedCell) {
+                    ForEach(material.cells) { cell in Text(cell.label).tag(Optional(cell.id)) }
+                }.accessibilityIdentifier("science.material.cell")
+                Button("加入草稿") {
+                    guard let selectedCell else { return }
+                    do {
+                        draft.wrappedValue = try material.adding(selectedCell, to: draft.wrappedValue)
+                        self.material = nil
+                        self.selectedCell = nil
+                        note = "已加入所选单元，发送前可继续编辑。"
+                    } catch { note = error.localizedDescription }
+                }.accessibilityIdentifier("science.material.insert")
+                Button("关闭") { self.material = nil; selectedCell = nil }
+            }
+            if let cell = material.cells.first(where: { $0.id == selectedCell }) {
+                Text(verbatim: cell.preview).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    .lineLimit(6).accessibilityIdentifier("science.material.preview")
+                Text("源文本 \(cell.text.utf8.count.formatted()) 字节 · 预览前 600 字符")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            if material.skipped > 0 {
+                Text("另有 \(material.skipped) 个空白、未知格式或超出 96 KiB 的单元已略过。").font(.caption)
+            }
+        }.disabled(task != nil)
     }
 }

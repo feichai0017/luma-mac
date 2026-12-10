@@ -169,9 +169,21 @@ struct AccountMetric: Codable, Equatable {
 struct AccountSnapshot: Codable, Equatable {
     let updated: Date
     let metrics: [AccountMetric]
-    let notes: [String]
+    var notes: [String]
     var accountFingerprint: String? = nil
     var completeQuotaWindows: Bool?
+    var quotaRestricted: Bool?
+    var quotaScopeFingerprint: String?
+
+    /// Codex can omit ordinaryUsageAllowed. A new percentage or reset time
+    /// alone does not supersede an explicit restriction.
+    func preservingRestriction(from previous: Self?) -> Self {
+        guard previous?.quotaRestricted == true, quotaRestricted == nil else { return self }
+        var result = self
+        result.quotaRestricted = true
+        result.notes.append("上次官方报告的限制仍在等待服务端确认解除。")
+        return result
+    }
 }
 
 enum AccountFailure: LocalizedError {

@@ -2,7 +2,8 @@ import SwiftUI
 import Combine
 
 struct HarnessTrackingView: View {
-    @State private var current: UsageObservedIdentity?
+    @State private var desktop: HarnessStatusEvidence.Presence?
+    @State private var web: HarnessStatusEvidence.Presence?
     @State private var accounts: [UsageObservedAccount] = []
     @State private var days = 7
     @State private var expanded = false
@@ -17,12 +18,12 @@ struct HarnessTrackingView: View {
                 Spacer()
                 Button("设置与启动") { setup = true }
             }
-            if let current {
-                Text(current.title + " · 最近观测 " + lumaTime(current.observedAt))
-            } else {
-                Text("暂无活跃身份。开启账号识别并从栖光启动 Harness Web 后，在网页中登录。")
+            if desktop == nil && web == nil {
+                Text("暂无活跃账号。可在「设置与启动」中连接桌面版，或开启 Harness Web 的账号识别。")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if let desktop { hostRow("桌面版", presence: desktop) }
+            if let web { hostRow("Web", presence: web) }
             DisclosureGroup("按登录账号查看", isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
@@ -56,7 +57,7 @@ struct HarnessTrackingView: View {
         }
         .task(id: "\(expanded)-\(days)-\(revision)") {
             do {
-                current = HarnessAutoSetup().accountObservationEnabled ? try HarnessStatusEvidence.current() : nil
+                await refreshPresence()
                 if expanded {
                     let rows = try await UsageLedger.shared.observedHarness(days: days)
                     try Task.checkCancellation()
@@ -70,7 +71,24 @@ struct HarnessTrackingView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in revision += 1 }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
-            if NSApp.isActive && (current != nil || HarnessAutoSetup().accountObservationEnabled) { revision += 1 }
+            if NSApp.isActive { Task { await refreshPresence() } }
+        }
+    }
+
+    private func refreshPresence() async {
+        let readings = await Task.detached(priority: .utility) {
+            (try? HarnessStatusEvidence.presence(.desktop), try? HarnessStatusEvidence.presence(.web))
+        }.value
+        guard !Task.isCancelled else { return }
+        (desktop, web) = readings
+    }
+
+    private func hostRow(_ host: String, presence: HarnessStatusEvidence.Presence) -> some View {
+        HStack {
+            Text(host).fontWeight(.medium)
+            Text(presence.identity?.title ?? "已连接 · 未返回登录身份")
+            Spacer()
+            Text(lumaTime(presence.observedAt)).foregroundStyle(.secondary)
         }
     }
 }

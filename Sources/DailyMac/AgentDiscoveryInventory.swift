@@ -15,6 +15,8 @@ enum AgentDiscoveryClient: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var canObserveLogin: Bool { accountProvider != nil || self == .harness }
+
     private static let catalog = Dictionary(uniqueKeysWithValues: AgentProductRule.all.map { ($0.id, $0) })
     var title: String {
         switch self {
@@ -107,6 +109,10 @@ struct AgentDiscoveryInventory {
     }
 
     private func identitySignals(_ client: AgentDiscoveryClient) -> [URL] {
+        if client == .harness {
+            return [home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch/desktop-account-observer-v1"),
+                    directory("DSH_HOME", fallback: ".dsh").appendingPathComponent("storages/luma-usage/v1/current-desktop.json")]
+        }
         guard let kind = DefaultClientSwitch.Client(rawValue: client.rawValue) else { return [] }
         var result = [defaults.root.appendingPathComponent(kind.rawValue + ".selection")]
         // Only read Luma's own selection receipt. Provider files are observed using stat and O_EVTONLY.
@@ -137,7 +143,7 @@ struct AgentDiscoveryInventory {
             if let exe = installation(client, bins: bins), let stamp = DiscoveryStamp(exe.path) {
                 marks[exe.path] = stamp
             }
-            if selected.contains(client), client.accountProvider != nil {
+            if selected.contains(client), client.canObserveLogin {
                 for file in identitySignals(client) {
                     if let stamp = DiscoveryStamp(file.path, follow: false) { marks[file.path] = stamp }
                     sample.files.insert(file.path)

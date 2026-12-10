@@ -27,6 +27,27 @@ struct AccountAdviceSmoke {
         guard case .preferred(work.id) = advice.outcome,
               case .measured(let reading) = advice.rows[0].state else { throw Failure.check(#line) }
         try check(reading.remaining == 3 && reading.limitingWindow.contains("7 天"))
+        let limit: [String:Any] = ["primary":["usedPercent":0,"resetsAt":1_800_000_900,"windowDurationMins":300],
+                                   "secondary":["usedPercent":0,"resetsAt":1_800_060_000,"windowDurationMins":10080]]
+        var restricted = personal
+        restricted.snapshot = try QuotaProfile.codexLimits(["rateLimits":limit,"ordinaryUsageAllowed":false,
+            "rateLimitResetCredits":["availableCount":2]], now: now, identity: "personal@fixture.invalid")
+        let blocked = compare([restricted,work])
+        guard case .restricted = blocked.rows[0].state, case .preferred(work.id) = blocked.outcome else { throw Failure.check(#line) }
+        try check(restricted.snapshot?.notes.contains(where:{ $0.contains("重置次数 2") }) == true)
+        let spend = try QuotaProfile.codexLimits(["rateLimits":["spendControlReached":true]], now:now, identity:"a")
+        try check(spend.quotaRestricted == true && spend.metrics.isEmpty)
+        try check(work.snapshot?.preservingRestriction(from: spend).quotaRestricted == true)
+        let allowed = try QuotaProfile.codexLimits(["rateLimits":limit,"ordinaryUsageAllowed":true], now:now, identity:"a")
+        try check(allowed.preservingRestriction(from: spend).quotaRestricted == false)
+        let scopes = try ["work-1","work-2"].map {
+            try QuotaProfile.codexLimits(["rateLimits":limit,"accountId":$0], now:now, identity:"same@example.invalid")
+        }
+        do {
+            try QuotaProfile.verifyContinuity(scopes[1], previous: scopes[0])
+            throw Failure.check(#line)
+        } catch AccountFailure.wrongIdentity {}
+        try check(!(String(decoding:try JSONEncoder().encode(scopes[0]),as:UTF8.self)).contains("work-1"))
 
         guard case .differentWindows = compare([personal, try profile("unrelated", 0, 0, key: "review")]).outcome,
               case .tied = compare([work, try profile("similar", 10, 35)]).outcome,
@@ -50,14 +71,23 @@ struct AccountAdviceSmoke {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
-        func claude(_ data: String) throws -> AccountAdvice {
-            let snapshot = try QuotaProfile.captureClaude(Data(data.utf8), at: now, folder: folder)
+        let fingerprint = QuotaProfile.subscriptionFingerprint("account@example.invalid|org", for: .claude)!
+        func claude(_ data: String, bound: Bool = true) throws -> AccountAdvice {
+            let snapshot = try QuotaProfile.captureClaude(Data(data.utf8), at: now, folder: folder,
+                                                          launchFingerprint:bound ? fingerprint : nil) { fingerprint }
             let profile = AccountProfile(name: "claude", provider: .claude, source: .claudeStatus, snapshot: snapshot)
             return AccountAdvice(profiles: [profile, work], source: .claudeStatus, unavailable: [], now: now)
         }
         let captured = try claude(#"{"rate_limits":{"five_hour":{"used_percentage":32,"resets_at":1800018000}}}"#)
         guard captured.rows.count == 1, case .measured(let claudeReading) = captured.rows[0].state,
               claudeReading.remaining == 68 else { throw Failure.check(#line) }
+        let changed = Data(#"{"rate_limits":{"five_hour":{"used_percentage":89,"resets_at":1800018000}}}"#.utf8)
+        do {
+            _ = try QuotaProfile.captureClaude(changed, at: now, folder: folder, launchFingerprint: fingerprint) { "other" }
+            throw Failure.check(#line)
+        } catch AccountFailure.wrongIdentity {}
+        let unbound = try claude(String(decoding: changed, as: UTF8.self), bound: false)
+        guard case .unverifiedIdentity = unbound.rows[0].state else { throw Failure.check(#line) }
         let partial = try claude(#"{"rate_limits":{"five_hour":{"used_percentage":32,"resets_at":1800018000},"seven_day":{"used_percentage":120}}}"#)
         guard case .missing = partial.rows[0].state else { throw Failure.check(#line) }
         let unknownReset = try claude(#"{"rate_limits":{"five_hour":{"used_percentage":10}}}"#)

@@ -202,9 +202,16 @@ extension AgentDiscoverySmoke {
         let suite = "org.lumaworkbench.discovery.quota." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        let desktopHeartbeat = temp.appendingPathComponent("fixture-desktop.flag")
         let source = AgentDiscoveryMonitor.Source(installed: { $0.intersection([.harness,.antigravity]) },
             observe: { _ in fatalError("no identity probe expected") }, link: { _ in fatalError("no account should be linked") },
-            watch: { _,_,_ in nil }, nativeQuota: query)
+            watch: { _,_,_ in nil }, desktopPresence: {
+                guard fm.fileExists(atPath: desktopHeartbeat.path) else { return nil }
+                let stamp = Date()
+                let identity = UsageObservedIdentity(id: "private", title: "DeepSeek · fixture", plan: nil,
+                                                     observedAt: stamp, profileID: nil)
+                return .init(identity: identity, observedAt: stamp)
+            }, nativeQuota: query)
         let monitor = AgentDiscoveryMonitor(defaults: defaults, source: source,
             timing: .init(periodic: 0.10, debounce: 0.01, minimumProbe: 0.03, retry: 0.04, maximumRetry: 0.1))
         monitor.start()
@@ -220,6 +227,17 @@ extension AgentDiscoverySmoke {
         try await Task.sleep(for: .milliseconds(240))
         let commands = try String(contentsOf: log, encoding: .utf8)
         precondition(commands == "--version\nusage --json\n")
+        try Data().write(to: desktopHeartbeat)
+        try await until("desktop heartbeat reaches account discovery") {
+            monitor.observation(for: .harness)?.login == .confirmed && monitor.accountStatus[.harness] == "DeepSeek · fixture"
+        }
+        let observation = monitor.observation(for: .harness)!
+        precondition(observation.forDisplay(client: "harness", at: Date().addingTimeInterval(92)).login == nil)
+        defaults.set(true, forKey: AgentConnectionStatus.sharingKey)
+        let shared = try JSONEncoder().encode(AgentConnectionStatus.read(defaults: defaults, clients: ["harness"]))
+        precondition(!String(decoding: shared, as: UTF8.self).contains("fixture"))
+        try fm.removeItem(at: desktopHeartbeat)
+        try await until("revoked desktop observation clears the login label") { monitor.observation(for: .harness)?.login == nil }
         monitor.configure(selected: [.harness], discoverNew: false)
         precondition(!monitor.antigravityQuotaEnabled && monitor.antigravityQuota == nil)
         monitor.setAntigravityQuotaEnabled(true)

@@ -25,6 +25,14 @@ enum AgentConnectionStatus {
         var observedAt: Date
         var login: Login?
         var loginObservedAt: Date?
+
+        func forDisplay(client: String, at date: Date = Date()) -> Self {
+            guard client == "harness", let time = loginObservedAt, date.timeIntervalSince(time) > 90 else { return self }
+            var copy = self
+            copy.login = nil
+            copy.loginObservedAt = nil
+            return copy
+        }
     }
 
     struct Row: Encodable {
@@ -50,7 +58,7 @@ enum AgentConnectionStatus {
         let saved = try defaults.data(forKey: discoveryKey).map { try JSONDecoder().decode(Saved.self, from: $0) }
         let selected = Set(saved?.preferences.selected ?? [])
         return Report(sharing: true, enabled: saved?.preferences.enabled ?? false, clients: clients.map { client in
-            Row(client: client, tracked: selected.contains(client), observation: saved?.observations?[client])
+            Row(client: client, tracked: selected.contains(client), observation: saved?.observations?[client]?.forDisplay(client: client))
         })
     }
 }

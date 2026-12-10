@@ -8,6 +8,7 @@ enum UsageAgentSources {
         var events: [UsageObservation] = []
         var limited = false
         var unverified = 0
+        var blocksProjection = false
     }
 
     final class Scan {
