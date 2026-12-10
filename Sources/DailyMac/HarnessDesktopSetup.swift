@@ -20,6 +20,16 @@ extension HarnessAutoSetup {
     private var profile: URL { dshHome.appendingPathComponent("profiles/desktop", isDirectory: true) }
     private var observerID: String { "luma-harness-desktop-account" }
 
+    func hasDesktopGrant() throws -> Bool {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return false }
+        return try withDirectory(create: false) { dir in
+            var file = stat()
+            if fstatat(dir, desktopGrant, &file, AT_SYMLINK_NOFOLLOW) == 0 { return true }
+            if errno == ENOENT { return false }
+            throw CocoaError(.fileReadNoPermission)
+        }
+    }
+
     func desktopConnection() throws -> DesktopConnection {
         let grant = try FileManager.default.fileExists(atPath: directory.path)
             ? withDirectory(create: false) { try permission($0, name: desktopGrant) } : nil
@@ -34,7 +44,7 @@ extension HarnessAutoSetup {
         return try edit(patch, action: "check", module: directory.appendingPathComponent(name), grant: grant).state
     }
 
-    func connectDesktop() throws {
+    func connectDesktop(automatic: Bool = false) throws {
         guard desktop != nil else { throw CocoaError(.fileNoSuchFile) }
         try withDirectory(create: true) { dir in
             let oldGrant = try permission(dir, name: desktopGrant)
@@ -42,7 +52,7 @@ extension HarnessAutoSetup {
             let module = try publish(try observerSource(), dir: dir, ext: "mjs")
             try withProfile(create: true) { fd in
                 let previous = try profileFile(fd)
-                let result = try edit(previous?.data ?? Data("[]\n".utf8), action: "connect", module: module, grant: grant)
+                let result = try edit(previous?.data ?? Data("[]\n".utf8), action: automatic ? "autoConnect" : "connect", module: module, grant: grant)
                 guard result.data.count <= patchLimit else { throw DesktopIssue.unsupported }
                 try ensureSalt(dir)
                 if oldGrant == nil { try write(Data(grant.utf8), dir: dir, name: desktopGrant) }
@@ -203,6 +213,10 @@ extension HarnessAutoSetup {
       end
       raise unless hits.size == indexes.size + overrides.size && indexes.size <= 1 && overrides.size <= 1
       index, exact = indexes.first
+      if action == 'autoConnect'
+        raise if disabled || (index && !exact)
+        action = 'connect'
+      end
       state = exact && !disabled ? 'configured' : index ? 'needsRepair' : 'disconnected'
       if action == 'removeOverride'
         raise unless indexes.empty?

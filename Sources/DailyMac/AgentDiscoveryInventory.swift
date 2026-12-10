@@ -15,7 +15,7 @@ enum AgentDiscoveryClient: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var canObserveLogin: Bool { accountProvider != nil || self == .harness }
+    var canObserveLogin: Bool { accountProvider != nil || self == .harness || self == .antigravity }
 
     private static let catalog = Dictionary(uniqueKeysWithValues: AgentProductRule.all.map { ($0.id, $0) })
     var title: String {
@@ -109,8 +109,13 @@ struct AgentDiscoveryInventory {
     }
 
     private func identitySignals(_ client: AgentDiscoveryClient) -> [URL] {
+        if client == .antigravity {
+            return [home.appendingPathComponent(".gemini/antigravity-cli/settings.json"),
+                    home.appendingPathComponent("Library/Application Support/Luma/UsageOwnership/antigravity-status-v1.json")]
+        }
         if client == .harness {
-            return [home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch/desktop-account-observer-v1"),
+            return [directory("DSH_HOME", fallback: ".dsh").appendingPathComponent("profiles/desktop/cordis.patch.yml"),
+                    home.appendingPathComponent("Library/Application Support/Luma/HarnessLaunch/desktop-account-observer-v1"),
                     directory("DSH_HOME", fallback: ".dsh").appendingPathComponent("storages/luma-usage/v1/current-desktop.json")]
         }
         guard let kind = DefaultClientSwitch.Client(rawValue: client.rawValue) else { return [] }
@@ -140,6 +145,15 @@ struct AgentDiscoveryInventory {
         for dir in bins + apps + [defaults.nodeVersions] { sample.directories.insert(dir.path) }
         for client in clients {
             var marks = [String: DiscoveryStamp]()
+            // A standalone dsh CLI can predate the desktop bundle that supplies the hook.
+            if client == .harness, selected.contains(client), let name = client.appName {
+                for root in apps {
+                    let plist = root.appendingPathComponent(name + "/Contents/Info.plist")
+                    if let stamp = DiscoveryStamp(plist.path) { marks[plist.path] = stamp }
+                    sample.files.insert(plist.path)
+                    sample.directories.insert(plist.deletingLastPathComponent().path)
+                }
+            }
             if let exe = installation(client, bins: bins), let stamp = DiscoveryStamp(exe.path) {
                 marks[exe.path] = stamp
             }
@@ -163,7 +177,7 @@ struct AgentDiscoveryInventory {
     }
 }
 
-fileprivate struct DiscoveryStamp: Equatable {
+struct DiscoveryStamp: Equatable {
     let device: dev_t
     let inode: ino_t
     let kind: mode_t
@@ -171,6 +185,8 @@ fileprivate struct DiscoveryStamp: Equatable {
     let size: off_t
     let seconds: Int
     let nanos: Int
+    let changedSeconds: Int
+    let changedNanos: Int
 
     init?(_ path: String, follow: Bool = true) {
         var info = stat()
@@ -182,6 +198,8 @@ fileprivate struct DiscoveryStamp: Equatable {
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec
         nanos = info.st_mtimespec.tv_nsec
+        changedSeconds = info.st_ctimespec.tv_sec
+        changedNanos = info.st_ctimespec.tv_nsec
     }
 }
 

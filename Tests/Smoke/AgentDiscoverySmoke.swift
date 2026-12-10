@@ -161,6 +161,7 @@ private final class DiscoveryFixture: @unchecked Sendable {
         paused.start()
         precondition(!paused.preferences.enabled && paused.preferences.selected == [.opencode] && events.callback == nil)
         paused.stop()
+        try await attachmentMigration()
         try await nativeQuotaOptIn()
         try await realFilesystemSignals()
         print("PASS opt-in, whitelist, deduplication, non-selected install notices, wake, periodic fallback, persistence, stale-result rejection, nonoverlap and failure backoff")

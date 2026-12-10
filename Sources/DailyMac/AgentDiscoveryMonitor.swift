@@ -19,6 +19,9 @@ import Combine
         var known: Set<Client>?
         var notices = Set<Client>()
         var observations: [String: AgentConnectionStatus.Observation]?
+        var attachmentsMigrated: Bool?
+        var attached: Set<Client>?
+        var pendingDetach: Set<Client>?
     }
 
     struct Source {
@@ -30,15 +33,23 @@ import Combine
         var desktopPresence: () throws -> HarnessStatusEvidence.Presence? = { nil }
         var nativeQuota: () throws -> AntigravityNativeQuota.Sample = { try AntigravityNativeQuota.read() }
 
+        var antigravityPresence: () throws -> HarnessStatusEvidence.Presence? = { nil }
+        var legacyAttachments: () -> Set<Client> = { [] }
+        var reconcile: (Client, Bool) throws -> AgentConnectionStatus.Attachment = { _, _ in .ready }
+        var detach: (Client) throws -> Void = { _ in }
+
         @MainActor static func live() -> Self {
-            Self(installed: { AgentDiscoveryInventory().installed(only: $0) },
+            let attachments = AgentAccountAttachments()
+            return Self(installed: { AgentDiscoveryInventory().installed(only: $0) },
                  observe: { try AccountAutoSetup().observeForDiscovery($0) },
                  link: { try AccountBook.shared.linkNative($0, background: true) },
                  watch: { selected, discover, changed in
                 guard let watcher = AgentDiscoveryInventory().watch(selected: selected, discoverNew: discover, onChange: changed)
                 else { return nil }
                 return { watcher.stop() }
-            }, desktopPresence: { try HarnessStatusEvidence.presence(.desktop) })
+            }, desktopPresence: { try HarnessStatusEvidence.presence(.desktop) },
+               antigravityPresence: attachments.antigravityPresence, legacyAttachments: attachments.previouslyConnected,
+               reconcile: attachments.reconcile, detach: attachments.disconnect)
         }
     }
 
@@ -76,6 +87,7 @@ import Combine
     private var asleep = false
     private var generation = 0
     private var nextSweep = Date.distantFuture
+    private var retryDetach = Date.distantPast
     private var queued = [Client: Date]()
     private var nextProbe = [Client: Date]()
     private var failures = [Client: Int]()
@@ -98,6 +110,8 @@ import Combine
         preferences = saved.preferences
         newClients = saved.notices
     }
+
+    func isDisconnecting(_ client: Client) -> Bool { stored.pendingDetach?.contains(client) == true }
 
     func observation(for client: Client) -> AgentConnectionStatus.Observation? {
         stored.observations?[client.rawValue]?.forDisplay(client: client.rawValue)
@@ -129,11 +143,12 @@ import Combine
     }
 
     func configure(selected: Set<Client>, discoverNew: Bool) {
-        let proposed = Preferences(hasConfigured: true, enabled: true, selected: selected, discoverNew: discoverNew)
+        let proposed = Preferences(hasConfigured: true, enabled: !preferences.hasConfigured || preferences.enabled, selected: selected, discoverNew: discoverNew)
         guard proposed != preferences else { return }
         if !selected.contains(.antigravity) { setAntigravityQuotaEnabled(false) }
         var update = stored
         update.preferences = proposed
+        queueDetach(preferences.selected.subtracting(selected), in: &update)
         if var observations = update.observations {
             for id in Array(observations.keys) {
                 guard let client = Client(rawValue: id) else { observations.removeValue(forKey: id); continue }
@@ -141,6 +156,7 @@ import Combine
                 else if !selected.contains(client) || !preferences.selected.contains(client) {
                     observations[id]?.login = nil
                     observations[id]?.loginObservedAt = nil
+                    observations[id]?.attachment = nil
                 }
             }
             update.observations = observations
@@ -180,8 +196,20 @@ import Combine
         guard preferences.hasConfigured, preferences.enabled != enabled else { return }
         var update = stored
         update.preferences.enabled = enabled
+        if !enabled {
+            queueDetach(preferences.selected, in: &update)
+            update.observations = nil
+        }
         save(update)
         resetWork()
+    }
+
+    private func queueDetach(_ clients: Set<Client>, in update: inout Stored) {
+        let removed = clients.intersection(AgentAccountAttachments.clients)
+        guard !removed.isEmpty else { return }
+        update.pendingDetach = (update.pendingDetach ?? []).union(removed)
+        update.attached?.subtract(removed)
+        retryDetach = .distantPast
     }
 
     func dismiss(_ client: Client) {
@@ -206,6 +234,7 @@ import Combine
     private func save(_ update: Stored) {
         guard update != stored, let data = try? JSONEncoder().encode(update) else { return }
         defaults.set(data, forKey: Self.storageKey)
+        if stored.pendingDetach != update.pendingDetach { objectWillChange.send() }
         stored = update
         if preferences != update.preferences { preferences = update.preferences }
         if newClients != update.notices { newClients = update.notices }
@@ -231,7 +260,7 @@ import Combine
         hasInventory = false
         isChecking = false
         nextSweep = .distantPast
-        guard active else { return }
+        guard active else { schedule(); return }
         let version = generation
         stopWatching = source.watch(preferences.selected, preferences.discoverNew) { [weak self] changes in
             guard let self, self.generation == version else { return }
@@ -252,8 +281,12 @@ import Combine
     }
 
     private func schedule() {
-        guard active, worker == nil else { return }
-        let due = min(nextSweep, queued.values.min() ?? .distantFuture)
+        guard started, !asleep, worker == nil else { return }
+        let needsAdoption = stored.attachmentsMigrated != true
+        let cleanupDue = (stored.pendingDetach ?? []).isEmpty ? Date.distantFuture : retryDetach
+        let normalDue = active ? min(nextSweep, queued.values.min() ?? .distantFuture) : Date.distantFuture
+        let due = needsAdoption ? Date.distantPast : min(normalDue, cleanupDue)
+        guard due != .distantFuture else { return }
         guard due != timerDue else { return }
         timer?.cancel()
         timerDue = due
@@ -262,9 +295,47 @@ import Combine
             if delay > 0 {
                 do { try await Task.sleep(for: .seconds(delay), clock: .continuous) } catch { return }
             }
-            guard !Task.isCancelled, let self, self.active, self.worker == nil else { return }
+            guard !Task.isCancelled, let self, self.started, !self.asleep, self.worker == nil else { return }
             self.timerDue = nil
             self.worker = Task { await self.check() }
+        }
+    }
+
+    private func adoptExistingAttachments() async {
+        guard stored.attachmentsMigrated != true, started, !asleep else { return }
+        let read = source.legacyAttachments
+        let previouslyConnected = await Task.detached(priority: .utility) { read() }.value
+        guard !Task.isCancelled, stored.attachmentsMigrated != true else { return }
+        var update = stored
+        let legacy = previouslyConnected.subtracting(update.pendingDetach ?? [])
+        update.attachmentsMigrated = true
+        if !legacy.isEmpty {
+            if !update.preferences.hasConfigured {
+                update.preferences.hasConfigured = true
+                update.preferences.enabled = true
+            }
+            update.preferences.selected.formUnion(legacy)
+            update.attached = (update.attached ?? []).union(legacy)
+            update.notices.subtract(legacy)
+            if !update.preferences.enabled { queueDetach(legacy, in: &update) }
+        }
+        save(update)
+        if !legacy.isEmpty { resetWork() }
+    }
+
+    private func removePendingAttachments() async {
+        guard started, !asleep, !Task.isCancelled, retryDetach <= Date() else { return }
+        let detach = source.detach
+        for client in stored.pendingDetach ?? [] {
+            guard !Task.isCancelled else { return }
+            let removed = await Task.detached(priority: .utility) { (try? detach(client)) != nil }.value
+            if removed {
+                var update = stored
+                update.pendingDetach?.remove(client)
+                save(update)
+            } else {
+                retryDetach = Date().addingTimeInterval(timing.retry)
+            }
         }
     }
 
@@ -274,6 +345,8 @@ import Combine
             worker = nil
             schedule()
         }
+        await adoptExistingAttachments()
+        await removePendingAttachments()
         guard active, !Task.isCancelled else { return }
         let version = generation, now = Date()
         var targets = Set(queued.filter { $0.value <= now }.keys)
@@ -297,7 +370,7 @@ import Combine
             let installedNow = present.contains(client)
             let previous = installedNow && preferences.selected.contains(client) ? observations[client.rawValue] : nil
             observations[client.rawValue] = .init(installed: installedNow, observedAt: now,
-                login: previous?.login, loginObservedAt: previous?.loginObservedAt)
+                login: previous?.login, loginObservedAt: previous?.loginObservedAt, attachment: previous?.attachment)
         }
         if preferences.discoverNew {
             var update = stored
@@ -337,24 +410,40 @@ import Combine
             nextProbe[client] = nil
             failures[client] = nil
         }
-        if present.contains(.harness), preferences.selected.contains(.harness) {
-            let read = source.desktopPresence
+        for client in AgentAccountAttachments.clients.intersection(present).intersection(preferences.selected) {
+            guard active, generation == version, !Task.isCancelled else { return }
+            let reconcile = source.reconcile
+            let mayInstall = stored.attached?.contains(client) != true
+            let pending = stored.pendingDetach?.contains(client) == true
+            let state: AgentConnectionStatus.Attachment = pending ? .failed : await Task.detached(priority: .utility) {
+                (try? reconcile(client, mayInstall)) ?? .failed
+            }.value
+            guard active, generation == version, !Task.isCancelled else { return }
+            observations[client.rawValue]?.attachment = state
+            observations[client.rawValue]?.login = nil
+            observations[client.rawValue]?.loginObservedAt = nil
+            accountStatus[client] = nil
+            guard state == .ready else { continue }
+            if mayInstall {
+                var update = stored
+                update.attached = (update.attached ?? []).union([client])
+                save(update)
+            }
+            let read = client == .harness ? source.desktopPresence : source.antigravityPresence
             let result = await Task.detached(priority: .utility) { Result { try read() } }.value
             guard active, generation == version, !Task.isCancelled else { return }
             switch result {
             case .success(let presence):
-                observations["harness"]?.login = presence.map { $0.identity == nil ? .unconfirmed : .confirmed }
-                observations["harness"]?.loginObservedAt = presence?.observedAt
-                accountStatus[.harness] = presence.map { $0.identity?.title ?? "桌面版已连接，尚未确认登录。" }
+                observations[client.rawValue]?.login = presence.map { $0.identity == nil ? .unconfirmed : .confirmed }
+                observations[client.rawValue]?.loginObservedAt = presence?.observedAt
+                accountStatus[client] = presence.map { $0.identity?.title ?? "客户端已连接，尚未确认登录。" }
                 if let presence {
-                    // Clear a closed host's last observation even if its files stop changing.
                     let expiry = presence.observedAt.addingTimeInterval(91)
-                    queued[.harness] = min(expiry, queued[.harness] ?? .distantFuture)
+                    queued[client] = min(expiry, queued[client] ?? .distantFuture)
                 }
             case .failure:
-                observations["harness"]?.login = .checkFailed
-                observations["harness"]?.loginObservedAt = Date()
-                accountStatus[.harness] = "暂时无法读取桌面版的本机观测。"
+                observations[client.rawValue]?.login = .checkFailed
+                observations[client.rawValue]?.loginObservedAt = Date()
             }
         }
         for client in Client.allCases where present.contains(client) && preferences.selected.contains(client) {

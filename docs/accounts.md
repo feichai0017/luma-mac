@@ -2,22 +2,22 @@
 
 ## 后台跟踪
 
-打开「Agent 接入 → 自动接入 → 后台发现」，勾选客户端后点「开启后台发现」。有登录接口的客户端会在检测到切换后显示新的登录身份，也会把支持登记的账号加入「账户与配额」。Codex、Claude Code 的 API 登录若未返回身份，只显示登录方式。OpenCode 2.x 可按服务商连接显示当前选择。
+打开「Agent 接入 → 自动接入 → 客户端」，开启一款 Agent 即可。五款客户端使用同一套开关和状态提示。可先选择尚待安装的客户端，之后栖光会在菜单栏运行时自动接入。
 
-关闭主窗口后，菜单栏进程继续跟踪。文件变化会触发检查，系统钥匙串或客户端数据库内的变更通过每五分钟一次的复查发现。计算机唤醒或栖光重新启动后会核对当前状态。点菜单栏里的「Agent 后台发现」可以暂停、恢复或修改选择。栖光退出期间需等到下次启动才能发现变化。
+关掉主窗口后，菜单栏进程继续跟踪。文件变化会触发检查，后台也会定期复查。点菜单栏里的「Agent 自动接入」可以暂停、恢复或修改选择。
 
-移除自动接入的账号后，后台会记得这个决定。需要恢复时，在「账号」点击「检测并接入已登录账号」。后台身份检查和配额刷新是两个独立选项，保留现有提醒、额度快照和手动选择的账号。
+移除自动接入的账号后，后台会记住你的决定。需要恢复时，打开对应客户端行的更多操作，选择「恢复已移除的本机账号」。
 
 ### Antigravity 当前客户端额度
 
-选择跟踪 Antigravity 后，可以在「账户与配额 → 后台跟踪」另行开启「允许已登录的 agy 在后台读取模型额度」。栖光通过官方 CLI 的 `agy usage --json` 显示模型组、剩余百分比与重置时间，后台约每五分钟刷新，也可以手动刷新。CLI 需为已支持独立 usage 命令的 1.x（1.5.22 起）。旧版、未登录、Gemini API Key 模式、无法解析的响应会提示不可用。额度属于当前客户端，接口没有提供可用于命名账号的身份。[Google 官方额度命令](https://antigravity.google/docs/cli/commands/usage/) · [原生 JSON 输出记录](https://github.com/google-antigravity/antigravity-cli/issues/1801)
+选择跟踪 Antigravity 后，在「账号与额度 → 本机 Agent 账号与用量」选择 Antigravity，展开「额度与记录」，即可允许已登录的 agy 读取模型额度。官方 CLI 支持时，栖光会显示模型组、剩余百分比和重置时间。额度属于当前客户端。[Google 官方额度命令](https://antigravity.google/docs/cli/commands/usage/)
 
 ### 在本机识别账号和用量
 
-「账号与额度 → 本机账号与会话归属」显示 Antigravity CLI 和 DeepSeek Harness 的脱敏身份、最近观测时间、近 7 天或 30 天的可核对用量。首次可在对应档案的「本档案用量 → 核对用量归属」关联一个身份。随后同一身份的新增计量自动归入该档案。可随时解除，或逐次核对缺少身份的历史会话。[计量规则](agent-usage-calendar.md)
+在「账号与额度 → 本机 Agent 账号与用量」选择客户端和时间范围，可查看客户端总量及能够核对的分账号计量。要为已有档案关联身份，可进入该档案的「本档案用量 → 核对用量归属」。[计量规则](agent-usage-calendar.md)
 
-- **Antigravity CLI**。接入后打开 agy 会话。官方状态行提供邮箱时，栖光在本机保留加盐摘要与遮盖后的账号标签。两个连续观测之间的计量须匹配同一账号、同一会话，间隔最多 120 秒。自定义状态行会阻止接入。「断开状态行」和「清除观测」可分别操作。命令行可用 `luma-mac-cli agent antigravity-status enable|check|disable`。[官方状态行](https://antigravity.google/docs/cli/statusline/)
-- **DeepSeek Harness**。在「本机账号与会话归属」打开接入设置，选择「接入桌面版」。通过访达或 Dock 正常打开 DSH，栖光就能识别桌面登录身份，并核对 DeepSeek 账号通道的新增计量。桌面与 Web 的授权、当前账号及撤销操作相互独立，原来的 Web 启动方式仍可使用。命令行可用 `luma-mac-cli agent harness-desktop enable|check|disable`，Web 对应 `agent harness-observer`。账号切换不会把旧的共享会话重新算到新账号。[Harness 账号机制](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/account.md)
+- **Antigravity CLI**。开启后照常使用 agy，栖光通过官方状态行接收脱敏账号。两个连续观测之间的模型计量须匹配同一账号、同一会话，间隔最多 120 秒。已有自定义状态行时会提示配置冲突。清除历史的入口在「额度与记录」。[官方状态行](https://antigravity.google/docs/cli/statusline/)
+- **DeepSeek Harness**。开启后，栖光会配置桌面扩展。通过访达或 Dock 打开 DSH，即可跟踪桌面登录和 DeepSeek 账号路由的新增计量。如果需要在 Harness Web 中使用栖光的 MCP 工具，可从「MCP 工具 → Harness Web」启动。桌面和 Web 使用独立授权。[桌面接入](harness-desktop.md)
 
 ### 从账号中心同步到 CPA
 
@@ -25,7 +25,7 @@ Codex、Antigravity 档案的「同步到托管 CPA」可关联你选择的标�
 
 ## 自动接入已有登录
 
-在「Agent 接入」的「自动接入」中点「检测并接入已登录账号」。栖光在后台并行询问已安装的 Codex、Claude Code 和 OpenCode，已确认的记录进入「账户与配额」。再次检测会更新同一条记录，保留原有名称、选中账号和提醒设置。尚未登录时点对应的「官方登录」，完成授权后回到栖光会自动复核。
+在「客户端」为所用 Agent 开启自动接入。栖光向已安装的 Codex、Claude Code 和 OpenCode 查询身份，把已确认的记录登记到「账号与额度」。Antigravity 和 DeepSeek Harness 根据各自客户端发来的身份事件更新。账号切换会触发后续检查。
 
 | 客户端 | 自动登记的内容 |
 | --- | --- |

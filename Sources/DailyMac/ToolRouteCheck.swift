@@ -241,14 +241,41 @@ enum ToolRouteCheck {
                 return fail("Could not open " + entry + " in the original window")
             }
         }
+        let clientIDs = ["codex", "claude", "opencode", "antigravity", "harness"]
+        func showsClientList() -> Bool {
+            control("discovery.panel") != nil && clientIDs.allSatisfy { control("discovery.choose." + $0) != nil }
+        }
+        func expand(_ title: String, id: String, content: String) -> Bool {
+            if control(content) != nil { return true }
+            let disclosure = find(in: [window]) {
+                $0.accessibilityRole?() == .disclosureTriangle && ($0.accessibilityLabel?() == title || $0.accessibilityTitle?() == title)
+            } ?? control(id)
+            _ = disclosure?.accessibilityPerformPress?()
+            return waitFor { control(content) != nil }
+        }
         guard click("workspace.accounts"), waitFor({ control("accounts.autoSetup") != nil }),
-              click("accounts.autoSetup"), waitFor({ control("discovery.panel") != nil }),
-              control("setup.tab.discovery") != nil, click("setup.tab.accounts"),
-              waitFor({ control("autoSetup.accounts.detect") != nil }),
-              click("setup.tab.harness"), waitFor({ control("setup.harness.panel") != nil }),
-              click("workspace.connect"), waitFor({ control("setup.tab.models") != nil }),
-              click("setup.tab.mcp"), visibleWindows() == originalWindows else {
-            return fail("Account onboarding, Harness and MCP did not open in the same window")
+              expand("本机 Agent 账号与用量", id: "accounts.usage.identities", content: "accounts.usage.client"),
+              control("accounts.usage.period") != nil else {
+            return fail("The account usage panel is missing its client or time period selector")
+        }
+        guard click("accounts.autoSetup"), waitFor(showsClientList) else {
+            return fail("The account page did not open all five automatic connection switches")
+        }
+        guard control("setup.tab.harness") == nil, control("setup.tab.accounts") == nil,
+              control("autoSetup.accounts.detect") == nil else {
+            return fail("The client list still exposes a second enrollment flow")
+        }
+        guard click("setup.tab.mcp"), waitFor({ control("agentSetup.mcp.refresh") != nil }) else {
+            return fail("Harness Web settings are missing from MCP tools")
+        }
+        guard expand("Harness Web", id: "setup.harness.options", content: "setup.harness.panel") else {
+            return fail("Harness Web settings did not expand")
+        }
+        guard click("setup.tab.models"), waitFor({ control("agentSetup.localModels") != nil }) else {
+            return fail("The local models tab did not open")
+        }
+        guard click("workspace.connect"), waitFor(showsClientList), visibleWindows() == originalWindows else {
+            return fail("Agent Connect did not open the same five switches in the original window")
         }
         window.makeKeyAndOrderFront(nil)
         guard click("workspace.search"), waitFor({ control("workspace.search.field") != nil }),

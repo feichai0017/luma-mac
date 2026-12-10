@@ -8,9 +8,9 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 ## 首页的 Agent 使用日历
 
-在「总览」点一天，查看 Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 的使用记录。色点表示该日有证据。点客户端可查看当天各模型的四类 Token，或切到「26 周」浏览半年的活动。菜单栏直接显示今天的统计。点「近期用量」查看 7 天或 30 天的模型、Token 和已记录费用。账号页能查看后台发现和独立登录档案的用量。已接入 MCP 的 Agent 也可以回答「上周五我用了哪些 Agent？」。[数据来源和读数](docs/agent-usage-calendar.md) · [0.17 新版说明](docs/release-0.17.0.md)
+在「总览」点一天，查看 Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 的使用记录。色点表示该日有证据。点客户端可查看当天各模型的四类 Token，或切到「26 周」浏览半年的活动。菜单栏直接显示今天的统计。点「近期用量」查看 7 天或 30 天的模型、Token 和已记录费用。账号页能查看后台发现和独立登录档案的用量。已接入 MCP 的 Agent 也可以回答「上周五我用了哪些 Agent？」。[数据来源和读数](docs/agent-usage-calendar.md) · [0.18 新版说明](docs/release-0.18.0.md)
 
-在「账号与额度 → 本机账号与会话归属」可一次接入平时使用的 DeepSeek Harness 桌面版，之后从 Finder 或 Dock 打开 DSH 即可按脱敏身份查用量。桌面版和 Harness Web 分别显示当前身份。Antigravity CLI 继续通过官方状态行接入。Codex 与 Antigravity 档案还可以把已关联的授权同步到托管 CPA。按 ⌘K 搜索「Claude Science」，选择模型、引用本地材料并保存独立研究会话。[账号接入](docs/accounts.md) · [研究工作区](docs/claude-desktop-gateway.md) · [插件与网关](docs/gateway-pool.md)
+在「账号与额度 → 本机 Agent 账号与用量」选择客户端，即可查看最近 7 天或 30 天的 Token。DSH 桌面版和 Harness Web 可分别显示当前身份。Codex 与 Antigravity 档案还可以把已关联的授权同步到托管 CPA。按 ⌘K 搜索「Claude Science」可打开研究工作区。[账号接入](docs/accounts.md) · [研究工作区](docs/claude-desktop-gateway.md)
 
 ## 让 Agent 查这台 Mac
 
@@ -27,18 +27,18 @@ An open-source macOS utility for storage cleanup, menu-bar monitoring, and local
 
 ## 让本机 Agent 自动接入
 
-第一次打开「Agent 接入 → 自动接入 → 后台发现」，勾选要跟踪的客户端，点「开启后台发现」。也可以提前选中尚未安装的 Agent。关掉主窗口后，栖光会留在菜单栏，继续检测所选客户端的登录和安装变化。想在重启 Mac 后自动恢复，可在菜单栏面板开启「登录时启动」。
+打开「Agent 接入 → 自动接入 → 客户端」，开启要跟踪的 Agent。每个开关即时生效。栖光在菜单栏持续检查，客户端以后安装或切换登录时也会更新。需要开机后自动恢复，可在菜单栏面板开启「登录时启动」。
 
-后台跟踪 Codex、Claude Code 和 OpenCode 的登录状态。其他 15 种客户端可跟踪安装，包括 DeepSeek Harness、Aider、Goose、Crush 和 Qwen Code。开启「提示新安装的 Agent」后，新安装会显示在菜单栏计数中，点开即可查看、加入或忽略。选「账号」仍可立即检测一次。
+Codex、Claude Code、OpenCode、Antigravity 和 DeepSeek Harness 共用一份客户端列表。选中 Antigravity 后，栖光可接入 agy 的官方状态行。选中 DeepSeek Harness 后，正常从 Dock 或访达启动桌面版即可报告身份。「其他客户端的安装跟踪」还支持 Aider、Goose、Crush 和 Qwen Code 等客户端。
 
 | 我想做什么 | 在栖光里怎么操作 |
 | --- | --- |
-| 复用已登录的账号 | 在「账号」点「检测并接入已登录账号」。栖光向 Codex、Claude Code 和 OpenCode 查询状态，将已确认的登录登记到「账户与配额」。再次检测会更新原有记录。需要登录时点「官方登录…」，在客户端完成授权后回到栖光。 |
+| 复用已登录的账号 | 在「客户端」打开对应开关。已确认的身份会自动显示。需要登录时，可从该行的更多操作打开客户端。 |
 | 让几个客户端都能查磁盘、用量和项目成本 | 在「MCP 工具」勾选所需的 Codex、Claude Code、OpenCode 或 Gemini CLI，点「接入所选客户端」，再重新打开它们。每行显示配置路径和登记结果，之后可以单独撤销。 |
 | 用开源 Agent 跑本地模型 | 先启动 Ollama 并准备一个本地对话模型。若缺少 OpenCode 或 Aider，可在「本地模型」展开「安装开源客户端」并通过 Homebrew 安装所选工具。选择模型和客户端，点「选择项目并启动…」。栖光会在所选目录打开终端，把这次会话的模型请求发到本机 Ollama。 |
-| 从 DeepSeek Harness 使用栖光 | 安装 Harness 后，在「DeepSeek Harness」点「配置并启动 Harness」。栖光调用 `dsh web`，为这次 Web 会话加载栖光的只读工具。账号和模型在 Harness 中选择，在启动它的终端按 Ctrl-C 可结束服务。 |
+| 从 Harness Web 使用栖光工具 | 在「MCP 工具 → Harness Web」启动带栖光工具的本机工作区。账号和模型在 Harness 中选择。 |
 
-Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的登录检查提供身份信息，配额由独立档案的会话状态栏提供。OpenCode 2.x 可逐个登记服务商连接，1.x 会登记一条本机状态，并显示已保存登录的数量。已安装的 Gemini CLI 和 Antigravity 也可从「账号」打开官方登录，两者的配额授权在「账户与配额」单独完成。[账号接入与配额来源](docs/accounts.md)
+Codex 的 ChatGPT 订阅可显示官方返回的配额窗口。Claude Code 的配额来自独立档案的会话状态栏。OpenCode 2.x 可逐个登记服务商连接，1.x 可显示已保存登录的数量。[账号接入与配额来源](docs/accounts.md)
 
 <img src="docs/agent-setup.jpg" alt="栖光的 Agent 自动接入页面，可选跟踪的账号客户端、开源 Agent 和新安装提醒" width="950">
 
@@ -84,7 +84,7 @@ brew tap feichai0017/luma-mac https://github.com/feichai0017/luma-mac.git
 brew install --cask feichai0017/luma-mac/luma-mac
 ```
 
-后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.17.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
+后续通过 `brew upgrade --cask feichai0017/luma-mac/luma-mac` 更新。0.18.0 的应用使用本地签名，尚未经 Apple 公证，macOS 首次打开时可能阻止运行。已装完整 Xcode 的用户也可[通过同一 tap 从源码构建](docs/distribution.md#用-homebrew-从源码安装)。
 
 ## 日常使用
 

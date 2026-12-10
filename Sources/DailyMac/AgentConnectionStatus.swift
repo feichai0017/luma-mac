@@ -20,14 +20,29 @@ enum AgentConnectionStatus {
         }
     }
 
+    enum Attachment: String, Codable {
+        case ready, waitingForClient, conflict, disconnected, failed
+
+        var label: String {
+            switch self {
+            case .ready: return "已接入 · 等待客户端响应"
+            case .waitingForClient: return "等待支持账号接入的客户端"
+            case .conflict: return "现有客户端设置需要核对"
+            case .disconnected: return "客户端已断开 · 可重新开启接入"
+            case .failed: return "暂时无法接入 · 稍后自动重试"
+            }
+        }
+    }
+
     struct Observation: Codable, Equatable {
         var installed: Bool
         var observedAt: Date
         var login: Login?
         var loginObservedAt: Date?
+        var attachment: Attachment?
 
         func forDisplay(client: String, at date: Date = Date()) -> Self {
-            guard client == "harness", let time = loginObservedAt, date.timeIntervalSince(time) > 90 else { return self }
+            guard ["harness", "antigravity"].contains(client), let time = loginObservedAt, date.timeIntervalSince(time) > 90 else { return self }
             var copy = self
             copy.login = nil
             copy.loginObservedAt = nil

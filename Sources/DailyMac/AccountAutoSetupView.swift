@@ -1,122 +1,80 @@
 import AppKit
 import SwiftUI
 
-@MainActor struct AccountAutoSetupView: View {
+@MainActor
+struct AgentAccountActions: View {
+    let client: AgentDiscoveryClient
+    let tracked: Bool
     @ObservedObject private var book = AccountBook.shared
-    @State private var status: [AccountProvider: String] = [:]
-    @State private var confirmed: [AccountProvider: UUID] = [:]
-    @State private var installed: Set<AccountProvider> = []
-    @State private var job: Task<Void, Never>?
-    @State private var loginPending: AccountProvider?
-    private let setup = AccountAutoSetup()
+    @State private var message: String?
+    @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Label("本机账号", systemImage: "person.crop.circle.badge.checkmark").font(.headline)
-                    Spacer()
-                    detectButton
+        if client.accountProvider != nil || [.antigravity, .harness, .gemini].contains(client) {
+            Menu {
+                Button(client.accountProvider == nil ? "打开客户端" : "在客户端中登录…") { openClient() }
+                if let provider = client.accountProvider, tracked, book.state.excludedNativeBindings?.isEmpty == false {
+                    Button("恢复已移除的本机账号") { restore(provider) }
                 }
-                VStack(alignment: .leading, spacing: 7) {
-                    Label("本机账号", systemImage: "person.crop.circle.badge.checkmark").font(.headline)
-                    detectButton
-                }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.body)
             }
-            Text("检测后，已登录的账号会出现在「账户与配额」。")
-                .font(.callout).foregroundStyle(LumaTheme.secondary)
-            ForEach(AccountAutoSetup.providers) { provider in
-                HStack(spacing: 12) {
-                    let linked = confirmed[provider].map { id in book.state.profiles.contains { $0.id == id } } ?? false
-                    Image(systemName: linked ? "checkmark.circle.fill" : "terminal")
-                        .foregroundStyle(linked ? LumaTheme.mint : LumaTheme.secondary)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(provider.title).font(.subheadline.weight(.medium))
-                        Text(status[provider] ?? (installed.contains(provider) ? "已找到 CLI" : "未找到 CLI"))
-                            .font(.caption).foregroundStyle(LumaTheme.secondary)
-                    }
-                    Spacer()
-                    if installed.contains(provider) && !linked {
-                        Button("官方登录…") { login(provider) }
-                            .disabled(job != nil)
-                            .accessibilityLabel("打开 " + provider.title + " 官方登录")
-                    }
-                }.padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-            }
-            if installed.isEmpty { Text("安装客户端后可再次检测。").font(.caption).foregroundStyle(LumaTheme.secondary) }
-        }
-        .onAppear { updateInstalled() }
-        .onDisappear { job?.cancel(); job = nil }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            guard let provider = loginPending, job == nil else { return }
-            loginPending = nil
-            detect([provider])
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .foregroundStyle(LumaTheme.secondary).disabled(busy)
+            .accessibilityLabel(client.title + " 的操作").help(client.title + " 的操作")
+            .accessibilityIdentifier("discovery.actions." + client.rawValue)
+            .alert(client.title, isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("好") { message = nil }
+            } message: { Text(message ?? "") }
         }
     }
 
-    private var detectButton: some View {
-        Button {
-            updateInstalled()
-            detect(AccountAutoSetup.providers.filter(installed.contains))
-        } label: {
-            if job == nil { Text("检测并接入已登录账号") }
-            else { ProgressView().controlSize(.small) }
-        }.buttonStyle(LumaButton(primary: true)).disabled(job != nil)
-            .accessibilityIdentifier("autoSetup.accounts.detect")
-    }
-
-    private func updateInstalled() {
-        installed = Set(AccountAutoSetup.providers.filter { (try? setup.executable($0)) != nil })
-    }
-
-    private enum Check { case linked(AccountProvider, [AccountAutoSetup.Reading]), unavailable(AccountProvider, String) }
-
-    private func detect(_ providers: [AccountProvider]) {
-        guard job == nil, !providers.isEmpty else { return }
-        for provider in providers {
-            status[provider] = "正在向客户端确认…"
-            confirmed[provider] = nil
-        }
-        let backend = setup
-        job = Task {
-            await withTaskGroup(of: Check.self) { group in
-                for provider in providers {
-                    group.addTask(priority: .utility) {
-                        do { return .linked(provider, try backend.observe(provider)) }
-                        catch let issue as AccountAutoSetup.Issue { return .unavailable(provider, issue.localizedDescription) }
-                        catch { return .unavailable(provider, "未能核对客户端状态，可在官方 CLI 中检查登录后重试。") }
+    private func openClient() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                if let provider = client.accountProvider {
+                    let command = try AccountAutoSetup().loginCommand(provider)
+                    if !(await SessionTerminal.launch(command: command)) { message = "终端未能打开。" }
+                } else if let app = desktop {
+                    _ = try await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+                } else {
+                    let resolver = DefaultClientSwitch(forDiscovery: true)
+                    let name = client == .gemini ? "gemini" : (client == .harness ? "dsh" : "agy")
+                    guard let cli = resolver.executable(named: name, in: resolver.cliDirectories()) else {
+                        message = "未找到可打开的客户端。"
+                        return
                     }
+                    let command = "cd " + SessionTerminal.shellQuoted(FileManager.default.homeDirectoryForCurrentUser.path)
+                        + " && exec " + SessionTerminal.shellQuoted(cli.path)
+                    if !(await SessionTerminal.launch(command: command)) { message = "终端未能打开。" }
                 }
-                for await result in group {
-                    guard !Task.isCancelled else { group.cancelAll(); break }
-                    switch result {
-                    case .linked(let provider, let readings):
-                        do {
-                            confirmed[provider] = try book.linkNative(readings).first
-                            if let single = readings.first, readings.count == 1 {
-                                status[provider] = single.title + " · " + (single.snapshot.notes.first ?? "已接入")
-                            } else { status[provider] = "已接入 " + String(readings.count) + " 个服务商连接。" }
-                        } catch { status[provider] = "已确认登录，保存账号失败。" }
-                    case .unavailable(let provider, let message): status[provider] = message
-                    }
-                }
-            }
-            if !Task.isCancelled { job = nil }
+            } catch { message = error.localizedDescription }
         }
     }
 
-    private func login(_ provider: AccountProvider) {
-        do {
-            let command = try setup.loginCommand(provider)
-            loginPending = provider
-            status[provider] = "请在官方客户端完成登录，返回栖光后会重新检测。"
-            Task {
-                if !(await SessionTerminal.launch(command: command)) {
-                    loginPending = nil
-                    status[provider] = "终端未能打开，请检查系统自动化权限后重试。"
+    private var desktop: URL? {
+        switch client {
+        case .harness: return HarnessAutoSetup().desktop
+        case .antigravity: return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.antigravity")
+        default: return nil
+        }
+    }
+
+    private func restore(_ provider: AccountProvider) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let readings = try await Task.detached(priority: .userInitiated) { try AccountAutoSetup().observe(provider) }.value
+                let removed = readings.filter { book.state.excludedNativeBindings?.contains($0.binding) == true }
+                if removed.isEmpty { message = "当前登录的账号均已登记，或没有可恢复的账号。" }
+                else {
+                    let restored = try book.linkNative(removed)
+                    message = "已恢复 \(restored.count) 个本机账号。"
                 }
-            }
-        } catch { status[provider] = error.localizedDescription }
+            } catch { message = error.localizedDescription }
+        }
     }
 }

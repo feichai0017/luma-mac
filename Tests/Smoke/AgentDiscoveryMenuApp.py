@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import uuid
+from AgentAutoEnrollmentApp import install_harness_fixture
 
 source = Path(sys.argv[1]).resolve()
 assert source.suffix == ".app" and (source / "Contents/MacOS/Luma").is_file()
@@ -19,8 +20,14 @@ with tempfile.TemporaryDirectory(prefix="luma-menu-discovery-", dir="/private/tm
     bin_dir.mkdir(parents=True)
     auth = home / ".claude"
     auth.mkdir()
+    applications = home / "Applications"
+    applications.mkdir()
+    install_harness_fixture(root / "harness-staging.app", applications)
+    dsh = home / ".dsh"
+    grant = home / "Library/Application Support/Luma/HarnessLaunch/desktop-account-observer-v1"
+    patch = dsh / "profiles/desktop/cordis.patch.yml"
     env = {"HOME": str(home), "CFFIXED_USER_HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin",
-           "TMPDIR": str(root), "CLAUDE_CONFIG_DIR": str(auth)}
+           "TMPDIR": str(root), "CLAUDE_CONFIG_DIR": str(auth), "DSH_HOME": str(dsh)}
     domain = "org.lumaworkbench.test.discovery." + uuid.uuid4().hex
     app = root / "LumaDiscoveryTest.app"
     subprocess.run(["/usr/bin/ditto", source, app], check=True)
@@ -31,7 +38,8 @@ with tempfile.TemporaryDirectory(prefix="luma-menu-discovery-", dir="/private/tm
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", app], check=True, capture_output=True)
     settings = "agentDiscovery.preferences.v1"
     book = "accountBook.v1"
-    initial = {"preferences": {"hasConfigured": True, "enabled": True, "selected": ["claude"], "discoverNew": True}, "notices": []}
+    tracked = {"claude", "harness"}
+    initial = {"preferences": {"hasConfigured": True, "enabled": True, "selected": sorted(tracked), "discoverNew": True}, "notices": []}
     prefs_file = root / "prefs.plist"
     prefs_file.write_bytes(plistlib.dumps({settings: json.dumps(initial).encode()}))
     def defaults(*args):
@@ -78,6 +86,12 @@ with tempfile.TemporaryDirectory(prefix="luma-menu-discovery-", dir="/private/tm
         proc = start()
         first = wait_for(lambda state: state[settings].get("known") is not None and
                          "Claude Code · first@example.invalid" in native_titles(state), "first login")
+        def harness_connected(state):
+            row = state[settings].get("observations", {}).get("harness", {})
+            return row.get("attachment") == "ready" and row.get("login") is None and grant.is_file() and patch.is_file()
+        wait_for(harness_connected, "desktop enrollment without opening a window")
+        first_grant = grant.read_bytes()
+        first_patch = patch.read_bytes()
         known = set(first[settings]["known"])
         agent = next(k for k in ["crush", "qwen", "aider", "kimi"] if k not in known)
         marker = home / "unselected-was-run"
@@ -90,9 +104,21 @@ with tempfile.TemporaryDirectory(prefix="luma-menu-discovery-", dir="/private/tm
         identity("third@example.invalid")
         proc = start()
         last = wait_for(lambda state: "Claude Code · third@example.invalid" in native_titles(state), "restart")
-        assert set(last[settings]["preferences"]["selected"]) == {"claude"}
+        assert set(last[settings]["preferences"]["selected"]) == tracked
+        wait_for(harness_connected, "restored desktop enrollment")
+        assert grant.read_bytes() == first_grant and patch.read_bytes() == first_patch
+        assert not (home / "unexpected-client-launch").exists()
         assert len(native_titles(last)) == 3 and set(last[settings]["notices"]) == {agent} and not marker.exists()
-        print("PASS packaged menu-only app discovered external login switches and a new unselected CLI, persisted the selection and resumed after restart.")
+        # Revocation may also originate in the CLI while the menu extra is closed.
+        stop()
+        subprocess.run([app / "Contents/MacOS/Luma", "agent", "harness-desktop", "disable"],
+                       env=env, cwd=home, capture_output=True, check=True)
+        proc = start()
+        wait_for(lambda state: state[settings].get("observations", {}).get("harness", {})
+                 .get("attachment") == "disconnected", "a user-revoked connector")
+        assert not grant.exists() and b"luma-harness-desktop-account" not in patch.read_bytes()
+        print("PASS packaged menu-only app enrolled Harness without launching it, discovered account switches "
+              "and an unselected CLI, restored tracking on restart and honored explicit desktop revocation.")
     finally:
         stop()
         log.close()

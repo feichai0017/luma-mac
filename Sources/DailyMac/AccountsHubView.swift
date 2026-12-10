@@ -29,7 +29,7 @@ struct AccountsHubView: View {
                 #if !LUMA_STORE
                 Button {
                     NotificationCenter.default.post(name: .lumaOpenTool, object: "agent-setup")
-                } label: { Label("自动检测本机账号", systemImage: "slider.horizontal.3") }
+                } label: { Label("管理自动接入", systemImage: "slider.horizontal.3") }
                     .buttonStyle(LumaButton(primary: book.state.profiles.isEmpty)).accessibilityIdentifier("accounts.autoSetup")
                 #endif
                 Button { editor = AccountProfile(name: "", provider: .codex, source: AccountProvider.codex.sources[0]) } label: {
@@ -38,19 +38,12 @@ struct AccountsHubView: View {
             }
             #if !LUMA_STORE
             TrackedAgentAccounts()
-            DisclosureGroup("本机账号与会话归属") {
-                VStack(alignment: .leading, spacing: 12) {
-                    AntigravityTrackingView()
-                    Divider()
-                    HarnessTrackingView()
-                }.padding(.top, 8)
-            }.accessibilityIdentifier("accounts.usage.identities")
             #endif
             if book.state.profiles.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "person.crop.square.stack").font(.system(size: 27)).foregroundStyle(LumaTheme.mint)
                     Text("还没有账号").font(.headline)
-                    Text("已在终端登录？点「自动检测本机账号」。要连接其他订阅或 API 余额，点「添加账号」。")
+                    Text("在「管理自动接入」选择本机客户端，或添加订阅和 API 余额账号。")
                         .font(.callout).foregroundStyle(LumaTheme.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).accountPanel()
             } else if let active = book.active {
